@@ -18,6 +18,10 @@ int see(const Board *b, Move m);
 
 /* Is the side to move currently in check? */
 int in_check(const Board *b);
+/* Exact check classification for a move that has already been made.  `after`
+ * must be the post-move board (side-to-move flipped); this examines the moved
+ * piece plus only the lines vacated by the move, avoiding a full attack scan. */
+int move_gives_check(const Board *after, Move m);
 
 /* Generate all LEGAL moves into list[] (capacity MAX_MOVES). Returns count. */
 int gen_legal(const Board *b, Move *list);

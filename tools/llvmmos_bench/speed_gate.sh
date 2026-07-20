@@ -19,13 +19,15 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$ROOT"
+SEARCH="${SEARCH:-selective}"
+export SEARCH
 CORPUS="$HERE/regression_fens.txt"
 GOLDEN="$HERE/golden_moves.txt"
 FAIL=0
 pass(){ printf "  \033[32mPASS\033[0m %s\n" "$1"; }
 fail(){ printf "  \033[31mFAIL\033[0m %s\n" "$1"; FAIL=1; }
 
-echo "== speed regression gate =="
+echo "== speed regression gate ($SEARCH search) =="
 
 # build everything + 6502 image fidelity @ d4 (build_caissa.sh runs host
 # gates internally but suppresses their output, so we re-run perft/eval below

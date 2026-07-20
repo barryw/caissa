@@ -6,8 +6,8 @@
 #   /tmp/caissa.sim   -- the mos-sim 6502 image (native engine + ABI driver)
 #   /tmp/caissa.map   -- linker map (ABI symbol addresses; read by validate)
 #   native/cref           -- canonical host engine (TT16, history on)
-#   /tmp/cref_mos          -- host engine built in the EXACT 6502 config (-D__mos__:
-#                            TT8, MAX_PLY=7, history off) = the matched-config oracle
+#   /tmp/cref_mos          -- host engine built in the exact stock-C64 config
+#                            (selective, no TT, MAX_PLY=7, history off)
 #
 # Then runs validate over a FEN corpus at the requested depth and reports N/N
 # identical to the matched-config oracle (the rigorous port-correctness gate).
@@ -28,7 +28,10 @@ FENLIST="${2:-/tmp/fenlist.txt}"
 # egtb.c is required: apps/cli/cref.c references egtb_set_data (the host EGTB loader),
 # so cref_mos and the mos-sim image fail to link without it. Under the 6502/__mos__
 # profile CREF_EGTB=0, so egtb.c compiles to inert stubs -> the image stays bit-exact.
-CORE="$NATIVE/board.c $NATIVE/movegen.c $NATIVE/eval.c $NATIVE/search_fullwidth.c $NATIVE/egtb.c"
+SEARCH="${SEARCH:-selective}"
+CORE="$NATIVE/board.c $NATIVE/movegen.c $NATIVE/eval.c $NATIVE/search_${SEARCH}.c $NATIVE/egtb.c"
+SELDEF=""
+[ "$SEARCH" = "selective" ] && SELDEF="-DCREF_SEARCH_SELECTIVE=1"
 
 REPO="$HERE/../.."
 echo ">> [1/5] host gates (perft + eval bit-exact) must stay green"
@@ -36,7 +39,7 @@ echo ">> [1/5] host gates (perft + eval bit-exact) must stay green"
 
 echo ">> [2/5] build canonical host engine (build/cref) + matched-config oracle (/tmp/cref_mos)"
 ( cd "$REPO" && make -s cli )
-cc -O3 -w -D__mos__ -I"$NATIVE" $CORE "$REPO/apps/cli/cref.c" -o /tmp/cref_mos -lm
+cc -O3 -w -D__mos__ $SELDEF -I"$NATIVE" $CORE "$REPO/apps/cli/cref.c" -o /tmp/cref_mos -lm
 echo "   built build/cref and /tmp/cref_mos"
 
 echo ">> [3/5] compile + link the 6502 image (mos-sim, full native engine + ABI driver)"
@@ -48,7 +51,7 @@ echo ">> [3/5] compile + link the 6502 image (mos-sim, full native engine + ABI 
 # This affects ONLY the mos-sim image; the host cref/cref_mos builds keep the C.
 ASM_OVERRIDE="$NATIVE/is_square_attacked_6502.s $NATIVE/unmake_move_6502.s $NATIVE/make_move_6502.s $NATIVE/gen_pseudo_6502.s $NATIVE/gen_legal_6502.s $NATIVE/eval_full_6502.s"
 # shellcheck disable=SC2086
-"$SIMCC" -Os -DCREF_ASM_IS_SQUARE_ATTACKED -DCREF_ASM_UNMAKE_MOVE -DCREF_ASM_MAKE_MOVE -DCREF_ASM_GEN_PSEUDO -DCREF_ASM_GEN_LEGAL -DCREF_ASM_EVAL_FULL -I"$NATIVE" caissa.c $CORE $ASM_OVERRIDE \
+"$SIMCC" -Os $SELDEF -DCREF_ASM_IS_SQUARE_ATTACKED -DCREF_ASM_UNMAKE_MOVE -DCREF_ASM_MAKE_MOVE -DCREF_ASM_GEN_PSEUDO -DCREF_ASM_GEN_LEGAL -DCREF_ASM_EVAL_FULL -I"$NATIVE" caissa.c $CORE $ASM_OVERRIDE \
     -o /tmp/caissa.sim -Wl,-Map=/tmp/caissa.map
 ls -l /tmp/caissa.sim | awk '{print "   image:", $5, "bytes ->", $NF}'
 

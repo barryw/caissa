@@ -38,6 +38,9 @@ static const int KING_OFF[8]   = { -17, -16, -15, -1, 1, 15, 16, 17 };
  * speed_gate: PERFT EXACT + 6502 image == cref_mos). The host (clang) build
  * never defines CREF_ASM_IS_SQUARE_ATTACKED, so it keeps and uses this C body. */
 #ifndef CREF_ASM_IS_SQUARE_ATTACKED
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text=".nova_low2.text"
+#endif
 int is_square_attacked(const Board *b, int sq, int by_white) {
     uint8_t color_match = by_white ? WHITE_FLAG : 0;
     int i;
@@ -121,6 +124,9 @@ int is_square_attacked(const Board *b, int sq, int by_white) {
 
     return 0;
 }
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text=""
+#endif
 #endif /* !CREF_ASM_IS_SQUARE_ATTACKED */
 
 /* ---- static exchange evaluation (SEE) ----------------------------------- */
@@ -262,6 +268,81 @@ int in_check(const Board *b) {
     /* Side to move's king is attacked by the opponent. */
     int ksq = b->wtm ? b->wk : b->bk;
     return is_square_attacked(b, ksq, b->wtm ? 0 : 1);
+}
+
+/* Return the signed 0x88 step from `from` toward an aligned `to`, or zero when
+ * the squares do not share a rank, file, or diagonal. */
+static int line_step(int from, int to) {
+    int ff = from & 7, fr = from >> 4;
+    int tf = to & 7, tr = to >> 4;
+    int df = tf - ff, dr = tr - fr;
+    int adf = df < 0 ? -df : df;
+    int adr = dr < 0 ? -dr : dr;
+    if (!df) return dr > 0 ? 16 : -16;
+    if (!dr) return df > 0 ? 1 : -1;
+    if (adf != adr) return 0;
+    return (dr > 0 ? 16 : -16) + (df > 0 ? 1 : -1);
+}
+
+static int piece_attacks_square(const Board *b, int from, int to) {
+    uint8_t p = b->sq[from];
+    int pt = PT(p), step, t;
+    int df = (to & 7) - (from & 7);
+    int dr = (to >> 4) - (from >> 4);
+    int adf = df < 0 ? -df : df;
+    int adr = dr < 0 ? -dr : dr;
+    if (!p) return 0;
+    if (pt == PT_PAWN)
+        return adf == 1 && dr == (IS_WHITE(p) ? -1 : 1);
+    if (pt == PT_KNIGHT)
+        return (adf == 1 && adr == 2) || (adf == 2 && adr == 1);
+    if (pt == PT_KING) return adf <= 1 && adr <= 1;
+    step = line_step(from, to);
+    if (!step) return 0;
+    if (pt == PT_BISHOP && (step == 1 || step == -1 || step == 16 || step == -16))
+        return 0;
+    if (pt == PT_ROOK && !(step == 1 || step == -1 || step == 16 || step == -16))
+        return 0;
+    for (t = from + step; t != to; t += step)
+        if (b->sq[t]) return 0;
+    return 1;
+}
+
+/* A discovered check can only appear through a square vacated by the move.
+ * Scan the single king ray containing that square, and accept a matching mover-
+ * coloured slider only after the scan has actually crossed the vacancy. */
+static int discovered_through(const Board *b, int king, int vacated, int mover_white) {
+    int step = line_step(king, vacated), t, crossed = 0;
+    if (!step) return 0;
+    for (t = king + step; !OFFBOARD(t); t += step) {
+        uint8_t p;
+        if (t == vacated) crossed = 1;
+        p = b->sq[t];
+        if (!p) continue;
+        if (!crossed || !!IS_WHITE(p) != mover_white) return 0;
+        if (step == 1 || step == -1 || step == 16 || step == -16)
+            return PT(p) == PT_ROOK || PT(p) == PT_QUEEN;
+        return PT(p) == PT_BISHOP || PT(p) == PT_QUEEN;
+    }
+    return 0;
+}
+
+int move_gives_check(const Board *after, Move m) {
+    int king = after->wtm ? after->wk : after->bk;
+    int mover_white = !after->wtm;
+    if (piece_attacks_square(after, m.to, king)) return 1;
+    if (discovered_through(after, king, m.from, mover_white)) return 1;
+    if (m.flags & MF_EP) {
+        int cap = m.to + (mover_white ? 16 : -16);
+        if (discovered_through(after, king, cap, mover_white)) return 1;
+    }
+    if (m.flags & (MF_CASTLE_K | MF_CASTLE_Q)) {
+        int rook_to = (m.flags & MF_CASTLE_K) ? m.to - 1 : m.to + 1;
+        int rook_from = (m.flags & MF_CASTLE_K) ? m.to + 1 : m.to - 2;
+        if (piece_attacks_square(after, rook_to, king) ||
+            discovered_through(after, king, rook_from, mover_white)) return 1;
+    }
+    return 0;
 }
 
 /* ---- pseudo-legal generation helpers ------------------------------------ */

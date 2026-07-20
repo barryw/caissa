@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -27,8 +28,8 @@ import chess  # noqa: E402
 import chess.engine  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-CREF = Path(os.environ["NATIVE_CREF"]) if os.environ.get("NATIVE_CREF") else ROOT / "native" / "cref"
-SF = "/opt/homebrew/bin/stockfish"
+CREF = Path(os.environ["NATIVE_CREF"]) if os.environ.get("NATIVE_CREF") else ROOT / "build" / "cref"
+SF = os.environ.get("STOCKFISH") or shutil.which("stockfish") or "/opt/homebrew/bin/stockfish"
 _MAT = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330, chess.ROOK: 500, chess.QUEEN: 900}
 
 
@@ -98,6 +99,25 @@ def elo_diff(rate: float) -> float | None:
     return -400.0 * math.log10(1.0 / rate - 1.0)
 
 
+def stockfish_identity() -> str:
+    probe = subprocess.run([SF], input="uci\nquit\n", capture_output=True, text=True, timeout=10)
+    for line in probe.stdout.splitlines():
+        if line.startswith("id name "):
+            return line.removeprefix("id name ").strip()
+    return "unknown"
+
+
+def score_interval(scores: list[float]) -> tuple[float, float]:
+    """Approximate 95% CI for the mean game score, retaining draw variance."""
+    n = len(scores)
+    mean = sum(scores) / n
+    if n < 2:
+        return mean, mean
+    variance = sum((x - mean) ** 2 for x in scores) / (n - 1)
+    margin = 1.96 * math.sqrt(variance / n)
+    return max(0.000001, mean - margin), min(0.999999, mean + margin)
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--native-depth", type=int, default=5)
@@ -107,12 +127,18 @@ def main(argv: list[str]) -> int:
     p.add_argument("--sf-elo", type=int, default=None, help="Stockfish UCI_Elo (>=1320)")
     p.add_argument("--sf-skill", type=int, default=None, help="Stockfish Skill Level 0-20 (weaker than 1320)")
     p.add_argument("--sf-time", type=float, default=0.1, help="Stockfish seconds/move")
+    p.add_argument("--require-sf-name", type=str, default="",
+                   help="fail unless Stockfish's UCI name contains this text")
     p.add_argument("--games", type=int, default=60)
     p.add_argument("--jobs", type=int, default=8)
     p.add_argument("--openings", type=Path, default=ROOT / "data" / "openings_big.txt")
     args = p.parse_args(argv)
     if args.sf_elo is None and args.sf_skill is None:
         args.sf_elo = 1500
+
+    sf_name = stockfish_identity()
+    if args.require_sf_name and args.require_sf_name.lower() not in sf_name.lower():
+        p.error(f"Stockfish identity {sf_name!r} does not contain {args.require_sf_name!r}")
 
     fens = [ln.strip() for ln in args.openings.read_text().splitlines()
             if ln.strip() and not ln.startswith("#")]
@@ -126,6 +152,8 @@ def main(argv: list[str]) -> int:
                           "sf_elo": args.sf_elo, "sf_skill": args.sf_skill, "sf_time": args.sf_time})
 
     opp = f"SF UCI_Elo={args.sf_elo}" if args.sf_elo else f"SF Skill={args.sf_skill}"
+    print(f"native: {CREF}")
+    print(f"stockfish: {SF} ({sf_name})")
     print(f"native d{args.native_depth} vs {opp}: {len(tasks)} games, jobs={args.jobs}")
     scores = []
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
@@ -140,12 +168,21 @@ def main(argv: list[str]) -> int:
     s = sum(scores)
     rate = s / n
     ed = elo_diff(rate)
+    lo, hi = score_interval(scores)
+    elo_lo, elo_hi = elo_diff(lo), elo_diff(hi)
     anchor = args.sf_elo if args.sf_elo else None
+    wins = sum(x == 1.0 for x in scores)
+    draws = sum(x == 0.5 for x in scores)
+    losses = sum(x == 0.0 for x in scores)
     print(f"\n=== native d{args.native_depth} vs {opp} ===")
+    print(f"W/D/L: {wins}/{draws}/{losses}")
     print(f"native: {s:.1f}/{n} = {100*rate:.1f}%   Elo diff vs opp ~ {ed:+.0f}" if ed is not None
           else f"native: {s:.1f}/{n} = {100*rate:.1f}%   (saturated)")
+    print(f"approx 95% score CI: {100*lo:.1f}% .. {100*hi:.1f}%")
     if anchor and ed is not None:
         print(f"==> native Elo ~ {anchor + ed:.0f}")
+        if elo_lo is not None and elo_hi is not None:
+            print(f"approx 95% Elo CI: {anchor + elo_lo:.0f} .. {anchor + elo_hi:.0f}")
     return 0
 
 

@@ -7,38 +7,20 @@
 #include <stdlib.h>
 
 /* ---- zobrist ----------------------------------------------------------- */
-/* hash_t is `unsigned long`: 64-bit on the host, 32-bit on cc65. cc65 cannot
- * represent literals wider than 32 bits, so the original splitmix64 mixer (with
- * its 64-bit constants) is replaced by a 32-bit-constant murmur3-style finalizer
- * that mixes correctly at EITHER width: every shift/multiply is well-defined for
- * any unsigned type and wraps mod 2^width. On the 64-bit host the high bits are
- * still filled (the multiplies fold the shifted-in low bits upward); on cc65 the
- * key is a 32-bit value. Either way it is only a hash key for the TT/repetition
- * table -- it never affects eval, movegen, or search results. */
-/* Non-static so the hand-asm make_move (native/make_move_6502.s) can reference
- * these zobrist tables by symbol. Still only used within board.c from C. */
-hash_t Z_PIECE[64][12];
-hash_t Z_SIDE, Z_CASTLE[16], Z_EP[8];
-static int z_inited = 0;
-
-static hash_t splitmix_next(hash_t *s) {
-    hash_t z;
-    *s += 0x9E3779B9UL;
-    z = *s;
-    z = (z ^ (z >> 15)) * 0x85EBCA6BUL;
-    z = (z ^ (z >> 13)) * 0xC2B2AE35UL;
-    return z ^ (z >> 16);
-}
-static void z_init(void) {
-    hash_t s = 0x9ABCDEFUL;
-    int i, j;
-    for (i = 0; i < 64; i++)
-        for (j = 0; j < 12; j++) Z_PIECE[i][j] = splitmix_next(&s);
-    Z_SIDE = splitmix_next(&s);
-    for (i = 0; i < 16; i++) Z_CASTLE[i] = splitmix_next(&s);
-    for (i = 0; i < 8; i++) Z_EP[i] = splitmix_next(&s);
-    z_inited = 1;
-}
+/* The deterministic 32-bit Zobrist sequence used to be expanded into 3,172
+ * bytes of writable RAM during the first FEN parse. Keep the exact same values
+ * as read-only constants instead: hashes/search are bit-identical, while both
+ * 6502 targets recover that RAM and the one-time mixer code. Non-static symbols
+ * remain visible to the hand-written make_move implementation. The Nova rules
+ * overlay moves these constants to bank 1 so its low image remains below $6000,
+ * where NovaChess loads the network overlay. */
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE) && defined(CREF_NOVA_RULES_ONLY)
+#pragma clang section rodata=".bank1.rodata"
+#endif
+#include "zobrist_constants.inc"
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE) && defined(CREF_NOVA_RULES_ONLY)
+#pragma clang section rodata=""
+#endif
 static int pidx(uint8_t piece) {
     return (PT(piece) - 1) * 2 + (IS_WHITE(piece) ? 1 : 0);
 }
@@ -46,7 +28,6 @@ static int pidx(uint8_t piece) {
 hash_t board_zobrist(const Board *b) {
     hash_t h = 0;
     int i;
-    if (!z_inited) z_init();
     for (i = 0; i < 128; i++) {
         uint8_t p;
         if (i & 0x88) continue;
@@ -64,7 +45,6 @@ int board_from_fen(Board *b, const char *fen) {
     int rank = 7, file = 0;          /* FEN starts at rank 8 (our rank index 7) */
     const char *p = fen;
 
-    if (!z_inited) z_init();
     memset(b, 0, sizeof(*b));
     b->ep = -1;
     b->wk = b->bk = -1;
@@ -319,6 +299,9 @@ void unmake_move(Board *b, Move m, const Undo *u) {
 #endif /* CREF_ASM_UNMAKE_MOVE */
 
 /* ---- null move (pass the turn; for null-move pruning) ------------------- */
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text=".nova_low2.text"
+#endif
 void make_null(Board *b, Undo *u) {
     u->ep = b->ep;
     u->hash = b->hash;
@@ -335,6 +318,9 @@ void unmake_null(Board *b, const Undo *u) {
     b->halfmove = u->halfmove;
     b->wtm ^= 1;
 }
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text=""
+#endif
 
 /* ---- uci ---------------------------------------------------------------- */
 void move_to_uci(Move m, char *out) {

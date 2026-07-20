@@ -31,18 +31,15 @@ ASM="-DCREF_ASM_IS_SQUARE_ATTACKED $N/is_square_attacked_6502.s \
 # game does not need. This + board_any_legal_move() reclaiming the UI's 256-move
 # buffer is what keeps the full interactive game inside the stock c64's 64K. (The
 # Ultimate profile already sets this for the same reason.)
-# SEARCH=fullwidth (default) | selective -- which search plugin to link. NOTE: the
-# selective build does NOT currently FIT the stock c64 game: full-width is already at
-# ~513 B RAM free and the selective code overflows by ~831 B. Shipping selective here
-# needs a RAM-budget pass (e.g. a smaller TT) -- and that is an UNMEASURED config (the
-# +11 Elo was at a fixed node budget; the game plays fixed depth), so it is deferred to
-# a follow-up rather than forced. The selective plugin is tuned + buildable elsewhere
-# (cref / server via SEARCH=selective). Both plugin TUs #include search_core.inc.
-SEARCH_SRC="$N/search_${SEARCH:-fullwidth}.c"
+# SEARCH=selective (default shipping stock-C64 profile) | fullwidth.  Selective
+# is the measured 4-8 quiet-move engine; forcing moves and the independent root
+# safety floor remain exempt. Both plugin TUs include the same search_core.inc.
+SEARCH="${SEARCH:-selective}"
+SEARCH_SRC="$N/search_${SEARCH}.c"
 # A selective build must define CREF_SEARCH_SELECTIVE for EVERY engine TU (shared
 # SearchConfig ABI in src/search.h), so it comes from -D, not a #define in one .c.
 DEFS=""
-[ "${SEARCH:-fullwidth}" = "selective" ] && DEFS="$DEFS -DCREF_SEARCH_SELECTIVE=1"
+[ "$SEARCH" = "selective" ] && DEFS="$DEFS -DCREF_SEARCH_SELECTIVE=1"
 # shellcheck disable=SC2086
 "$LM/mos-c64-clang" -Os -I "$N" -DCREF_LAZY_SELECT=0 $DEFS $ASM \
     "$N/board.c" "$N/movegen.c" "$N/eval.c" "$SEARCH_SRC" "$UI/c64chess.c" \

@@ -588,6 +588,14 @@ pin_ray:
 	.section	.bss.gen_legal,"aw",@nobits
 	.p2align	1
 g_legal_pseudo:
+; Nova's eager move ordering no longer needs its score scratch after sorting,
+; and gen_legal completes before scoring starts.  Alias both lifetimes here to
+; recover 448 bytes for the recursive software stack without narrowing either
+; buffer.  C64 uses the book workspace instead and does not reference g_score.
+	.ifdef CREF_PROFILE_NOVA
+	.globl	g_score
+g_score:
+	.endif
 	.zero	1024
 g_legal_undo:
 	.zero	32

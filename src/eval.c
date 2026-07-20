@@ -238,6 +238,9 @@ static const int *const PST_BY_TYPE[7] = {
 /* the tapered blend (EG-minus-MG) is a no-op until these EG values diverge.   */
 /* Mirrors tools/texel_eval.py PST_EG_*.                                       */
 /* ------------------------------------------------------------------------- */
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE) && defined(CREF_NOVA_RULES_ONLY)
+#pragma clang section rodata=".bank1.rodata"
+#endif
 static const int PST_EG_PAWN[64] = {
     0, 0, 0, 0, 0, 0, 0, 0,
     237, 121, 122, 117, 141, 98, 143, 59,
@@ -268,6 +271,9 @@ static const int PST_EG_BISHOP[64] = {
     -5, -15, 32, -14, 9, -8, 24, 16,
     40, 18, -39, -11, -25, -11, 42, -33,
 };
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section rodata=".bank1.rodata"
+#endif
 static const int PST_EG_ROOK[64] = {
     11, 7, 14, -14, 38, 39, -4, 5,
     16, 9, 43, 23, 41, 38, -4, 66,
@@ -298,6 +304,9 @@ static const int PST_EG_KING[64] = {
     -346, -343, -339, -343, -345, -342, -336, -339,
     -346, -310, -339, -387, -350, -358, -339, -330,
 };
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section rodata=""
+#endif
 /* Indexed by piece type 1..6 (NULL placeholder at index 0). */
 static const int *const PST_EG_BY_TYPE[7] = {
     0, PST_EG_PAWN, PST_EG_KNIGHT, PST_EG_BISHOP, PST_EG_ROOK, PST_EG_QUEEN, PST_EG_KING
@@ -402,6 +411,13 @@ void eval_sync_tables(void) {
         }
     }
 }
+
+/* The full positional evaluation is the largest mostly self-contained code
+ * cluster. Nova maps it into the $C000 extension bank while board/move/search
+ * remain callable in low RAM. Other targets keep their normal section layout. */
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text=".bank1.text" rodata=".bank1.rodata"
+#endif
 
 /* 6502 8-bit add (wraps mod 256). */
 static int add8(int a, int b) { return (a + b) & 0xFF; }
@@ -1273,6 +1289,10 @@ EVAL_HELPER void queen_attacks_minor(Eval *e) {
     }
 }
 
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text="" rodata=""
+#endif
+
 /* ---- incremental material+PST accumulator -------------------------------- */
 /* Fold one piece into (acc_mat, acc_egdiff, acc_phase). `remove`=0 adds the
  * piece, =1 removes it. MULTIPLY-FREE on purpose: the v1 of this used `sign*v`
@@ -1313,6 +1333,9 @@ static void acc_piece(Board *b, uint8_t p, int x, int remove) {
 
 /* Full rescan: seed the accumulators under the live g_w. Called at each search
  * root so the incremental state reflects the current weights. */
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text=".nova_low2.text"
+#endif
 void eval_acc_init(Board *b) {
     int x;
     b->acc_mat = 0;
@@ -1325,6 +1348,9 @@ void eval_acc_init(Board *b) {
         if (p) acc_piece(b, p, x, 0);
     }
 }
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text=""
+#endif
 
 /* Fast path for a mover that goes from->to as the SAME piece (every move except
  * promotion and castling): the material value and the phase contribution cancel
@@ -1405,6 +1431,9 @@ int eval_material_pst(const Board *b) {
 /* Main eval entry                                                           */
 /* ------------------------------------------------------------------------- */
 #ifndef CREF_ASM_EVAL_FULL
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text=".bank1.text" rodata=".bank1.rodata"
+#endif
 int eval_full(const Board *board) {
     Eval e;
     const uint8_t *b;
@@ -1526,4 +1555,7 @@ int eval_full(const Board *board) {
     if (s >= 0x8000) s -= 0x10000;
     return s;
 }
+#if defined(__clang__) && defined(CREF_NOVA_BANKED_CODE)
+#pragma clang section text="" rodata=""
+#endif
 #endif /* !CREF_ASM_EVAL_FULL -- the asm body (eval_full_6502.s) replaces this */

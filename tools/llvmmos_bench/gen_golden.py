@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Regenerate golden_moves.txt: the search-regression baseline for speed work.
 
-Golden = cref_mos (host engine in the EXACT 6502 config: -D__mos__, TT8,
-MAX_PLY=7, history off) best move at d4 and d6 over regression_fens.txt. The
+Golden = cref_mos (host engine in the exact shipping 6502 config: selective,
+no TT, MAX_PLY=7, history off) best move at d4 and d6 over regression_fens.txt. The
 6502 image plays these same moves move-for-move (validate.c proves it), so a
 golden mismatch == a real behavior change.
 
@@ -11,8 +11,7 @@ re-measure Elo: NATIVE_CREF=tools/llvmmos_bench/caissa_cli
 python3 tools/native_vs_stockfish.py --native-depth 6 --sf-elo 1700 ...).
 
 Prereq: /tmp/cref_mos built (tools/llvmmos_bench/build_caissa.sh does this):
-  cc -O3 -D__mos__ src/board.c src/movegen.c src/eval.c \
-     src/search_fullwidth.c src/egtb.c apps/cli/cref.c -o /tmp/cref_mos -lm
+  SEARCH=selective tools/llvmmos_bench/build_caissa.sh 4 regression_fens.txt
 """
 import subprocess
 from pathlib import Path

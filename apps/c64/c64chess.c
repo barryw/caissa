@@ -1,5 +1,5 @@
-/* c64chess.c -- minimal playable Commodore 64 chess front-end for the native C
- * engine (board.c/movegen.c/eval.c/search_fullwidth.c), compiled with llvm-mos for the
+/* c64chess.c -- minimal playable Commodore 64 chess front-end for the shared C
+ * engine (board.c/movegen.c/eval.c/search_selective.c), compiled with llvm-mos for the
  * real c64 target. This is the FIRST integration proving the engine is usable in
  * a real game on a real 6502 -- a text UI over the same engine the speed campaign
  * optimized. The UI is deliberately tiny; the engine is doing all the chess.
@@ -23,15 +23,42 @@ static void prints(const char *s) { while (*s) putchar(*s++); }
 
 #define START_FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
-/* Engine strength/speed dial, chosen at startup (read_level). Each ply is
- * ~+100-150 Elo but costs ~3-4x the cycles. Approx strength vs search depth
- * (measured, cref_mos vs Stockfish): d2~1461 d3~1605 d4~1753 d5~1850 d6~1942.
- * Per-move time scales with the host clock -- on a stock 1 MHz c64 d3 is already
- * minutes/move, but on a 64 MHz Ultimate 64 d6 is ~19 s/move and on a 12 MHz
- * Nova d4-d5 is seconds. So the player picks the level to match their machine.
- * MAX_PLY (memcfg, =7 on the c64 profile) caps this at 6. */
-#define ENGINE_DEPTH_DEFAULT 4
+/* Strength is an effort deadline, never deliberate move degradation.  Search
+ * uses iterative deepening through the maximum safe C64 depth and returns only
+ * its last fully completed iteration.  Presets are shared with Nova through
+ * search_level_seconds(); custom accepts 1..999 seconds. */
 #define ENGINE_DEPTH_MAX 6
+
+/* KERNAL jiffy clock: $A0-$A2 is a 24-bit interrupt-driven counter, with the
+ * low 16 bits at $A1/$A2.  Our longest preset is 120 seconds, far below the
+ * 16-bit wrap interval.  $02A6 is 0 on NTSC and nonzero on PAL. */
+#define C64_JIFFY_MID (*(volatile uint8_t *)0x00A1)
+#define C64_JIFFY_LO  (*(volatile uint8_t *)0x00A2)
+#define C64_PAL_FLAG  (*(volatile uint8_t *)0x02A6)
+static uint16_t search_started;
+static uint16_t search_ticks;
+
+static uint16_t c64_jiffy16(void) {
+    uint8_t hi1, lo, hi2;
+    do {
+        hi1 = C64_JIFFY_MID;
+        lo = C64_JIFFY_LO;
+        hi2 = C64_JIFFY_MID;
+    } while (hi1 != hi2);
+    return (uint16_t)(((uint16_t)hi1 << 8) | lo);
+}
+
+static int c64_search_expired(void) {
+    return (uint16_t)(c64_jiffy16() - search_started) >= search_ticks;
+}
+
+static void c64_start_search_clock(unsigned seconds) {
+    unsigned hz = C64_PAL_FLAG ? 50 : 60;
+    search_ticks = (uint16_t)(seconds * hz);
+    search_started = c64_jiffy16();
+    search_set_budget(0);
+    search_set_stop_callback(c64_search_expired, 8);
+}
 
 static const char PIECE_CH[7] = { '.', 'P', 'N', 'B', 'R', 'Q', 'K' };
 
@@ -72,16 +99,31 @@ static int read_move(char *buf) {
     return n;
 }
 
-/* Ask the player for a search level (1..ENGINE_DEPTH_MAX). The first digit typed
- * wins; anything else (e.g. a bare RETURN) keeps the default. Higher = stronger
- * and slower -- match it to how fast your machine is. */
-static int read_level(void) {
-    int c, lvl = ENGINE_DEPTH_DEFAULT;
-    prints("level 1-6 (6=~1942 elo, fast machine)? ");
+static unsigned read_custom_seconds(void) {
+    unsigned value = 0;
+    int c;
+    prints("seconds 1-999? ");
+    for (;;) {
+        c = getchar();
+        if (c == '\n' || c == '\r' || c == EOF) break;
+        if (c >= '0' && c <= '9' && value < 1000)
+            value = value * 10 + (unsigned)(c - '0');
+    }
+    if (value < 1) value = 5;
+    if (value > 999) value = 999;
+    return value;
+}
+
+/* 1..4 select the shared presets; C accepts an exact wall-clock budget. */
+static unsigned read_effort_seconds(void) {
+    int c, choice;
+    unsigned seconds = search_level_seconds(SEARCH_LEVEL_EASY);
+    prints("level: 1 easy 5s, 2 medium 15s, 3 hard 45s, 4 expert 120s, c custom? ");
     c = getchar();
-    if (c >= '1' && c <= ('0' + ENGINE_DEPTH_MAX)) lvl = c - '0';
+    choice = c;
+    if (c >= '1' && c <= '4') seconds = search_level_seconds((unsigned)(c - '1'));
     while (c != '\n' && c != '\r' && c != EOF) c = getchar();   /* drain line */
-    return lvl;
+    return (choice == 'c' || choice == 'C') ? read_custom_seconds() : seconds;
 }
 
 int main(void) {
@@ -89,7 +131,7 @@ int main(void) {
     Undo u;
     char buf[8];
     SearchInfo info;
-    int engine_depth;
+    unsigned engine_seconds;
 
     eval_reset_weights();
     search_reset_config();
@@ -97,7 +139,7 @@ int main(void) {
 
     prints("CAISSA -- native C engine on 6502\n");
     prints("enter moves like e2e4, q to quit\n");
-    engine_depth = read_level();
+    engine_seconds = read_effort_seconds();
 
     for (;;) {
         print_board(&b);
@@ -132,7 +174,9 @@ int main(void) {
             hash_t hist[1];
             hist[0] = b.hash;
             prints("thinking...\n");
-            m = search_bestmove(&b, engine_depth, hist, 1, &info);
+            c64_start_search_clock(engine_seconds);
+            m = search_bestmove(&b, ENGINE_DEPTH_MAX, hist, 1, &info);
+            search_clear_limits();
             move_to_uci(m, uci);
             prints("engine plays ");
             prints(uci);

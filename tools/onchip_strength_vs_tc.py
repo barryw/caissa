@@ -12,7 +12,7 @@ Two independent measurements compose into a strength-vs-clock curve for the REAL
      on-chip CLI has no time management).
 
   2. DEPTH -> ELO.  cref_mos -- the host binary built with the SAME reduced config
-     the 6502 image runs (TT8 / MAX_PLY=7 / no history), golden-verified move-for-
+     the 6502 image runs (selective / no TT / MAX_PLY=7 / no history), golden-verified move-for-
      move identical to the image -- played vs Stockfish at each fixed depth. This
      is the chip's strength per depth, measured fast on the host (no cycle sim).
 

@@ -410,6 +410,13 @@ static int cmd_eval(const char *fen, const char *wspec) {
     return 0;
 }
 
+static int cmd_hash(const char *fen) {
+    Board b;
+    if (board_from_fen(&b, fen)) { fprintf(stderr, "bad fen\n"); return 2; }
+    printf("%08lx\n", (unsigned long)b.hash);
+    return 0;
+}
+
 static int cmd_bestmove(const char *fen, int depth, long nodes,
                         const char *wspec, const char *scfg) {
     Board b;
@@ -478,7 +485,7 @@ static void load_egtb(void) {
 
 int main(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s eval FEN | bestmove FEN [depth] | selfplay [opts] | mse TSV [weights]\n", argv[0]);
+        fprintf(stderr, "usage: %s eval FEN | hash FEN | bestmove FEN [depth] | selfplay [opts] | mse TSV [weights]\n", argv[0]);
         return 2;
     }
     load_egtb();
@@ -486,6 +493,8 @@ int main(int argc, char **argv) {
         return cmd_mse(argv[2], argc >= 4 ? argv[3] : NULL);
     if (!strcmp(argv[1], "eval") && argc >= 3)
         return cmd_eval(argv[2], argc >= 4 ? argv[3] : NULL);   /* eval FEN [weights] */
+    if (!strcmp(argv[1], "hash") && argc >= 3)
+        return cmd_hash(argv[2]);
     if (!strcmp(argv[1], "bestmove") && argc >= 3)
         return cmd_bestmove(argv[2], argc >= 4 ? atoi(argv[3]) : 5,
                             argc >= 5 ? atol(argv[4]) : 0,

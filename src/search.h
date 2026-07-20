@@ -17,10 +17,25 @@
 
 typedef struct {
     hash_t nodes, qnodes, tt_hits;
-    int depth, score;
+    hash_t effort_nodes;      /* nodes + qnodes charged to the active effort limit */
+    int depth, score, book_hit;
     int pool_hw;            /* peak shared-move-pool occupancy (Move entries) */
     Move best;
 } SearchInfo;
+
+/* User-facing effort levels.  Strength is never reduced by randomness or by
+ * deliberately choosing an inferior move: higher levels simply permit more
+ * completed iterative-deepening work.  A target may expose a custom seconds
+ * value in addition to these presets. */
+enum {
+    SEARCH_LEVEL_EASY = 0,
+    SEARCH_LEVEL_MEDIUM,
+    SEARCH_LEVEL_HARD,
+    SEARCH_LEVEL_EXPERT,
+    SEARCH_LEVEL_COUNT
+};
+
+unsigned search_level_seconds(unsigned level); /* 5 / 15 / 45 / 120 */
 
 /* Selective search width-schedule length (indexed by remaining depth; deeper depths
  * clamp to the last slot). One constant so the struct field, the reset loop, the
@@ -58,7 +73,22 @@ typedef struct {
 
 extern SearchConfig g_sc;
 void search_reset_config(void);     /* baseline defaults */
-void search_set_budget(long nodes); /* node budget for iterative deepening; 0 = unlimited */
+/* Effort limiting.  The node budget charges BOTH main and quiescence nodes.
+ * The optional target callback returns nonzero once its wall-clock deadline
+ * expires.  It is sampled every poll_interval charged nodes (0 means 1).
+ * search_bestmove discards an interrupted iteration and returns the last fully
+ * completed iteration, or its legal root fallback if none completed. */
+typedef int (*SearchStopFn)(void);
+void search_set_budget(long nodes); /* total node budget; 0 = unlimited */
+void search_set_stop_callback(SearchStopFn stop, unsigned poll_interval);
+void search_clear_limits(void);
+void search_set_book_enabled(int enabled); /* default on; benchmarks may disable */
+
+/* A target adapter may borrow the search move pool while no search is active.
+ * Nova uses this for its public legal-move ABI, avoiding a redundant 1 KiB
+ * Move[256] cache in scarce low RAM.  The pointer remains engine-owned. */
+Move *search_scratch_moves(void);
+hash_t *search_scratch_history(void);
 
 /* Repetition/50-move context: `hist` holds the zobrist hashes of every position
  * already played in the game (root included), length `hist_len`. The search adds
