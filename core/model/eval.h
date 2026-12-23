@@ -20,4 +20,8 @@ void eval_piece(struct Position *p, uint8_t piece, uint8_t sq, int8_t sign);
 /* Centipawns for the side to move, within -10000 to 10000. */
 int16_t eval(const struct Position *p);
 
+/* Empties whatever the evaluation caches between calls. Only search_clear calls
+ * it: the same searches after that give the same results. */
+void eval_clear(void);
+
 #endif

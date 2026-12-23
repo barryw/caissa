@@ -94,3 +94,60 @@ Limits of this measurement:
 - The model has no 6502 cycle cost yet. 1,750 nodes equals Colossus's time only if a
   node costs the 8,000 cycles the design aims for.
 - 70% of games ended by adjudication, not on the board.
+
+## 2026-12-23: hand evaluation, three rounds of self-play training
+
+Code: the commit that added this entry. Per round, in `core/`: `model gen SEED 5000 1000 OUT`
+for eight seeds (40,000 games) with the best evaluation so far, then `train/fit_hand.py`
+(the exact command is in the header of `hand_weights.h`), then from the repo root:
+
+    python3 core/match/run_match.py model:NEW:1750 model:BEST:1750 \
+        --openings core/match/openings_selfplay.txt --offset 0 --count 4000 \
+        --workers 8 --sprt 0 10 --out OUT
+
+| Round | Data played by | Seeds | Positions, training + validation | Training loss | Validation loss | Scale |
+|---|---|---|---|---|---|---|
+| 1 | seed | 1101-1108 | 2,879,071 + 318,623 | 0.49163 | 0.48708 | 240 |
+| 2 | round 1 | 1401-1408 | 2,373,436 + 262,577 | 0.49252 | 0.49474 | 230 |
+| 3 | round 2 | 1501-1508 | 2,333,901 + 260,495 | 0.48768 | 0.48285 | 225 |
+
+| Match | W | D | L | Score | 95% interval | Elo | SPRT [0, 10] | Weights |
+|---|---|---|---|---|---|---|---|---|
+| round 1 - seed | 145 | 11 | 60 | 69.7% | 63.2% to 75.4% | +145 | accept | kept |
+| round 2 - round 1 | 223 | 24 | 127 | 62.8% | 57.8% to 67.6% | +91 | accept | kept |
+| round 3 - round 2 | 604 | 96 | 492 | 54.7% | 51.9% to 57.5% | +33 | accept | kept |
+
+No crashes, illegal moves or void runs. Losses of different rounds cannot be compared:
+the targets differ. A match that stops at the SPRT bound overstates the difference.
+
+**An earlier chain was discarded.** Its fits also used positions with a bare king. Rounds 1
+and 2 were accepted (+117 =5 -38 against the seed, +273 =38 -175 against its round 1). The
+round 3 fit then gave a queen 2,551 in the middlegame against 561 in the endgame, scale 425,
+and broke the 16-bit bound in `test_eval`, so it played no match. Cause: that round 2 engine
+drew 78% of its games that reached K+Q against K, and each game drawn from a winning score
+added about 80 positions labelled drawn. `fit_hand.py` now leaves out positions with a bare
+king (`contested`), and all three rounds were run again from the start with it, rounds 2 and
+3 on new seeds. The table above is that second chain, the only one played with this fitter.
+
+**The engine still often fails to mate with K+Q or K+R against K.** Games that reached the
+ending and were drawn, at 1,000 nodes:
+
+| Player | K+Q v K | K+R v K |
+|---|---|---|
+| seed | 10.8% of 1,820 | 67.1% of 444 |
+| round 1 | 25.4% of 1,371 | 76.7% of 741 |
+| round 2 | 45.4% of 1,327 | 85.9% of 645 |
+| round 3 (3,200 games, seeds 3001-3008) | 26.4% of 91 | 66.2% of 68 |
+
+The matches above do not show this, as a side a rook ahead for 10 half-moves is given the win.
+
+### Progress reading against Colossus
+
+    python3 core/match/run_match.py model:core/build/task9/round3/model:1750 colossus \
+        --openings core/match/openings_tune.txt --offset 0 --count 20 \
+        --workers 8 --out core/build/task9/colossus
+
+**Round 3 (1,750 nodes): +12 =3 -25, score 33.8%, 95% interval 21.1% to 49.2%, about -117
+Elo.** The same 40 games as the smoke match, where the seed evaluation scored 7.5%. Nothing
+was tuned on it. No crashes, illegal moves, stalls or replaced openings; 27 of 40 games
+ended by adjudication.

@@ -75,7 +75,11 @@ static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound
     e->score = score;
 }
 
-void search_clear(void) { memset(table, 0, sizeof table); }
+void search_clear(void)
+{
+    memset(table, 0, sizeof table);
+    eval_clear();
+}
 
 bool search_set_option(const char *name, int value)
 {

@@ -4,6 +4,8 @@
 
 #include <stdint.h>
 
+#define EVAL_SEED
+
 typedef struct { int16_t score; } EvalState;   /* White's material and bonus less Black's */
 
 #endif

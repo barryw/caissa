@@ -36,6 +36,8 @@ void eval_reset(Position *p)
                 eval_piece(p, p->list_piece[side][i], p->list_sq[side][i], 1);
 }
 
+void eval_clear(void) { }     /* it caches nothing */
+
 int16_t eval(const Position *p)
 {
     int16_t score = p->side == WHITE ? p->eval.score : -p->eval.score;

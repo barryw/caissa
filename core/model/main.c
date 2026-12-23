@@ -3,6 +3,9 @@
  *   model perft FEN DEPTH    count the legal move sequences of that length
  *   model gen SEED GAMES NODES OUT [MOVES]
  *                            play itself and record positions for training
+ *   model features           name the evaluation's feature groups and their sizes
+ *   model features IN OUT    write the features of each position in self-play data
+ *                            (hand evaluation only)
  *   model                    read commands from standard input, one per line:
  *
  *     new                                        forget the last game; first position
@@ -440,11 +443,83 @@ static int run_gen(int argc, char **argv)
     return 0;
 }
 
+/* ---- features for training ---- */
+
+#ifdef EVAL_HAND
+/* OUT gets cells of 4 bytes, two little-endian words; train/fit_hand.py reads
+ * them. Every position, in the order of IN, has a cell 0xFFFF, phase; a cell
+ * 0xFFFE, eval() from White's view; and one cell per feature whose count is not
+ * 0: its number, the count of White less that of Black. Separators are left out. */
+
+static void read_record(Position *p, const uint8_t record[RECORD_SIZE], long number)
+{
+    static const char LETTER[] = ".PNBRQK..pnbrqk.";
+    char fen[96], *s = fen;
+
+    for (int rank = 7; rank >= 0; rank--) {
+        for (int file = 0; file < 8; file++) {
+            uint8_t both = record[rank << 2 | file >> 1], piece = file & 1 ? both >> 4 : both & 15;
+            *s++ = piece ? LETTER[piece] : '1';
+            /* A run of empty squares is one digit. */
+            if (!piece && file && s[-2] >= '1' && s[-2] <= '8') { s--; s[-1]++; }
+        }
+        *s++ = rank ? '/' : ' ';
+    }
+    sprintf(s, "%c - - 0 1", record[32] ? 'b' : 'w');
+    if (record[32] > 1 || !pos_from_fen(p, fen)) fail("record %ld is no position: %s", number, fen);
+}
+
+static void put_cell(FILE *out, uint16_t a, uint16_t b)
+{
+    putc(a & 0xFF, out);
+    putc(a >> 8, out);
+    putc(b & 0xFF, out);
+    putc(b >> 8, out);
+}
+
+static int run_features(int argc, char **argv)
+{
+    uint8_t record[RECORD_SIZE];
+    size_t size;
+    FILE *in, *out;
+
+    if (argc == 0) {
+        for (const FeatureGroup *g = eval_groups; g->name; g++) printf("%s %d\n", g->name, g->count);
+        return 0;
+    }
+    if (argc != 2) {
+        fprintf(stderr, "usage: model features [IN OUT]\n");
+        return 2;
+    }
+    in = fopen(argv[0], "rb");
+    if (!in) fail("cannot open %s: %s", argv[0], strerror(errno));
+    out = create(argv[1]);
+    for (long n = 0; (size = fread(record, 1, RECORD_SIZE, in)) == RECORD_SIZE; n++) {
+        Position p;
+        int8_t count[EVAL_FEATURES];
+
+        if (record[32] == 0xFF) continue;       /* separator */
+        read_record(&p, record, n);
+        put_cell(out, 0xFFFF, eval_features(&p, count));
+        put_cell(out, 0xFFFE, p.side == WHITE ? eval(&p) : -eval(&p));
+        for (int i = 0; i < EVAL_FEATURES; i++)
+            if (count[i]) put_cell(out, i, count[i]);
+    }
+    if (size || ferror(in)) fail("cannot read %s to the end of a record", argv[0]);
+    fclose(in);
+    close_written(out, argv[1]);
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc == 1) return run_protocol();
     if (!strcmp(argv[1], "perft")) return run_perft(argc - 2, argv + 2);
     if (!strcmp(argv[1], "gen")) return run_gen(argc - 2, argv + 2);
+#ifdef EVAL_HAND
+    if (!strcmp(argv[1], "features")) return run_features(argc - 2, argv + 2);
+#endif
     fprintf(stderr, "usage: model [perft FEN DEPTH | gen SEED GAMES NODES OUT [MOVES]]\n");
     return 2;
 }
