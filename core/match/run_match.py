@@ -5,9 +5,15 @@
                  [--sprt LO HI] [--out DIR]
 
 Scores are from A's side. Engine specs: see engines.py. Writes games.pgn and
-result.json into DIR. A crash (timeouts included) or illegal move by either side
-is scored as a loss but makes the run invalid as evidence. Exits 2 if the run is
-void or invalid.
+result.json into DIR, which must not hold any yet. A crash (timeouts included) or
+illegal move by either side is scored as a loss but makes the run invalid as
+evidence. Exits 2 if the run is void or invalid. On an unexpected error it still
+writes the results so far, marked void, and then fails.
+
+Pairs are scored in opening order, leaving out replaced openings, whatever order
+they finish in: otherwise quick games would decide the SPRT. Scoring stops at the
+pair that decides it. Games finished past that point, or past a pair that never
+finished, are in games.pgn and under "beyond", and count for nothing but forfeits.
 """
 from __future__ import annotations
 
@@ -203,8 +209,9 @@ def summary(r: dict) -> str:
     if any(n for side in r["forfeits"].values() for n in side.values()):
         lines.append(f"INVALID: crashes or illegal moves {json.dumps(r['forfeits'])}; "
                      "this result is not evidence of strength. Fix them and rerun.")
-    lines.append(json.dumps(
-        {k: v for k, v in r.items() if k not in ("games", "openings_used")}, indent=1))
+    short = {k: v for k, v in r.items() if k not in ("games", "openings_used")}
+    short["beyond"] = {k: len(v) for k, v in r["beyond"].items()}
+    lines.append(json.dumps(short, indent=1))
     return "\n".join(lines)
 
 
@@ -216,63 +223,100 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
                          f"file has {len(openings)}")
     out = Path(out or Path(__file__).resolve().parents[1] / "build" / "match")
     out.mkdir(parents=True, exist_ok=True)
+    for name in ("games.pgn", "result.json"):
+        if (out / name).exists():
+            raise FileExistsError(f"{out / name} exists; choose another --out")
     for spec in (a, b):
         make(spec).close()      # bad spec or failed build: stop before playing
     started = time.time()
+    # Stalled openings are replaced by the next ones in the file, so the openings
+    # scored are the first `count` that did not stall, however the timing falls.
     queue, spare = list(range(offset, offset + count)), offset + count
-    pairs, replaced, verdict, void = [], [], None, None
+    finished: dict[int, dict] = {}      # by opening, stalled ones included
+    upto = offset                       # openings before this one are settled
+    pairs, verdict, void, error = [], None, None, None
     counters = {"retypes": 0, "best_line": 0}
     wdl = [0, 0, 0]
     forfeits = {side: {"illegal": 0, "crash": 0} for side in "ab"}
+    running = set()
+
+    def collect(future) -> None:
+        """Record a finished pair and score every pair that is now in turn."""
+        nonlocal spare, upto, verdict, void, error
+        try:
+            pair = future.result()
+        except BaseException as e:      # a bug, or Ctrl-C passed on by a worker
+            error = error or e
+            return
+        finished[pair["index"]] = pair
+        for key, value in pair["counters"].items():
+            counters[key] += value
+        for game in pair["games"]:      # including games about to be discarded
+            if "forfeit" in game:
+                forfeits[game["forfeit_by"]][game["forfeit"]] += 1
+        stalls = sum(bool(p["stall"]) for p in finished.values())
+        if pair["stall"]:
+            if stalls > MAX_REPLACED * count:
+                void = f"{stalls} of {count} openings replaced"
+            elif spare >= len(openings):
+                void = "no openings left to replace a stalled one"
+            else:
+                queue.append(spare)
+                spare += 1
+        else:
+            for game in pair["games"]:
+                pgn.write(game.pop("pgn"))
+            pgn.flush()
+        while upto in finished and not verdict:
+            pair = finished[upto]
+            upto += 1
+            if pair["stall"]:
+                continue
+            pairs.append(pair)
+            for game in pair["games"]:
+                points = {"1-0": 1, "0-1": -1, "1/2-1/2": 0}[game["result"]]
+                wdl[1 - (points if game["a_white"] else -points)] += 1
+            if sprt_bounds:
+                v = sprt(*wdl, *sprt_bounds)
+                verdict = None if v == "continue" else v
+        print(f"{len(pairs)}/{count} pairs  +{wdl[0]} ={wdl[1]} -{wdl[2]}"
+              f"  finished {len(finished) - stalls}  replaced {stalls}", file=sys.stderr, flush=True)
+
     pool_type = ThreadPoolExecutor if workers == 1 else ProcessPoolExecutor
-    with pool_type(workers, initializer=_init, initargs=(make, a, b)) as pool, \
-            open(out / "games.pgn", "w") as pgn:
-        running = set()
-        while True:
-            while queue and len(running) < workers and not (void or verdict):
-                i = queue.pop(0)
-                running.add(pool.submit(_play_pair, i, openings[i], (a, b)))
-            if not running:
-                break
-            finished, running = wait(running, return_when=FIRST_COMPLETED)
-            for future in finished:
-                pair = future.result()
-                for key, value in pair["counters"].items():
-                    counters[key] += value
-                for game in pair["games"]:  # including games about to be discarded
-                    if "forfeit" in game:
-                        forfeits[game["forfeit_by"]][game["forfeit"]] += 1
-                if pair["stall"]:
-                    replaced.append({"opening": pair["index"], "reason": pair["stall"]})
-                    if len(replaced) > MAX_REPLACED * count:
-                        void = f"{len(replaced)} of {count} openings replaced"
-                    elif spare >= len(openings):
-                        void = "no openings left to replace a stalled one"
-                    else:
-                        queue.append(spare)
-                        spare += 1
-                    continue
-                pairs.append(pair)
-                for game in pair["games"]:
-                    pgn.write(game.pop("pgn"))
-                    points = {"1-0": 1, "0-1": -1, "1/2-1/2": 0}[game["result"]]
-                    points = points if game["a_white"] else -points
-                    wdl[1 - points] += 1
-                pgn.flush()
-                print(f"{len(pairs)}/{count} pairs  +{wdl[0]} ={wdl[1]} -{wdl[2]}"
-                      f"  replaced {len(replaced)}", file=sys.stderr, flush=True)
-                if sprt_bounds and not verdict:
-                    v = sprt(*wdl, *sprt_bounds)
-                    verdict = None if v == "continue" else v
-        if workers == 1:
-            for engine in pool.submit(lambda: _engines).result():
-                engine.close()
-    # The check above can only abort early; a run stopped by SPRT scored fewer
-    # openings than planned.
+    with open(out / "games.pgn", "x") as pgn:
+        try:
+            with pool_type(workers, initializer=_init, initargs=(make, a, b)) as pool:
+                while True:
+                    while queue and len(running) < workers and not (void or verdict or error):
+                        i = queue.pop(0)
+                        running.add(pool.submit(_play_pair, i, openings[i], (a, b)))
+                    if not running:
+                        break
+                    for future in wait(running, return_when=FIRST_COMPLETED).done:
+                        running.remove(future)
+                        collect(future)
+                if workers == 1:
+                    for engine in pool.submit(lambda: _engines).result():
+                        engine.close()
+        except BaseException as e:      # Ctrl-C too
+            error = error or e
+        for future in running:          # finished while the pool shut down
+            collect(future)
+    if verdict:         # stalls past that pair do not touch it
+        void = None
+    if error:
+        void = f"aborted by {type(error).__name__}: {error}"
+    replaced = [{"opening": i, "reason": p["stall"]} for i, p in sorted(finished.items())
+                if p["stall"]]
+    beyond = {"games": [{"opening": i, **game} for i, p in sorted(finished.items())
+                        if i >= upto and not p["stall"] for game in p["games"]],
+              "replaced": [r for r in replaced if r["opening"] >= upto]}
+    replaced = [r for r in replaced if r["opening"] < upto]
+    # The check in collect() can only abort early; a run stopped by SPRT scored
+    # fewer openings than planned.
     if not void and len(replaced) > MAX_REPLACED * len(pairs):
         void = f"{len(replaced)} replaced against {len(pairs)} openings scored"
     spoiled = void or any(n for side in forfeits.values() for n in side.values())
-    pairs.sort(key=lambda p: p["index"])
     a_costs, b_costs, games = [], [], []
     for pair in pairs:
         for game in pair["games"]:
@@ -286,14 +330,17 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
         "sprt": ("invalid" if spoiled else verdict or "continue") if sprt_bounds else None,
         "void": void is not None, "void_reason": void,
         "openings_used": [p["index"] for p in pairs],
-        "replaced": sorted(replaced, key=lambda r: r["opening"]),
+        "replaced": replaced,
         **counters,
         "forfeits": forfeits,
         "end_reasons": dict(Counter(g.get("forfeit", g["reason"]) for g in games)),
         "a_cost": _cost(a_costs), "b_cost": _cost(b_costs),
-        "seconds": round(time.time() - started, 1), "games": games,
+        "seconds": round(time.time() - started, 1), "games": games, "beyond": beyond,
     }
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
+    if error:
+        print(f"VOID: {void}; the results so far are in {out}", file=sys.stderr)
+        raise error
     return result
 
 

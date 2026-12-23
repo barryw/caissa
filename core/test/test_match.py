@@ -1,5 +1,6 @@
 import json
 import sys
+import time
 from pathlib import Path
 
 import chess
@@ -140,8 +141,8 @@ def test_stall_replaces_opening_for_both_colours(tmp_path):
 
 
 def test_over_five_percent_replacements_voids_run(tmp_path):
-    assert not fake_match(tmp_path, OPENINGS[:1], 20)["void"]   # exactly 5%
-    result = fake_match(tmp_path, OPENINGS[:2], 20)
+    assert not fake_match(tmp_path / "1", OPENINGS[:1], 20)["void"]   # exactly 5%
+    result = fake_match(tmp_path / "2", OPENINGS[:2], 20)
     assert result["void"] and len(result["replaced"]) == 2
 
 
@@ -332,3 +333,105 @@ def test_forfeit_in_a_replaced_opening_still_counts(tmp_path):
     assert [r["opening"] for r in result["replaced"]] == [0]
     assert result["forfeits"]["a"]["crash"] == 1 and "crash" not in result["end_reasons"]
     assert "INVALID" in run_match.summary(result)
+
+
+class SlowStart(Hunter):
+    """Slow in the first opening, so later pairs finish before it."""
+
+    def new_game(self, opening, fen=None):
+        super().new_game(opening, fen)
+        if opening == OPENINGS[0]:
+            time.sleep(1)
+
+
+class Broken(Stalls):
+    """Fails in a way no rule covers on one opening."""
+
+    def go(self):
+        if self.opening == OPENINGS[3]:
+            raise ValueError("a bug")
+        return super().go()
+
+
+def make_fake(spec):    # by name, for worker processes
+    return {"slow": SlowStart, "random": Random, "broken": lambda: Broken([]),
+            "stalls": lambda: Stalls([OPENINGS[2], OPENINGS[5]]),
+            "late": lambda: Stalls(OPENINGS[18:24])}[spec]()
+
+
+def decided(tmp_path, b, workers, **kwargs):
+    r = run_match.run_match("slow", b, OPENINGS, 0, workers=workers, make=make_fake,
+                            out=tmp_path / str(workers), **kwargs)
+    return r, {k: r[k] for k in ("w", "d", "l", "sprt", "void", "openings_used", "replaced",
+                                 "games", "a_cost", "end_reasons")}
+
+
+def test_sprt_is_decided_in_opening_order(tmp_path):
+    options = {"count": 38, "sprt_bounds": (0, 10)}
+    alone, want = decided(tmp_path, "random", 1, **options)
+    result, got = decided(tmp_path, "random", 4, **options)
+    assert got == want and got["sprt"] == "accept"
+    scored = got["openings_used"]
+    assert scored == list(range(len(scored))) and len(scored) < 38
+    assert got["w"] + got["d"] + got["l"] == 2 * len(scored) == len(got["games"])
+    # what else finished is kept, apart from the score
+    beyond = [g["opening"] for g in result["beyond"]["games"]]
+    assert beyond and min(beyond) >= len(scored)
+    assert alone["beyond"] == {"games": [], "replaced": []}
+    pgn = (tmp_path / "4" / "games.pgn").read_text()
+    assert pgn.count("[Event ") == len(got["games"]) + len(beyond)
+    assert '"beyond": ' in run_match.summary(result)
+
+
+def test_stalls_past_the_deciding_pair_do_not_void_the_run(tmp_path):
+    result, _ = decided(tmp_path, "late", 4, count=38, sprt_bounds=(0, 10))
+    assert len(result["beyond"]["replaced"]) >= 2       # over 5% of 38
+    assert result["sprt"] == "accept" and not result["void"] and not result["replaced"]
+
+
+def test_substitutes_are_the_next_openings_in_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_match, "MAX_REPLACED", 1)
+    _, want = decided(tmp_path, "stalls", 1, count=20)
+    _, got = decided(tmp_path, "stalls", 4, count=20)
+    assert got == want
+    assert [r["opening"] for r in got["replaced"]] == [2, 5]
+    assert got["openings_used"] == [0, 1, 3, 4, *range(6, 22)]
+
+
+@pytest.mark.parametrize("left", ["games.pgn", "result.json"])
+def test_existing_results_are_not_overwritten(tmp_path, left):
+    (tmp_path / left).write_text("evidence")
+    with pytest.raises(FileExistsError, match=left):
+        fake_match(tmp_path, [], 1)
+    assert [f.name for f in tmp_path.iterdir()] == [left]
+    assert (tmp_path / left).read_text() == "evidence"
+
+
+@pytest.mark.parametrize("workers", [1, 4])
+def test_an_unexpected_error_keeps_the_results_so_far(tmp_path, workers):
+    with pytest.raises(ValueError, match="a bug"):
+        decided(tmp_path, "broken", workers, count=20)
+    result = json.loads((tmp_path / str(workers) / "result.json").read_text())
+    assert result["void"] and "ValueError: a bug" in result["void_reason"]
+    assert result["openings_used"] == [0, 1, 2]
+    assert result["w"] + result["d"] + result["l"] == 6 == len(result["games"])
+    pgn = (tmp_path / str(workers) / "games.pgn").read_text()
+    assert pgn.count("[Event ") == 6 + len(result["beyond"]["games"])
+
+
+def test_an_interrupt_keeps_the_results_so_far(tmp_path, monkeypatch):
+    calls = []
+
+    def interrupted(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 3:
+            raise KeyboardInterrupt
+        return wait(*args, **kwargs)
+
+    wait = run_match.wait
+    monkeypatch.setattr(run_match, "wait", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        fake_match(tmp_path, [], 20)
+    result = json.loads((tmp_path / "result.json").read_text())
+    assert "KeyboardInterrupt" in result["void_reason"]
+    assert result["openings_used"] == [0, 1, 2]     # the running pair was let finish
