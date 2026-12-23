@@ -2,6 +2,7 @@
 
 Colossus is put into two-player mode (Shift-S), given the opening, then told to
 take the side to move (Shift-G), so it can play either colour from any line.
+To move first ourselves, push() before the first reply().
 
 Board source: $A700 matches the game only while Colossus is waiting for input
 (it is scratch space during a search), and it is stored from the computer's
@@ -54,7 +55,10 @@ def parse_moves(screen: str) -> dict[int, str]:
 
 
 class ColossusGame:
-    def __init__(self, opening: list[str]) -> None:
+    def __init__(self, opening: list[str],
+                 pokes: tuple[tuple[int, int], ...] = ()) -> None:
+        self.retypes = 0        # keys Colossus dropped
+        self.best_line = 0      # replies taken from the best line
         self.board = chess.Board()
         for uci in opening:
             self.board.push_uci(uci)          # reject a bad line before booting
@@ -65,6 +69,8 @@ class ColossusGame:
         try:
             self._col.disable_prediction()
             self._col.poke(0xB407, [0])       # no opening book
+            for addr, value in pokes:
+                self._col.poke(addr, [value])
             self._key(0xD3)                   # Shift-S: both sides human
             for ply, move in enumerate(self.board.move_stack, 1):
                 self._enter(move.uci(), ply)
@@ -78,32 +84,35 @@ class ColossusGame:
         self._col.run(4_000_000)
 
     def _enter(self, uci: str, ply: int) -> int:
-        """Type a move until it is listed; returns the cycles that took.
+        """Type a move until it is listed; returns the cycles since it was last
+        typed (earlier attempts are idle time, not Colossus's).
 
         Colossus can drop keys, so re-type after two chunks with an empty buffer
         and no echo. The buffer is cleared on echo so no copy survives into a
         later move.
         """
-        spent = idle = 0
+        spent = since = idle = 0
         self._col.inject_move(uci)
         while True:
             self._col.run(CHUNK)
             spent += CHUNK
+            since += CHUNK
             if ply in parse_moves(self._col.read_screen()):
                 self._col.poke(0x00C6, [0])
-                return spent
+                return since
             if spent >= ENTRY_CYCLES:
                 raise ColossusStall(f"{uci} (ply {ply}) not accepted\n"
                                     + self._col.read_screen())
             idle = idle + 1 if self._col.mem(0x00C6, 1)[0] == 0 else 0
             if idle >= 2:
                 self._col.inject_move(uci)
-                idle = 0
+                self.retypes += 1
+                since = idle = 0
 
     def push(self, uci: str) -> None:
         """Our move; it is typed in by the next reply()."""
-        if self._colour is None or self._pending:
-            raise ValueError("push() must follow reply()")
+        if self._pending:
+            raise ValueError("push() twice without reply()")
         self.board.push_uci(uci)
         self._pending = uci
 
@@ -113,12 +122,13 @@ class ColossusGame:
         if self._pending:
             spent = self._enter(self._pending, self.board.ply())
             self._pending = None
-        elif self._colour is None:
+        elif self._colour is not None:
+            raise ValueError("reply() twice without push()")
+        if self._colour is None:
             self._colour = self.board.turn
+            spent = 0                         # two-player mode: not thinking
             self._col.poke(0x0277, [0xC7])    # Shift-G: Colossus moves
             self._col.poke(0x00C6, [1])
-        else:
-            raise ValueError("reply() twice without push()")
 
         ply = self.board.ply() + 1
         positions, changed_at = None, spent
@@ -142,6 +152,7 @@ class ColossusGame:
                 best = self._col.pondered_move(screen)
                 if best:
                     self._unconfirmed = (ply, best)
+                    self.best_line += 1
                     return self._commit(best, screen, listed=False), changed_at
             if spent >= BUDGET_CYCLES:
                 raise ColossusStall(f"no reply at ply {ply}\n{screen}")
@@ -164,7 +175,8 @@ class ColossusGame:
         return move
 
     def read_board(self) -> str:
-        """Piece placement (FEN field) at $A700; only valid after reply()."""
+        """Piece placement (FEN field) at $A700; only valid after reply(), and
+        stale when that reply was taken from the best line (not yet on it)."""
         data = self._col.mem(0xA700, 120)
         rows = []
         for r in range(8):

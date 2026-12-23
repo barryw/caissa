@@ -12,10 +12,9 @@ from colossus import ColossusGame, parse_moves  # noqa: E402
 
 VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5,
           chess.QUEEN: 9, chess.KING: 0}
-SEED = 1  # a seed whose game lasts past move 40
 
 
-def quiesce(b, alpha, beta):
+def quiesce(b, alpha, beta, depth=4):  # capped: some lines take minutes
     if b.is_checkmate():
         return -999
     score = sum(VALUES[p.piece_type] * (1 if p.color == b.turn else -1)
@@ -23,9 +22,11 @@ def quiesce(b, alpha, beta):
     if score >= beta:
         return score
     alpha = max(alpha, score)
+    if depth == 0:
+        return alpha
     for m in b.generate_legal_captures():
         b.push(m)
-        value = -quiesce(b, -beta, -alpha)
+        value = -quiesce(b, -beta, -alpha, depth - 1)
         b.pop()
         if value >= beta:
             return value
@@ -86,16 +87,33 @@ def test_plays_both_colours(game):
         assert 1_000_000 < cyc < 80_000_000
 
 
-def test_long_game_stays_in_sync(game):  # 40 full moves against seeded random moves
-    rng = random.Random(SEED)
-    g = game(["e2e4", "e7e5"])
-    while g.board.fullmove_number <= 40:
+@pytest.mark.parametrize("opening, moves, seed", [
+    (["e2e4", "e7e5"], 40, 29),   # Colossus is White
+    (["e2e4"], 32, 1),           # Colossus is Black
+])
+def test_long_game_stays_in_sync(game, opening, moves, seed):  # against seeded random moves
+    rng = random.Random(seed)
+    g = game(opening)
+    while g.board.fullmove_number <= moves:
         g.reply()  # raises if the reply is illegal on our board
         assert g.read_board() == g.board.board_fen()
         assert not g.board.is_game_over(claim_draw=True)
         g.push(cautious_move(g.board, rng).uci())
     g.reply()
     assert g.read_board() == g.board.board_fen()
+
+
+@pytest.mark.parametrize("opening, ours", [([], "e2e4"), (["e2e4"], "c7c5")])
+def test_our_side_moves_first(game, opening, ours):
+    g = game(opening)
+    for _ in range(3):
+        g.push(ours)
+        before = g.board.copy()
+        mv, cyc = g.reply()
+        assert mv in before.legal_moves and g.board.peek() == mv
+        assert g.read_board() == g.board.board_fen()
+        assert 1_000_000 < cyc < 200_000_000
+        ours = cautious_move(g.board, random.Random(1)).uci()
 
 
 def test_promotions_agree(game):  # our queen and knight promotions
@@ -146,12 +164,61 @@ class SettledWithoutEntering:
     def poke(self, addr, values):
         pass
 
+    def disable_prediction(self):
+        pass
+
 
 def test_accepts_best_line_and_charges_only_search_time(monkeypatch):
     monkeypatch.setattr(colossus, "FastColossus", SettledWithoutEntering)
-    monkeypatch.setattr(SettledWithoutEntering, "disable_prediction",
-                        lambda self: None, raising=False)
     g = ColossusGame([])
     g._col.cycles = 0
     mv, cyc = g.reply()
     assert (mv.uci(), cyc) == ("e2e4", 3_000_000)
+    assert g.best_line == 1
+
+
+class ListsDifferentMove(SettledWithoutEntering):
+    """Takes e2e4 from the best line, then the list shows d2d4 was played."""
+
+    typed = False
+
+    def inject_move(self, uci):
+        self.typed = True
+
+    def read_screen(self):
+        if self.typed:
+            return "  1    d2-d4           e7-e5"
+        return super().read_screen()
+
+
+def test_best_line_reply_contradicted_by_the_list_is_a_stall(monkeypatch):
+    monkeypatch.setattr(colossus, "FastColossus", ListsDifferentMove)
+    g = ColossusGame([])
+    g.reply()
+    g.push("e7e5")
+    with pytest.raises(colossus.ColossusStall, match="best line said e2e4"):
+        g.reply()
+
+
+class DropsFirstTyping(SettledWithoutEntering):
+    injected = 0
+
+    def inject_move(self, uci):
+        self.injected += 1
+
+    def mem(self, addr, length):
+        return [0] * length
+
+    def read_screen(self):
+        if self.injected >= 2:
+            return "  1    e2-e4           e7-e5\n  2    g1-f3"
+        return "  1    e2-e4"
+
+
+def test_retyping_is_counted_and_not_charged_to_colossus(monkeypatch):
+    monkeypatch.setattr(colossus, "FastColossus", DropsFirstTyping)
+    g = ColossusGame([])
+    g.reply()
+    g.push("e7e5")
+    mv, cyc = g.reply()
+    assert (mv.uci(), cyc, g.retypes) == ("g1f3", colossus.CHUNK, 1)
