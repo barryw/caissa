@@ -127,7 +127,7 @@ def penalty(groups, ridge):
     return ridge * matrix
 
 
-def fit(features, target, matrix, rounds=12):
+def fit(features, target, matrix, rounds=30):
     """Newton's method; weights in units of the scale."""
     size = len(matrix) // 2
     weights = np.zeros(2 * size)
