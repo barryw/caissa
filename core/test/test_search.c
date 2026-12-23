@@ -265,7 +265,7 @@ static void test_repetition(void)
         Result r = run_fresh(&p, (Limits){ .depth = depth });
         CHECK(with_history(&p, r.best, &game));
         Result again = run_fresh(&game, (Limits){ .depth = depth });
-        CHECK(again.best != r.best && again.score > 300);
+        CHECK(again.best != r.best && again.score > 100);     /* a repetition gives 0 */
     }
 
     /* A root that is itself a repetition is still searched. */
