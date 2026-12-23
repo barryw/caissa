@@ -28,6 +28,10 @@ BUDGET_CYCLES = 700_000_000
 # after castling); 9M cycles was enough in every case tried.
 SETTLE_CYCLES = 10_000_000
 ENTRY_CYCLES = 60_000_000      # give up entering an opening move
+# Chunks with an empty key buffer and no echo before typing again. An accepted
+# move takes up to 2.4M cycles to be listed, so a shorter wait re-types (and
+# stops charging Colossus for) moves that were never dropped.
+RETYPE_IDLE = 8
 
 # Not screen_move_entries(): it loses Black's move after a suffix such as
 # "e5xf6EP" or "g7xf8.Q".
@@ -87,8 +91,8 @@ class ColossusGame:
         """Type a move until it is listed; returns the cycles since it was last
         typed (earlier attempts are idle time, not Colossus's).
 
-        Colossus can drop keys, so re-type after two chunks with an empty buffer
-        and no echo. The buffer is cleared on echo so no copy survives into a
+        Colossus can drop keys, so re-type after RETYPE_IDLE chunks with an empty
+        buffer and no echo. The buffer is cleared on echo so no copy survives into a
         later move.
         """
         spent = since = idle = 0
@@ -104,7 +108,7 @@ class ColossusGame:
                 raise ColossusStall(f"{uci} (ply {ply}) not accepted\n"
                                     + self._col.read_screen())
             idle = idle + 1 if self._col.mem(0x00C6, 1)[0] == 0 else 0
-            if idle >= 2:
+            if idle >= RETYPE_IDLE:
                 self._col.inject_move(uci)
                 self.retypes += 1
                 since = idle = 0

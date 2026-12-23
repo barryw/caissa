@@ -114,6 +114,7 @@ def test_our_side_moves_first(game, opening, ours):
         assert g.read_board() == g.board.board_fen()
         assert 1_000_000 < cyc < 200_000_000
         ours = cautious_move(g.board, random.Random(1)).uci()
+    assert g.retypes == 0      # Colossus drops nothing here: it is only slow
 
 
 def test_promotions_agree(game):  # our queen and knight promotions
