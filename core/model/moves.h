@@ -36,8 +36,12 @@ bool move_legal(const Position *p, Move m);
  * move of a position, so asking once saves an attack test per move. */
 bool move_legal_if(const Position *p, Move m, bool checked);
 
-/* Both move_legal functions briefly write to the board through the const pointer
- * and restore it, so p must not point to an object defined const. */
+/* Does a legal quiet move attack the enemy king? Says yes to every castling move,
+ * which moves two pieces. */
+bool quiet_gives_check(const Position *p, Move m);
+
+/* These functions briefly write to the board through the const pointer and
+ * restore it, so p must not point to an object defined const. */
 
 bool in_check(const Position *p);   /* side to move */
 

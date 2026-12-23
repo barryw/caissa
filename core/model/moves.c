@@ -203,6 +203,25 @@ bool move_legal(const Position *p, Move m)
     return move_legal_if(p, m, in_check(p));
 }
 
+bool quiet_gives_check(const Position *p, Move m)
+{
+    uint8_t *board = (uint8_t *)p->board;
+    uint8_t from = move_from(m), to = move_to(m), vector = to - from;
+    uint8_t king = p->list_sq[p->side ^ 1][0], piece = board[from];
+    uint8_t opened = JOINED[(uint8_t)(from - king)];
+    bool gives;
+
+    if (PIECE_TYPE(piece) == KING && (vector == 0x02 || vector == 0xFE)) return true;
+    if (JOINED[(uint8_t)(to - king)] == 0 && (opened == 0 || opened == KNIGHT_JUMP)) return false;
+
+    board[from] = EMPTY;
+    board[to] = piece;
+    gives = square_attacked(p, king, p->side);
+    board[to] = EMPTY;
+    board[from] = piece;
+    return gives;
+}
+
 /* ---- exchanges ---- */
 
 static const uint8_t VALUE[7] = { [PAWN] = 1, [KNIGHT] = 3, [BISHOP] = 3, [ROOK] = 5, [QUEEN] = 9 };

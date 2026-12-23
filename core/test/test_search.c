@@ -582,7 +582,7 @@ static const struct {
 } FEATURES[] = {
     { "see_prune", true, true }, { "pvs", true, true }, { "nullmove", true, false },
     { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
-    { "rfp", true, false },
+    { "rfp", true, false }, { "futility", true, false },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -752,6 +752,47 @@ static void test_rfp(void)
     CHECK(!open_node(1, false, 0, 1, &score));          /* the root */
 }
 
+/* A side far behind near the leaves leaves out its quiet moves, but that is neither
+ * stalemate nor mate, and a check or a repetition is never left out. */
+static void test_futility(void)
+{
+    static const struct { const char *fen; int alpha, beta; bool futile; } NODES[] = {
+        { "7k/8/8/8/8/8/8/K2QR3 b - - 0 1", 0, 1, true },
+        { "7k/8/8/8/8/8/8/K2QR3 b - - 0 1", -5000, 5000, false },
+        { "7k/8/8/8/8/8/8/K2QR3 b - - 99 90", 0, 1, false },
+    };
+    for (size_t i = 0; i < sizeof NODES / sizeof *NODES; i++) {
+        Position p = from_fen(NODES[i].fen);
+        int16_t score;
+        search_clear();
+        pos = &p;
+        pos_make_null(&p);                      /* to be away from the root */
+        p.side ^= 1;
+        node.end[0] = 0;
+        node.move[0] = 1;
+        CHECK(!open_node(1, false, NODES[i].alpha, NODES[i].beta, &score));
+        CHECK(node.futile[1] == (futility && NODES[i].futile));
+    }
+
+    /* After the bishop takes the rook Black is far behind, but not stalemated. */
+    Position p = from_fen("8/8/2K5/q7/3r4/2k1B3/8/8 w - - 0 1");
+    CHECK(run_fresh(&p, (Limits){ .depth = 2 }).best == read_move("e3d4"));
+    /* Mate by two quiet checks, the second at depth 1. */
+    p = from_fen("7k/2K5/7P/Q7/q7/8/3r4/8 w - - 0 1");
+    CHECK(run_fresh(&p, (Limits){ .depth = 3 }).score == MATE_SCORE - 3);
+
+    /* The lone king may repeat. */
+    p = from_fen("8/8/8/3k4/8/8/8/KQ6 b - - 0 1");
+    static const char *const SHUFFLE[] = { "d5d6", "b1b2", "d6d5", "b2b1" };
+    for (int i = 0; i < 6; i++) pos_commit(&p, read_move(SHUFFLE[i % 4]));
+    pos = &p;
+    node.stage[0] = QUIETS;
+    CHECK(!may_leave_out(read_move("d6d5")));
+    CHECK(may_leave_out(read_move("d6d7")));
+    node.stage[0] = LOSING_CAPTURES;
+    CHECK(!may_leave_out(read_move("d6d7")));
+}
+
 /* Whatever a feature leaves out, a mate it reports is one: a search without such
  * features sees it within the same number of moves. */
 static void test_claimed_mates(void)
@@ -816,6 +857,7 @@ static void test_rules(void)
     test_nullmove();
     test_check_ext();
     test_rfp();
+    test_futility();
     test_claimed_mates();
 }
 

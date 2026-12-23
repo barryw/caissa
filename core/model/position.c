@@ -272,14 +272,27 @@ void pos_commit(Position *p, Move m)
     p->ply = 0;
 }
 
+/* Is this hash among the last ones, going back from history entry end? */
+static bool seen_before(const Position *p, uint32_t hash, uint8_t end, uint8_t reversible)
+{
+    /* The same side is to move every second ply, and two plies cannot return. */
+    for (uint8_t back = 4; back <= reversible; back += 2)
+        if (p->history[end - back] == hash) return true;
+    return false;
+}
+
 bool pos_is_repetition(const Position *p)
 {
-    uint8_t end = p->game_history + p->ply;
+    return seen_before(p, p->hash, p->game_history + p->ply, p->reversible);
+}
 
-    /* The same side is to move every second ply, and two plies cannot return. */
-    for (uint8_t back = 4; back <= p->reversible; back += 2)
-        if (p->history[end - back] == p->hash) return true;
-    return false;
+bool pos_would_repeat(const Position *p, Move m)
+{
+    uint8_t from = move_from(m), piece = p->board[from];
+
+    if (p->reversible < 3 || PIECE_TYPE(piece) == PAWN) return false;
+    return seen_before(p, p->hash ^ piece_key(piece, from) ^ piece_key(piece, move_to(m)) ^ HASH_BLACK,
+                       p->game_history + p->ply + 1, p->reversible + 1);
 }
 
 uint32_t pos_compute_hash(const Position *p)

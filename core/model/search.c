@@ -26,11 +26,12 @@ static uint8_t killers = 1;     /* quiet moves that refuted a node of the same p
 static uint8_t history = 1;     /* then those that refuted nodes anywhere */
 static uint8_t check_ext = 1;   /* a move that gives check costs no depth */
 static uint8_t rfp = 1;         /* near the leaves, being far above beta is enough */
+static uint8_t futility = 1;    /* and far below alpha, quiet moves are not worth trying */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "pvs", &pvs }, { "nullmove", &nullmove },
     { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
-    { "rfp", &rfp },
+    { "rfp", &rfp }, { "futility", &futility },
 };
 
 bool search_set_option(const char *name, int value)
@@ -158,6 +159,7 @@ static struct {
     bool checked[MAX_PLY];
     bool raised[MAX_PLY];            /* alpha was raised here */
     bool narrow[MAX_PLY];            /* the move being searched has a window of 1 */
+    bool futile[MAX_PLY];            /* quiet moves are left out unless they check or repeat */
 } node;
 
 /* Move storage, shared by all plies. A node's moves follow its parent's. Moves
@@ -314,7 +316,8 @@ static Move next_move(void)
             break;
 
         case MAKE_QUIETS:
-            node.stage[ply] = history ? KNOWN_QUIETS : QUIETS;
+            /* A futile node drops nearly all of them: not worth ordering. */
+            node.stage[ply] = history && !node.futile[ply] ? KNOWN_QUIETS : QUIETS;
             node.end[ply] += gen_quiets(pos, storage + node.end[ply]);
             break;
 
@@ -356,9 +359,20 @@ static bool may_pass(uint8_t depth, int16_t beta, int16_t static_eval)
     return nullmove && depth >= 2 && node.move[pos->ply - 1] && static_eval >= beta && has_piece();
 }
 
-/* How far above beta the evaluation must be to end a node, by depth: about a pawn
- * (75 with many pieces, 140 with few) for every ply that is not searched. */
-static const int16_t RFP_MARGIN[4] = { 0, 100, 200, 300 };
+/* How far the evaluation must be above beta to end a node, and below alpha to leave
+ * out its quiet moves, by depth: about a pawn (75 with many pieces, 140 with few)
+ * for every ply that is not searched. */
+static const int16_t MARGIN[4] = { 0, 100, 200, 300 };
+
+/* May a futile node do without the move just taken from next_move? Not if it is a
+ * capture or the hash move, or gives check, or draws. */
+static bool may_leave_out(Move m)
+{
+    uint8_t stage = node.stage[pos->ply];
+
+    return stage > KILLER_1 && stage <= QUIETS && !quiet_gives_check(pos, m)
+        && !pos_would_repeat(pos, m);
+}
 
 /* Begins the node for the current position. True when its score is known
  * without trying a move; it is then in *score. */
@@ -368,7 +382,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
     uint16_t start = ply ? node.end[ply - 1] : 0;
     Move hash_move = 0;
     int16_t best = -INFINITE;
-    bool pass = false;
+    bool pass = false, futile = false;
 
     if (ply) {
         if (pos_is_repetition(pos) || (pos->halfmove >= 100 && !checked)) {
@@ -407,11 +421,12 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
         /* The evaluation decides nothing where the search can reach the 50-move limit. */
         if (ply && !checked && pos->halfmove + depth < 100) {
             int16_t static_eval = eval(pos);
-            if (rfp && depth <= 3 && static_eval - RFP_MARGIN[depth] >= beta) {
-                *score = static_eval - RFP_MARGIN[depth];
+            if (rfp && depth <= 3 && static_eval - MARGIN[depth] >= beta) {
+                *score = static_eval - MARGIN[depth];
                 return true;
             }
             pass = may_pass(depth, beta, static_eval);
+            futile = futility && depth <= 2 && static_eval + MARGIN[depth] <= alpha;
         }
     } else if (!checked) {
         best = eval(pos);
@@ -429,6 +444,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
     node.start[ply] = node.losing[ply] = node.end[ply] = start;
     node.depth[ply] = depth;
     node.stage[ply] = pass ? PASS : hash_move ? HASH_MOVE : MAKE_CAPTURES;
+    node.futile[ply] = futile;
     node.checked[ply] = checked;
     node.raised[ply] = false;
     return false;
@@ -530,6 +546,11 @@ static bool iterate(uint8_t depth)
         }
         if (!scored) {
             Move m = next_move();
+            if (m && node.futile[ply] && may_leave_out(m)) {
+                /* Not zero moves, which would be stalemate: one no better than alpha. */
+                if (node.best[ply] < node.alpha[ply]) node.best[ply] = node.alpha[ply];
+                continue;
+            }
             if (m == 0) {
                 score = close_node();
                 scored = true;

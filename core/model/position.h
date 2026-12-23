@@ -119,6 +119,9 @@ void pos_commit(Position *p, Move m);
 /* Has the current position occurred since the last irreversible move? */
 bool pos_is_repetition(const Position *p);
 
+/* Would it have after this quiet move? No for castling, which cannot repeat. */
+bool pos_would_repeat(const Position *p, Move m);
+
 uint32_t pos_compute_hash(const Position *p);   /* from scratch, for checking */
 
 /* Does by_side attack sq? Whatever stands on sq is ignored. */

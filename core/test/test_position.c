@@ -317,6 +317,32 @@ static void test_random_games(int (*generate)(Position *, Move *))
     CHECK(ep > 50 && castles > 50 && promotions > 50);
 }
 
+/* pos_would_repeat against playing the move, with little enough on the board that
+ * random games repeat, partly in the game and partly in the search. */
+static void test_would_repeat(void)
+{
+    int repeats = 0;
+
+    for (int game = 0; game < 200; game++) {
+        Position p = from_fen("4k2r/7p/8/8/8/8/P7/R3K3 w Qk - 0 1");
+        Move moves[256];
+        for (int i = 0, n; i < 60 && (n = legal_moves(&p, moves)) > 0; i++) {
+            for (int j = 0; j < n; j++) {
+                uint8_t from = move_from(moves[j]), to = move_to(moves[j]), type = PIECE_TYPE(p.board[from]);
+                if (p.board[to] != EMPTY || (type == KING && abs((to & 7) - (from & 7)) == 2)) continue;
+                bool would = pos_would_repeat(&p, moves[j]);
+                pos_make(&p, moves[j]);
+                CHECK(would == pos_is_repetition(&p));
+                pos_unmake(&p);
+                repeats += would;
+            }
+            if (p.ply < MAX_PLY - 1 && rnd(8)) pos_make(&p, moves[rnd(n)]);
+            else pos_commit(&p, moves[rnd(n)]);
+        }
+    }
+    CHECK(repeats > 100);
+}
+
 static void test_repetition(void)
 {
     Position p = from_fen(START);
@@ -451,6 +477,7 @@ int main(void)
     test_repetition();
     test_history_bounds();
     test_perft();
+    test_would_repeat();
     test_random_games(legal_moves);
     test_random_games(model_legal_moves);
     printf("sizeof(Position) %zu: board %zu, lists %zu, undo %zu, history %zu, other %zu\n",

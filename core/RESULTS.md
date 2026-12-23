@@ -369,3 +369,4 @@ overstates the difference, and all matches share their openings, so they are not
 | lmr | 1,215 | 378 | 1,263 | 49.2% | 47.3% to 51.0% | -6 | reject | deleted |
 | check_ext | 722 | 222 | 612 | 53.5% | 51.1% to 56.0% | +25 | accept | kept |
 | rfp | 947 | 295 | 828 | 52.9% | 50.7% to 55.0% | +20 | accept | kept |
+| futility | 241 | 72 | 151 | 59.7% | 55.2% to 64.1% | +68 | accept | kept |
