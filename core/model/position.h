@@ -44,6 +44,7 @@ typedef struct Position {
     uint8_t reversible;          /* newest history entries that could still repeat */
     uint8_t game_history;        /* history entries that came from pos_commit */
     uint8_t ply;                 /* moves made since the last commit */
+    uint8_t others[2];           /* pieces of each side besides the king */
 
     EvalState eval;              /* kept up to date by make and unmake */
 

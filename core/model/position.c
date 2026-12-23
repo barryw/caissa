@@ -152,6 +152,7 @@ void pos_make(Position *p, Move m)
         p->hash ^= piece_key(p->board[cap_sq], cap_sq);
         eval_piece(p, p->board[cap_sq], cap_sq, -1);
         p->list_sq[them][slot] = NONE;
+        p->others[them]--;
         p->board[cap_sq] = EMPTY;
         p->slot[cap_sq] = NONE;
     }
@@ -229,6 +230,7 @@ void pos_unmake(Position *p)
         eval_piece(p, p->board[cap_sq], cap_sq, 1);
         p->slot[cap_sq] = slot;
         p->list_sq[them][slot] = cap_sq;
+        p->others[them]++;
     }
 }
 
@@ -343,6 +345,7 @@ static bool read_board(Position *p, const char **text)
                 slot = next_slot[side];
                 if (slot == 16) return false;
                 next_slot[side]++;
+                p->others[side]++;
             }
             p->board[sq] = piece;
             p->slot[sq] = slot;

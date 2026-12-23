@@ -344,6 +344,59 @@ static Move next_move(void)
     }
 }
 
+/* ---- evaluation ---- */
+
+/* Can these pieces force mate on a bare king? Not a lone knight or bishop, two
+ * knights, or bishops that all stand on one colour. A pawn may yet promote. */
+static bool can_mate(uint8_t side)
+{
+    uint8_t knights = 0, bishops[2] = { 0, 0 };
+
+    for (uint8_t i = 1; i < 16; i++) {
+        uint8_t sq = pos->list_sq[side][i], type = PIECE_TYPE(pos->list_piece[side][i]);
+        if (sq == NONE) continue;
+        if (type == KNIGHT) knights++;
+        else if (type == BISHOP) bishops[(sq ^ sq >> 4) & 1]++;
+        else return true;
+    }
+    if (bishops[0] && bishops[1]) return true;
+    return knights > (bishops[0] || bishops[1] ? 0 : 2);
+}
+
+static uint8_t apart(uint8_t a, uint8_t b) { return a > b ? a - b : b - a; }
+
+/* How far the bare king has been driven from the centre, 64 a step, and how near the
+ * other king is, 32 a step: 0 to DRIVE_MOST. */
+#define DRIVE_MOST 768
+
+static int16_t drive(uint8_t king, uint8_t bare)
+{
+    static const uint8_t OFF_CENTRE[8] = { 3, 2, 1, 0, 0, 1, 2, 3 };    /* by file or rank */
+    uint8_t off = OFF_CENTRE[bare & 7] + OFF_CENTRE[bare >> 4];
+    uint8_t near = 14 - apart(king & 7, bare & 7) - apart(king >> 4, bare >> 4);
+
+    return (off << 6) + (near << 5);
+}
+
+/* eval(), and against a bare king what it has not learnt: how to win, and with what. */
+static int16_t evaluate(void)
+{
+    uint8_t strong;
+    int16_t score, driven;
+
+    if (pos->others[WHITE] && pos->others[BLACK]) return eval(pos);
+    strong = pos->others[WHITE] ? WHITE : BLACK;
+    if (!can_mate(strong)) return 0;
+    driven = drive(pos->list_sq[strong][0], pos->list_sq[strong ^ 1][0]);
+    score = eval(pos);
+    if (pos->side == strong) {
+        if (score > 10000 - DRIVE_MOST) score = 10000 - DRIVE_MOST;
+        return score + driven;
+    }
+    if (score < DRIVE_MOST - 10000) score = DRIVE_MOST - 10000;
+    return score - driven;
+}
+
 /* ---- nodes ---- */
 
 static bool has_piece(void)
@@ -419,7 +472,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
          * mate is left untested. */
         if (ply == MAX_PLY || !has_room(start)) {
             if (ply < MAX_PLY) search_no_room++;
-            *score = pos->halfmove >= 100 ? 0 : eval(pos);
+            *score = pos->halfmove >= 100 ? 0 : evaluate();
             return true;
         }
     }
@@ -444,7 +497,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
         }
         if (!ply && result.best) hash_move = result.best;    /* whatever the table kept */
         if (ply && !checked && fifty_out_of_reach()) {
-            int16_t static_eval = eval(pos);
+            int16_t static_eval = evaluate();
             if (rfp && depth <= 3 && static_eval - MARGIN[depth] >= beta) {
                 *score = static_eval - MARGIN[depth];
                 return true;
@@ -453,7 +506,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
             futile = futility && depth <= 2 && static_eval + MARGIN[depth] <= alpha;
         }
     } else if (!checked) {
-        best = eval(pos);
+        best = evaluate();
         if (best >= beta) {
             *score = best;
             return true;
@@ -640,7 +693,7 @@ void search(Position *p, const Limits *l, Result *r)
     memset(&result, 0, sizeof result);
     memset(node.killer, 0, sizeof node.killer);
     halve_history();        /* what the search before learned counts, but less */
-    result.score = eval(p);
+    result.score = evaluate();
     for (uint8_t depth = 1; depth <= last && iterate(depth); depth++) result.depth = depth;
     *r = result;
 }

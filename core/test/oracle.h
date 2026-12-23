@@ -5,6 +5,7 @@
 
 #include "position.h"
 
+#include <ctype.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,7 +107,10 @@ static inline void check_consistent(const Position *p)
     }
     for (int side = 0; side < 2; side++) {
         CHECK(p->list_piece[side][0] == (KING | side << 3) && p->list_sq[side][0] != NONE);
-        for (int i = 0; i < 16; i++) listed += p->list_sq[side][i] != NONE;
+        int others = 0;
+        for (int i = 1; i < 16; i++) others += p->list_sq[side][i] != NONE;
+        CHECK(p->others[side] == others);
+        listed += 1 + others;
     }
     CHECK(on_board == listed);
 }
@@ -156,6 +160,27 @@ static inline Position from_fen(const char *fen)
     if (!pos_from_fen(&p, fen)) { fprintf(stderr, "rejected: %s\n", fen); exit(1); }
     check_consistent(&p);
     return p;
+}
+
+/* The same position with the colours swapped and the board flipped. */
+static inline void mirror_fen(const char *fen, char out[96])
+{
+    char board[72], side, castle[5], ep[3], clocks[16], rows[8][9];
+    int r = 0, f = 0, used = 0;
+
+    CHECK(sscanf(fen, "%71s %c %4s %2s %15[0-9 ]", board, &side, castle, ep, clocks) == 5);
+    for (const char *s = board; *s; s++) {
+        if (*s == '/') { rows[r++][f] = '\0'; f = 0; continue; }
+        rows[r][f++] = isupper((unsigned char)*s) ? tolower((unsigned char)*s)
+                                                  : toupper((unsigned char)*s);
+    }
+    rows[r][f] = '\0';
+    CHECK(r == 7);
+    for (; r >= 0; r--) used += snprintf(out + used, 96 - used, "%s%s", rows[r], r ? "/" : " ");
+    for (char *s = castle; *s; s++)
+        *s = isupper((unsigned char)*s) ? tolower((unsigned char)*s) : toupper((unsigned char)*s);
+    if (ep[0] != '-') ep[1] = '1' + '8' - ep[1];
+    snprintf(out + used, 96 - used, "%c %s %s %s", side == 'w' ? 'b' : 'w', castle, ep, clocks);
 }
 
 static uint32_t seed = 20261222;

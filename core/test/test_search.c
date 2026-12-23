@@ -392,6 +392,7 @@ static int minimax(Position *p, int depth, int alpha, int beta)
     int n, best = -MATE_SCORE + p->ply;
 
     if (minimax_left == 0) return 0;
+    pos = p;                /* for evaluate() */
     n = all_legal(p, moves);
     minimax_left--;
     seen.nodes++;
@@ -399,8 +400,8 @@ static int minimax(Position *p, int depth, int alpha, int beta)
         if (pos_is_repetition(p)) { seen.repetitions++; return 0; }
         if (p->halfmove >= 100 && !(checked && n == 0)) { seen.fifty++; return 0; }
     }
-    if (p->ply == MAX_PLY) return eval(p);
-    if (quiet) best = eval(p);
+    if (p->ply == MAX_PLY) return evaluate();
+    if (quiet) best = evaluate();
     else if (n == 0) {
         if (checked) { seen.mates++; return best; }
         seen.stalemates++;
@@ -645,6 +646,92 @@ static void test_reproducible(void)
     CHECK(warm.nodes < fresh.nodes);            /* the table does something */
 }
 
+/* ---- bare kings ---- */
+
+static int evaluate_fen(const char *fen)
+{
+    Position p = from_fen(fen);
+    pos = &p;
+    return evaluate();
+}
+
+/* The evaluation of fen, which must be the same with the colours swapped. */
+static int evaluate_both(const char *fen)
+{
+    char mirrored[96];
+    int score = evaluate_fen(fen);
+
+    mirror_fen(fen, mirrored);
+    CHECK(evaluate_fen(mirrored) == score);
+    CHECK(abs(score) <= 10000);
+    return score;
+}
+
+static void test_bare_king(void)
+{
+    static const char *const DRAWN[] = {
+        "4k3/8/8/8/8/8/8/K7 w - - 0 1", "4k3/8/8/8/8/8/8/KN6 w - - 0 1",
+        "4k3/8/8/8/8/8/8/KB6 b - - 0 1", "4k3/8/8/8/8/8/8/KNN5 w - - 0 1",
+        "4k3/8/8/8/8/8/1B6/K1B5 w - - 0 1",         /* both on dark squares */
+        "K7/8/8/8/8/8/8/4k1nn b - - 0 1",
+    };
+    static const char *const WON[] = {      /* seen by the side with the pieces */
+        "4k3/8/8/8/8/8/8/KQ6 w - - 0 1", "4k3/8/8/8/8/8/8/KR6 w - - 0 1",
+        "4k3/8/8/8/8/8/8/KBB5 w - - 0 1", "4k3/8/8/8/8/8/8/KBN5 w - - 0 1",
+        "4k3/8/8/8/8/8/8/KNNN4 w - - 0 1", "k7/8/8/3K4/8/8/8/qr6 b - - 0 1",
+    };
+    for (size_t i = 0; i < sizeof DRAWN / sizeof *DRAWN; i++) CHECK(evaluate_both(DRAWN[i]) == 0);
+    for (size_t i = 0; i < sizeof WON / sizeof *WON; i++) CHECK(evaluate_both(WON[i]) > 300);
+    CHECK(evaluate_both("4k3/8/8/8/8/8/8/KQ6 b - - 0 1") < -300);
+
+    /* 64 a step from the centre, 32 a step between the kings, on top of eval(). */
+    CHECK(drive(0x22, 0x44) == 10 * 32 && drive(0x55, 0x77) == 6 * 64 + 10 * 32);
+    CHECK(drive(0x57, 0x77) == DRIVE_MOST);
+    Position p = from_fen("7k/8/7K/8/8/8/8/Q7 b - - 0 1");
+    pos = &p;
+    CHECK(evaluate() == eval(&p) - DRIVE_MOST);
+    p.side = WHITE;
+    CHECK(evaluate() == eval(&p) + DRIVE_MOST);
+    p = from_fen("4k3/8/8/8/8/8/QQQQQRBN/QQQQKBNR b - - 0 1");      /* the most there can be */
+    CHECK(evaluate() >= -10000);
+    p.side = WHITE;
+    CHECK(evaluate() <= 10000);
+
+    /* Nothing changes as long as both sides have more than a king, and everything is
+     * the same for both colours. */
+    for (int game = 0; game < 200; game++) {
+        p = from_fen(PERFT[game % N_PERFT].fen);
+        Move moves[MAX_MOVES];
+        for (int move = 0, n; move < 150 && (n = all_legal(&p, moves)); move++) {
+            char fen[96];
+            pos_commit(&p, moves[rnd(n)]);
+            pos_to_fen(&p, fen);
+            int score = evaluate_both(fen);
+            if (p.others[WHITE] && p.others[BLACK]) CHECK(score == eval(&p));
+        }
+    }
+}
+
+/* Queen or rook, and two bishops, win against themselves before the 50 moves are up. */
+static void test_bare_king_is_mated(void)
+{
+    static const char *const FENS[] = {
+        "7k/8/8/8/8/8/8/K2Q4 w - - 0 1", "8/4k3/8/8/8/1K6/8/6Q1 w - - 0 1",
+        "8/8/6K1/8/7r/3k4/8/8 b - - 0 1", "8/2k3r1/8/7K/8/8/8/8 b - - 0 1",
+        "8/8/8/8/3K1k2/8/8/6BB w - - 0 1",
+    };
+    for (size_t i = 0; i < sizeof FENS / sizeof *FENS; i++) {
+        Position p = from_fen(FENS[i]);
+        Move moves[MAX_MOVES];
+        search_clear();
+        while (all_legal(&p, moves)) {
+            CHECK(p.halfmove < 100);
+            pos_commit(&p, run(&p, (Limits){ .nodes = 1750 }).best);
+        }
+        CHECK(in_check(&p));
+    }
+}
+
 /* ---- features ---- */
 
 static const struct {
@@ -880,7 +967,7 @@ static void test_futility(void)
     }
 
     /* After the bishop takes the rook Black is far behind, but not stalemated. */
-    Position p = from_fen("8/8/2K5/q7/3r4/2k1B3/8/8 w - - 0 1");
+    Position p = from_fen("8/8/2K5/q7/3r4/2k1B3/7P/8 w - - 0 1");
     CHECK(run_fresh(&p, (Limits){ .depth = 2 }).best == read_move("e3d4"));
     /* Mate by two quiet checks, the second at depth 1. */
     p = from_fen("7k/2K5/7P/Q7/q7/8/3r4/8 w - - 0 1");
@@ -1102,6 +1189,8 @@ int main(void)
 {
     test_options();
     test_move_bounds();
+    test_bare_king();
+    test_bare_king_is_mated();
     for (size_t only = 0; only <= N_FEATURES; only++) {
         set_features(only);
         test_rules();

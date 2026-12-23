@@ -6,34 +6,12 @@
 #include "oracle.h"
 #include "search.h"
 
-#include <ctype.h>
 #ifdef EVAL_HAND
 #include "hand_weights.h"
 #endif
 #ifdef EVAL_NET
 #include NET_WEIGHTS
 #endif
-
-/* The same position with the colours swapped and the board flipped. */
-static void mirror_fen(const char *fen, char out[96])
-{
-    char board[72], side, castle[5], ep[3], clocks[16], rows[8][9];
-    int r = 0, f = 0, used = 0;
-
-    CHECK(sscanf(fen, "%71s %c %4s %2s %15[0-9 ]", board, &side, castle, ep, clocks) == 5);
-    for (const char *s = board; *s; s++) {
-        if (*s == '/') { rows[r++][f] = '\0'; f = 0; continue; }
-        rows[r][f++] = isupper((unsigned char)*s) ? tolower((unsigned char)*s)
-                                                  : toupper((unsigned char)*s);
-    }
-    rows[r][f] = '\0';
-    CHECK(r == 7);
-    for (; r >= 0; r--) used += snprintf(out + used, 96 - used, "%s%s", rows[r], r ? "/" : " ");
-    for (char *s = castle; *s; s++)
-        *s = isupper((unsigned char)*s) ? tolower((unsigned char)*s) : toupper((unsigned char)*s);
-    if (ep[0] != '-') ep[1] = '1' + '8' - ep[1];
-    snprintf(out + used, 96 - used, "%c %s %s %s", side == 'w' ? 'b' : 'w', castle, ep, clocks);
-}
 
 static int eval_fen(const char *fen)
 {

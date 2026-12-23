@@ -409,3 +409,34 @@ Cost on the 6502 with lmp, **estimated by counting operations, not measured**: m
 800 cycles per node (exchanges 425, history 300, captures 55, killers 20) against a budget of 700, and
 the pruning about 435 more: 1,235 together, 55 over the 1,180 that ordering and the evaluation's
 savings leave. Working memory: 4,052 of 4,096 bytes, with 1,152 of them move storage.
+
+## 2026-12-23: second look at lmp, and winning against a bare king
+
+Matches of a fixed length from here on use openings 2000 and later of `openings_selfplay.txt`, both
+colours, 1,750 nodes, `--workers 8` and no `--sprt`: other openings than those the features were
+accepted on.
+
+lmp had swung from -6 to +47 Elo with the fix at the root, so it was checked once more, on against
+off: +900 =310 -790, 52.8% (50.6% to 54.9%), +19 Elo. It stays.
+
+**Bare kings.** The networks are trained without positions in which a side has only its king, and
+`net8` did not win all of them. `evaluate()` in `search.c` now adds to the evaluation, only there,
+64 for every step the bare king is from the centre and 32 for every step the kings are nearer to each
+other (at most 768 together), and gives 0 when the pieces cannot force mate. These two weights were
+the largest of four settings tried on the endings below; a fixed value per piece instead of the
+network's evaluation did as well but was not needed.
+
+Each ending: the engine against itself from 100 random legal positions, 1,750 nodes, the side with the
+pieces to move. Games won:
+
+| | before | after |
+|---|---|---|
+| K+Q v K | 82 | 100 |
+| K+R v K | 90 | 100 |
+| K+Q and 1 to 3 pawns v K | 100 | 100 |
+| K+B+B v K | 8 | 100 |
+| K+B+N v K | 3 | 47 |
+| K+P v K, not all of them won | 59 (before a fix to the 50-move rule) | 70 |
+
+With the term against without it, 1,000 fixed games: +425 =145 -430, 49.8% (46.7% to 52.8%), -2 Elo:
+no harm shown. Matches hardly reach these endings, as a side a rook ahead is given the win.
