@@ -422,7 +422,7 @@ static bool may_pass(uint8_t depth, int16_t beta, int16_t static_eval)
 }
 
 /* How far the evaluation must be above beta to end a node, and below alpha to leave
- * out its quiet moves, by depth: about a pawn (75 with many pieces, 140 with few)
+ * out its quiet moves, by depth: about a pawn (76 with many pieces, 146 with few)
  * for every ply that is not searched. */
 static const int16_t MARGIN[4] = { 0, 100, 200, 300 };
 

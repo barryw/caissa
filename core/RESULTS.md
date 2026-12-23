@@ -416,6 +416,10 @@ Matches of a fixed length from here on use openings 2000 and later of `openings_
 colours, 1,750 nodes, `--workers 8` and no `--sprt`: other openings than those the features were
 accepted on.
 
+The engine of these entries prunes nothing by its evaluation where any line, at most 32 half-moves
+long, could reach the 50-move limit. Before, it looked only as far as the depth, which checks do not use up.
+Against the engine before, 1,000 fixed games as below: +427 =144 -429, 49.9% (46.8% to 53.0%), -1 Elo.
+
 lmp had swung from -6 to +47 Elo with the fix at the root, so it was checked once more, on against
 off: +900 =310 -790, 52.8% (50.6% to 54.9%), +19 Elo. It stays.
 
@@ -470,3 +474,90 @@ though 180 now fits the search scores best.
 
 The endings against a bare king with them: queen, rook, queen and pawns, two bishops 100 of 100 each,
 bishop and knight 46.
+
+## 2026-12-23: pruning parameters, nothing better found
+
+For each group, how often the move at 1,750 nodes equals that of a search of 200,000 nodes, on 40,000
+positions from the training games of the entry above, one per game, each after the search of the player's
+previous move. The deep search is that of the engine itself with its current settings, which may favour
+them. The setting with the most equal moves, if ahead of the current one, was then played once against it,
+whether or not its lead was beyond chance. A pawn is worth 76 with 14 or more pieces besides the kings and 146 with
+fewer (median change of the evaluation when it is removed), so about 100 a ply.
+
+(a) reverse futility: margins by depth from 1
+
+| Setting | Equal moves | Share | Difference | Its standard error | Mean depth |
+|---|---|---|---|---|---|
+| 100/200/300 (current) | 21,754 | 54.38% | +0 | 0 | 3.424 |
+| 75/150/225 | 21,765 | 54.41% | +11 | 34 | 3.465 |
+| 130/260/390 | 21,715 | 54.29% | -39 | 30 | 3.391 |
+| 50/125/200 | 21,769 | 54.42% | +15 | 47 | 3.516 |
+| 100/200 | 21,754 | 54.38% | +0 | 15 | 3.404 |
+| 100/200/300/400 | 21,730 | 54.33% | -24 | 8 | 3.437 |
+| 75/150/225/300 | 21,738 | 54.34% | -16 | 35 | 3.482 |
+| 130/260/390/520 | 21,695 | 54.24% | -59 | 30 | 3.400 |
+
+(b) futility: margins by depth from 1
+
+| Setting | Equal moves | Share | Difference | Its standard error | Mean depth |
+|---|---|---|---|---|---|
+| 100/200 (current) | 21,754 | 54.38% | +0 | 0 | 3.424 |
+| 75/150 | 21,781 | 54.45% | +27 | 16 | 3.435 |
+| 130/260 | 21,728 | 54.32% | -26 | 14 | 3.412 |
+| 100 | 21,697 | 54.24% | -57 | 20 | 3.378 |
+| 100/200/300 | 21,765 | 54.41% | +11 | 11 | 3.440 |
+| 130/260/390 | 21,730 | 54.33% | -24 | 15 | 3.426 |
+| 75/200 | 21,787 | 54.47% | +33 | 14 | 3.432 |
+| 150/200 | 21,717 | 54.29% | -37 | 14 | 3.411 |
+
+(c) late moves: moves tried by depth from 1
+
+| Setting | Equal moves | Share | Difference | Its standard error | Mean depth |
+|---|---|---|---|---|---|
+| 8/12 (current) | 21,754 | 54.38% | +0 | 0 | 3.424 |
+| 6/10 | 21,700 | 54.25% | -54 | 36 | 3.454 |
+| 4/8 | 21,683 | 54.21% | -71 | 47 | 3.486 |
+| 10/16 | 21,766 | 54.41% | +12 | 35 | 3.390 |
+| 8 | 21,814 | 54.53% | +60 | 42 | 3.377 |
+| 8/12/20 | 21,722 | 54.31% | -32 | 20 | 3.429 |
+| 6/10/16 | 21,651 | 54.13% | -103 | 42 | 3.463 |
+| 5/12 | 21,740 | 54.35% | -14 | 36 | 3.449 |
+
+(d) null move: `nullr` reduction, `nullmin` least depth
+
+| Setting | Equal moves | Share | Difference | Its standard error | Mean depth |
+|---|---|---|---|---|---|
+| nullr=2, nullmin=2 (current) | 21,754 | 54.38% | +0 | 0 | 3.424 |
+| nullr=1 | 21,801 | 54.50% | +47 | 28 | 3.342 |
+| nullr=3 | 21,718 | 54.30% | -36 | 11 | 3.444 |
+| nullmin=3 | 21,597 | 53.99% | -157 | 43 | 3.343 |
+| nullmin=4 | 21,645 | 54.11% | -109 | 46 | 3.280 |
+| nullr=3,nullmin=3 | 21,585 | 53.96% | -169 | 44 | 3.357 |
+| nullr=1,nullmin=3 | 21,658 | 54.14% | -96 | 46 | 3.277 |
+| nullmin=1 | 21,621 | 54.05% | -133 | 35 | 3.377 |
+
+Openings from offset 0, at most 8,000 games:
+
+| Match | W | D | L | Score | 95% interval | Elo | SPRT [0, 10] | Decision |
+|---|---|---|---|---|---|---|---|---|
+| rfp 50/125/200 | 464 | 163 | 535 | 46.9% | 44.1% to 49.8% | -21 | reject | not kept |
+| futility 75/200 | 2,592 | 982 | 2,590 | 50.0% | 48.8% to 51.3% | 0 | reject | not kept |
+| lmp 8, depth 1 only | 1,282 | 481 | 1,325 | 49.3% | 47.5% to 51.1% | -5 | reject | not kept |
+| nullmove reduction 1 | 2,500 | 918 | 2,502 | 50.0% | 48.7% to 51.3% | 0 | reject | not kept |
+
+All four were rejected: nothing changed. Equal moves are a poor guide at this size: futility was ahead by
+more than two standard errors and still gained nothing.
+
+**The engine now**, 1,000 fixed games each from offset 2000, 1,750 nodes, against the engine before
+this and the two entries above, and against the one before the first search feature:
+
+| Match | W | D | L | Score | 95% interval | Elo | SPRT [0, 10] | Decision |
+|---|---|---|---|---|---|---|---|---|
+| final - `0d295fa` | 542 | 104 | 354 | 59.4% | 56.3% to 62.4% | +66 | none | for information |
+| final - `ad9ddb5` | 875 | 44 | 81 | 89.7% | 87.7% to 91.4% | +376 | none | for information |
+
+No crash, illegal move or void run in any match of these entries. This is self-play at equal nodes.
+
+Working memory is still 4,052 of 4,096 bytes. The test for a bare king, the count of pieces it needs and
+a few more futility tests cost about 30 cycles a node, an estimate like the one above: about 85 over what
+is available, not 55.
