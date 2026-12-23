@@ -138,6 +138,8 @@ class ModelEngine(Engine):
     """A long-lived process speaking the model line protocol."""
 
     def __init__(self, binary: str, nodes: int, options: dict[str, str]) -> None:
+        if not os.access(binary, os.X_OK):
+            raise ValueError(f"not an executable: {binary}")
         self.binary = binary
         self.depth = options.pop("depth", None)   # part of "go", not an option
         self.nodes, self.options = nodes, options

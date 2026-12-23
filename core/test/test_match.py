@@ -236,3 +236,21 @@ def test_dead_model_is_a_loss_and_restarts(tmp_path):
 def test_unknown_spec():
     with pytest.raises(ValueError):
         engines.make_engine("stockfish")
+
+
+def test_missing_model_binary_is_an_error_not_a_run_of_losses():
+    with pytest.raises(ValueError):
+        engines.make_engine("model:/no/such/binary:100")
+
+
+class Crashes(Random):
+    def go(self):
+        raise RuntimeError("down")
+
+
+def test_sprt_stops_the_run_early(tmp_path):
+    made = {"a": Random(), "b": Crashes()}
+    result = run_match.run_match("a", "b", OPENINGS, 0, 40, workers=1, out=tmp_path,
+                                 sprt_bounds=(0, 10), make=made.__getitem__)
+    assert result["sprt"] == "accept" and result["l"] == 0
+    assert len(result["openings_used"]) < 40
