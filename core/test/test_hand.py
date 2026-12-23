@@ -58,6 +58,21 @@ def test_bad_input_is_an_error(hand, played, tmp_path):
         result = subprocess.run([hand, "features", tmp_path / name, tmp_path / f"{name}.out"],
                                 capture_output=True, text=True)
         assert result.returncode == 1 and result.stderr, name
+        assert not list(tmp_path.glob(f"{name}.out*")), name     # so that a retry can write
+
+
+def test_features_leave_an_existing_file_alone(hand, played, tmp_path):
+    (tmp_path / "out").write_text("keep")
+    result = subprocess.run([hand, "features", played, tmp_path / "out"],
+                            capture_output=True, text=True)
+    assert result.returncode == 1 and "exists" in result.stderr
+    assert [p.name for p in tmp_path.iterdir()] == ["out"]
+    assert (tmp_path / "out").read_text() == "keep"
+
+
+def test_usage_names_features(hand):
+    result = subprocess.run([hand, "nonsense"], capture_output=True, text=True)
+    assert result.returncode == 2 and "features [IN OUT]" in result.stderr
 
 
 def test_fit_recovers_known_weights(hand, played, tmp_path):

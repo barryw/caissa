@@ -8,6 +8,8 @@
 
 #include EVAL_HEADER
 
+_Static_assert(sizeof(EvalState) <= 64, "the state is part of the 4 KB working memory");
+
 struct Position;
 
 /* Builds the state from the piece lists. */

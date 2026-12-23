@@ -126,8 +126,11 @@ round 3 fit then gave a queen 2,551 in the middlegame against 561 in the endgame
 and broke the 16-bit bound in `test_eval`, so it played no match. Cause: that round 2 engine
 drew 78% of its games that reached K+Q against K, and each game drawn from a winning score
 added about 80 positions labelled drawn. `fit_hand.py` now leaves out positions with a bare
-king (`contested`), and all three rounds were run again from the start with it, rounds 2 and
-3 on new seeds. The table above is that second chain, the only one played with this fitter.
+king (`contested`), and all three rounds were fitted and matched again from the start with
+it. Round 1 reused the same data (seeds 1101-1108); rounds 2 and 3 were generated anew, as
+their players had changed. The discarded rounds 2 and 3 used seeds 1201-1208 and 1301-1308.
+Both chains used the same openings, so their matches are not independent. The table above is
+the second chain, the only one played with this fitter.
 
 **The engine still often fails to mate with K+Q or K+R against K.** Games that reached the
 ending and were drawn, at 1,000 nodes:

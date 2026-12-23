@@ -362,7 +362,8 @@ static const char *play_game(Game *game, uint64_t random, uint32_t nodes, uint8_
     return end;
 }
 
-/* The temporary file, removed on any exit while it is still there. */
+/* The temporary file behind create_output, removed on any exit while it is still
+ * there. */
 static char *unfinished;
 
 static void remove_unfinished(void)
@@ -387,6 +388,31 @@ static void close_written(FILE *f, const char *path)
     if (fclose(f) || failed) fail("cannot write %s", path);
 }
 
+/* Opens PATH.tmp, which only finish_output renames to path. Its creation also
+ * keeps a second run off the same path. One output at a time. */
+static FILE *create_output(const char *path)
+{
+    char *temporary = malloc(strlen(path) + sizeof ".tmp");
+    FILE *f;
+
+    if (!*path) fail("OUT is empty");
+    if (!temporary) fail("out of memory");
+    sprintf(temporary, "%s.tmp", path);
+    atexit(remove_unfinished);
+    f = create(temporary);
+    unfinished = temporary;
+    if (!access(path, F_OK)) fail("%s exists", path);
+    return f;
+}
+
+static void finish_output(FILE *f, const char *path)
+{
+    close_written(f, unfinished);
+    if (rename(unfinished, path)) fail("cannot write %s: %s", path, strerror(errno));
+    free(unfinished);
+    unfinished = NULL;
+}
+
 static int run_gen(int argc, char **argv)
 {
     static Game game;
@@ -395,7 +421,6 @@ static int run_gen(int argc, char **argv)
     uint64_t seed;
     uint32_t games, nodes;
     const char *out_path, *moves_path;
-    char *temporary;
     FILE *out, *moves = NULL;
 
     if (argc != 4 && argc != 5) {
@@ -407,18 +432,9 @@ static int run_gen(int argc, char **argv)
     nodes = read_integer(argv[2], 1, UINT32_MAX);
     out_path = argv[3];
     moves_path = argc == 5 ? argv[4] : NULL;
-    if (!*out_path) fail("OUT is empty");
     if (moves_path && !strcmp(moves_path, out_path)) fail("MOVES and OUT are one file");
 
-    /* The data goes to OUT.tmp, which only a finished run renames to OUT. Its
-     * creation also keeps a second run off the same OUT. */
-    temporary = malloc(strlen(out_path) + sizeof ".tmp");
-    if (!temporary) fail("out of memory");
-    sprintf(temporary, "%s.tmp", out_path);
-    atexit(remove_unfinished);
-    out = create(temporary);
-    unfinished = temporary;
-    if (!access(out_path, F_OK)) fail("%s exists", out_path);
+    out = create_output(out_path);
     if (moves_path) moves = create(moves_path);
 
     memset(separator, 0xFF, sizeof separator);
@@ -428,7 +444,7 @@ static int run_gen(int argc, char **argv)
 
         if (fwrite(game.record, RECORD_SIZE, game.records, out) != (size_t)game.records
             || fwrite(separator, RECORD_SIZE, 1, out) != 1)
-            fail("cannot write %s", temporary);
+            fail("cannot write %s", unfinished);
         if (!moves) continue;
         fprintf(moves, "%s %s", RESULT_TEXT[result], end);
         for (int j = 0; j < game.plies; j++) fprintf(moves, " %s", game.moves[j]);
@@ -436,10 +452,7 @@ static int run_gen(int argc, char **argv)
         if (ferror(moves)) fail("cannot write %s", moves_path);
     }
     if (moves) close_written(moves, moves_path);
-    close_written(out, temporary);
-    if (rename(temporary, out_path)) fail("cannot write %s: %s", out_path, strerror(errno));
-    unfinished = NULL;
-    free(temporary);
+    finish_output(out, out_path);
     return 0;
 }
 
@@ -493,7 +506,7 @@ static int run_features(int argc, char **argv)
     }
     in = fopen(argv[0], "rb");
     if (!in) fail("cannot open %s: %s", argv[0], strerror(errno));
-    out = create(argv[1]);
+    out = create_output(argv[1]);
     for (long n = 0; (size = fread(record, 1, RECORD_SIZE, in)) == RECORD_SIZE; n++) {
         Position p;
         int8_t count[EVAL_FEATURES];
@@ -507,7 +520,7 @@ static int run_features(int argc, char **argv)
     }
     if (size || ferror(in)) fail("cannot read %s to the end of a record", argv[0]);
     fclose(in);
-    close_written(out, argv[1]);
+    finish_output(out, argv[1]);
     return 0;
 }
 #endif
@@ -520,6 +533,10 @@ int main(int argc, char **argv)
 #ifdef EVAL_HAND
     if (!strcmp(argv[1], "features")) return run_features(argc - 2, argv + 2);
 #endif
-    fprintf(stderr, "usage: model [perft FEN DEPTH | gen SEED GAMES NODES OUT [MOVES]]\n");
+    fprintf(stderr, "usage: model [perft FEN DEPTH | gen SEED GAMES NODES OUT [MOVES]"
+#ifdef EVAL_HAND
+                    " | features [IN OUT]"
+#endif
+                    "]\n");
     return 2;
 }

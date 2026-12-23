@@ -6,8 +6,9 @@
 Logistic regression: sigmoid(evaluation / scale), from White's view, is fitted to
 0.7 * game result + 0.3 * sigmoid(search score / scale). The scale, in centipawns,
 is the one with which the search scores of the validation games predict their
-results best. Positions with a bare king are left out; see contested(). What the features are is known to C only: `model features` lists
-the groups and extracts the counts.
+results best. Positions with a bare king are left out; see contested(). What the
+features are is known to C only: `model features` lists the groups and extracts the
+counts.
 """
 import argparse
 import os

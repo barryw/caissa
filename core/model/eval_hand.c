@@ -39,6 +39,7 @@ static struct {
     uint8_t files[2][CACHE_ENTRIES];    /* by side: bit f set with a pawn on file f */
 } cache;
 
+_Static_assert(sizeof(EvalState) <= 16, "the state is small");
 _Static_assert(sizeof WEIGHT == EVAL_FEATURES * 4, "one weight pair per feature");
 _Static_assert(sizeof cache == 576, "the pawn cache has no padding");
 _Static_assert(sizeof WEIGHT + sizeof cache <= 8192, "evaluation data has 8 KB");
