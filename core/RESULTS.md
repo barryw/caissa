@@ -363,3 +363,4 @@ overstates the difference, and all matches share their openings, so they are not
 | see_prune | 200 | 31 | 109 | 63.4% | 58.1% to 68.3% | +95 | accept | kept |
 | pvs | 460 | 97 | 355 | 55.8% | 52.5% to 58.9% | +40 | accept | kept |
 | aspiration | 3,673 | 833 | 3,494 | 51.1% | 50.0% to 52.2% | +8 | continue | deleted |
+| nullmove | 901 | 208 | 783 | 53.1% | 50.9% to 55.4% | +22 | accept | kept |

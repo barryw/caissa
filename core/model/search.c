@@ -21,9 +21,10 @@ uint32_t search_no_room;
 /* Each can be turned off, to measure what it is worth. */
 static uint8_t see_prune = 1;   /* quiescence leaves out losing captures */
 static uint8_t pvs = 1;         /* later moves need only prove that they are no better */
+static uint8_t nullmove = 1;    /* a side that can afford to pass needs no search */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
-    { "see_prune", &see_prune }, { "pvs", &pvs },
+    { "see_prune", &see_prune }, { "pvs", &pvs }, { "nullmove", &nullmove },
 };
 
 bool search_set_option(const char *name, int value)
@@ -103,7 +104,7 @@ void search_clear(void)
 
 /* ---- search state ---- */
 
-enum { HASH_MOVE, MAKE_CAPTURES, CAPTURES, QUIETS, LOSING_CAPTURES };
+enum { PASS, HASH_MOVE, MAKE_CAPTURES, CAPTURES, QUIETS, LOSING_CAPTURES };
 
 /* One node per ply on the current line. */
 static struct {
@@ -111,7 +112,7 @@ static struct {
     int16_t best[MAX_PLY];           /* -INFINITE until something has a score */
     Move best_move[MAX_PLY];         /* last to raise alpha; until then the hash move */
     Move hash_move[MAX_PLY];
-    Move move[MAX_PLY];              /* being searched */
+    Move move[MAX_PLY];              /* being searched, 0 for a pass */
     /* The node's part of the move storage: losing captures from start to
      * losing, moves not yet tried from there to end. */
     uint16_t start[MAX_PLY], losing[MAX_PLY], end[MAX_PLY];
@@ -260,6 +261,22 @@ static Move next_move(void)
 
 /* ---- nodes ---- */
 
+static bool has_piece(void)
+{
+    for (uint8_t i = 1; i < 16; i++)        /* slot 0 is the king */
+        if (pos->list_sq[pos->side][i] != NONE
+            && PIECE_TYPE(pos->list_piece[pos->side][i]) != PAWN) return true;
+    return false;
+}
+
+/* May the side to move try to pass? A pass that keeps the score at beta stands for
+ * a good move, but with only pawns left having to move may be what loses. */
+static bool may_pass(uint8_t depth, int16_t beta, bool checked)
+{
+    return nullmove && depth >= 2 && pos->ply && !checked && node.move[pos->ply - 1]
+        && eval(pos) >= beta && has_piece();
+}
+
 /* Begins the node for the current position. True when its score is known
  * without trying a move; it is then in *score. */
 static bool open_node(uint8_t depth, int16_t alpha, int16_t beta, int16_t *score)
@@ -319,7 +336,8 @@ static bool open_node(uint8_t depth, int16_t alpha, int16_t beta, int16_t *score
     node.best_move[ply] = node.hash_move[ply] = hash_move;
     node.start[ply] = node.losing[ply] = node.end[ply] = start;
     node.depth[ply] = depth;
-    node.stage[ply] = hash_move ? HASH_MOVE : MAKE_CAPTURES;
+    node.stage[ply] = may_pass(depth, beta, checked) ? PASS
+                    : hash_move ? HASH_MOVE : MAKE_CAPTURES;
     node.checked[ply] = checked;
     node.raised[ply] = false;
     return false;
@@ -357,13 +375,20 @@ static bool score_move(int16_t score)
     return score >= node.beta[ply];
 }
 
+/* Takes back the move being searched at the ply before. */
+static void unmake(void)
+{
+    if (node.move[pos->ply - 1]) pos_unmake(pos);
+    else pos_unmake_null(pos);
+}
+
 /* Counts a node about to be searched. False when a limit forbids it; the position
  * is then back at the root. */
 static bool may_search(void)
 {
     if ((limits.nodes && result.nodes == limits.nodes)
         || (limits.stop && limits.stop(limits.ctx))) {
-        while (pos->ply) pos_unmake(pos);
+        while (pos->ply) unmake();
         return false;
     }
     result.nodes++;
@@ -391,6 +416,16 @@ static bool iterate(uint8_t depth)
     for (;;) {
         uint8_t ply = pos->ply;
 
+        if (!scored && node.stage[ply] == PASS) {
+            node.stage[ply] = HASH_MOVE;
+            if (!may_search()) return false;
+            node.move[ply] = 0;
+            node.narrow[ply] = false;
+            pos_make_null(pos);
+            scored = open_node(node.depth[ply] > 3 ? node.depth[ply] - 3 : 0,
+                               -node.beta[ply], 1 - node.beta[ply], &score);
+            continue;
+        }
         if (!scored) {
             Move m = next_move();
             if (m == 0) {
@@ -428,8 +463,13 @@ static bool iterate(uint8_t depth)
             scored = open_child(ply, &score);
             continue;
         }
-        pos_unmake(pos);
-        scored = score_move(score);
+        unmake();
+        if (node.move[ply]) scored = score_move(score);
+        else {
+            /* The score of a pass, a mate perhaps, is not that of a move. */
+            scored = score >= node.beta[ply];
+            if (scored) node.best[ply] = node.beta[ply];
+        }
         if (scored) score = close_node();
     }
 }

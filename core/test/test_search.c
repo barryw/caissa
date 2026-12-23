@@ -56,31 +56,52 @@ static const struct { const char *fen; int moves; const char *best; } MATES[] = 
     { "7K/Bn6/8/8/4p3/4P3/4Pk2/r1q5 b - - 0 1", 3, "c1c7" },
 };
 
+/* Do the features that are on only save work, or can they miss something at this
+ * depth that a deeper search finds? */
+static bool exact = true;
+
+/* Searches a position that is mate, or mated, in this many half-moves. Features
+ * that are not exact may need more depth to see it, but must never claim a
+ * quicker mate. */
+static Result run_mate(Position *p, int plies, uint8_t depth)
+{
+    bool mated = plies % 2 == 0;
+    Result r = run(p, (Limits){ .depth = depth });
+
+    for (int more = 0; ; more++) {
+        CHECK(mated ? r.score >= plies - MATE_SCORE : r.score <= MATE_SCORE - plies);
+        if (exact || more == 4 || abs(r.score) == MATE_SCORE - plies) return r;
+        r = run(p, (Limits){ .depth = ++depth });
+    }
+}
+
 static void test_mates(void)
 {
     for (size_t i = 0; i < sizeof MATES / sizeof *MATES; i++) {
         Position p = from_fen(MATES[i].fen);
         int plies = 2 * MATES[i].moves - 1;
-        Result r = run_fresh(&p, (Limits){ .depth = plies });
+        Result r;
 
+        search_clear();
+        r = run_mate(&p, plies, plies);
         CHECK(r.best == read_move(MATES[i].best));
-        CHECK(r.score == MATE_SCORE - plies && r.depth == plies);
+        CHECK(r.score == MATE_SCORE - plies && (!exact || r.depth == plies));
 
         /* Going deeper, and moving on through the mate with the table still
          * full, keeps the distance right. */
-        r = run(&p, (Limits){ .depth = plies + 2 });
+        r = run_mate(&p, plies, plies + 2);
         CHECK(r.score == MATE_SCORE - plies);
         while (plies > 0) {
             Move replies[MAX_MOVES];
             pos_commit(&p, r.best);
             plies--;
-            r = run(&p, (Limits){ .depth = plies + 1 });
+            r = run_mate(&p, plies, plies + 1);
             if (plies == 0) { CHECK(r.best == 0 && r.score == -MATE_SCORE); break; }
             CHECK(r.score == plies - MATE_SCORE);   /* the longest defence */
             CHECK(all_legal(&p, replies) > 0);
             pos_commit(&p, r.best);
             plies--;
-            r = run(&p, (Limits){ .depth = plies });
+            r = run_mate(&p, plies, plies);
             CHECK(r.score == MATE_SCORE - plies);
         }
     }
@@ -559,8 +580,12 @@ static void test_reproducible(void)
 
 /* ---- features ---- */
 
-static const struct { const char *name; bool on; } FEATURES[] = {     /* and the default */
-    { "see_prune", true }, { "pvs", true },
+static const struct {
+    const char *name;
+    bool on;                /* by default */
+    bool exact;             /* gives the score of minimax() above */
+} FEATURES[] = {
+    { "see_prune", true, true }, { "pvs", true, true }, { "nullmove", true, false },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -592,6 +617,87 @@ static void test_see_prune(void)
     CHECK(run_fresh(&p, (Limits){ .depth = 1 }).best == read_move("d8e8"));
 }
 
+/* Does a search of p to this depth pass anywhere? The stop callback looks, as it
+ * runs before every move is made. */
+static bool passed;
+static bool see_pass(void *unused)
+{
+    (void)unused;
+    for (uint8_t ply = 0; ply < pos->ply; ply++)
+        if (node.move[ply] == 0) {
+            passed = true;
+            CHECK(ply > 0);                             /* the root must choose a move */
+            CHECK(ply + 1 == pos->ply || node.move[ply + 1]);       /* not twice in a row */
+            CHECK(!node.checked[ply]);
+        }
+    return false;
+}
+
+static bool passes(const char *fen, uint8_t depth)
+{
+    Position p = from_fen(fen);
+
+    passed = false;
+    run_fresh(&p, (Limits){ .depth = depth, .stop = see_pass });
+    return passed;
+}
+
+static void test_nullmove(void)
+{
+    /* Twice in a row hardly ever comes up, so the rule is asked directly. */
+    Position p = from_fen(START);
+    pos = &p;
+    pos_make_null(&p);
+    node.move[0] = 0;
+    CHECK(!may_pass(4, -1000, false));
+    node.move[0] = 1;
+    CHECK(may_pass(4, -1000, false) == nullmove);
+    CHECK(!may_pass(4, -1000, true) && !may_pass(4, 1000, false));
+
+    /* Never with only pawns: having to move may be what loses. */
+    CHECK(passes(START, 4) == nullmove);
+    CHECK(passes("r3k3/1p3p2/8/8/8/8/1P3P2/3RK2R w - - 0 1", 7) == nullmove);
+    CHECK(!passes("4k3/pppp4/8/8/8/8/4PPPP/4K3 w - - 0 1", 6));
+    CHECK(!passes("8/8/p1p5/1p5p/1P5p/8/PPP2K1p/7k w - - 0 1", 8));
+}
+
+/* Whatever a feature leaves out, a mate it reports is one: a search without such
+ * features sees it within the same number of moves. */
+static void test_claimed_mates(void)
+{
+    static const char *const FROM[] = {
+        "8/4k3/8/8/8/8/1R6/K6Q w - - 0 1", "8/8/3k4/8/8/2Q5/8/K7 w - - 0 1",
+        "4k3/pp4pp/8/8/8/8/PP4PP/R2QK3 w - - 0 1", "r3k3/1p3p2/8/8/8/8/1P3P2/3RK2R w - - 0 1",
+        "3qk3/3pp3/8/8/8/8/3PP3/R2QK2R b - - 0 1", "k7/2p5/8/3N4/8/8/5P2/1R2K3 w - - 0 1",
+    };
+    int claims = 0;
+
+    for (int game = 0; game < 240; game++) {
+        Position p = from_fen(FROM[game % 6]);
+        Move moves[MAX_MOVES];
+        for (int move = 0, n; move < 16 && (n = all_legal(&p, moves)); move++) {
+            Result r = run_fresh(&p, (Limits){ .nodes = 600 });
+            int plies = MATE_SCORE - abs(r.score);
+            if (plies <= 6) {
+                char fen[96];
+                pos_to_fen(&p, fen);
+                Position same = from_fen(fen);      /* without its history */
+                uint8_t was[N_FEATURES];
+                for (size_t i = 0; i < N_FEATURES; i++) {
+                    was[i] = *OPTIONS[i].value;
+                    *OPTIONS[i].value = was[i] && FEATURES[i].exact;
+                }
+                Result real = run_fresh(&same, (Limits){ .depth = plies ? plies : 1 });
+                CHECK(r.score > 0 ? real.score >= r.score : real.score <= r.score);
+                for (size_t i = 0; i < N_FEATURES; i++) *OPTIONS[i].value = was[i];
+                claims++;
+            }
+            pos_commit(&p, move % 2 ? moves[rnd(n)] : r.best);
+        }
+    }
+    CHECK(claims > 100);
+}
+
 /* What holds for every search, whatever is on. */
 static void test_rules(void)
 {
@@ -608,13 +714,19 @@ static void test_rules(void)
     test_move_storage();
     test_reproducible();
     test_see_prune();
+    test_nullmove();
+    test_claimed_mates();
 }
 
 /* Turns on the one feature, or all for N_FEATURES. */
 static void set_features(size_t only)
 {
-    for (size_t i = 0; i < N_FEATURES; i++)
-        search_set_option(FEATURES[i].name, i == only || only == N_FEATURES);
+    exact = true;
+    for (size_t i = 0; i < N_FEATURES; i++) {
+        bool on = i == only || only == N_FEATURES;
+        search_set_option(FEATURES[i].name, on);
+        exact &= !on || FEATURES[i].exact;
+    }
 }
 
 int main(void)
@@ -625,6 +737,8 @@ int main(void)
         set_features(only);
         test_rules();
     }
+    for (size_t i = 0; i < N_FEATURES; i++)
+        search_set_option(FEATURES[i].name, FEATURES[i].exact);
     test_minimax();
     test_table_keeps_the_score();
     printf("test_search: ok\n");
