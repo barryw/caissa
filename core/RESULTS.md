@@ -290,3 +290,50 @@ What this leaves open:
   file. It also needs a mark on the off-board squares around the board (68 bytes), and shares the
   512 bytes of pawn keys with the position's hash; neither is in the table. The networks' tables
   leave out the biases of the hidden units (16 and 32 bytes), which only a reset needs.
+
+## 2026-12-23: evaluation contest at equal cycles; `net8` is the default
+
+Code: the commit that added this entry; the evaluations and limits are those of the entry above.
+Each pair played openings 0 to 1999 of `openings_selfplay.txt`, both colours: 4,000 games, the
+length fixed in advance, no early stop. Run from the repo root, for each pair:
+
+    make -C core EVAL=net8 build/net8/model         # and hand, net16; copied to build/task11/bin/
+    python3 core/match/run_match.py model:core/build/task11/bin/net8:1863 \
+        model:core/build/task11/bin/hand:1828 --openings core/match/openings_selfplay.txt \
+        --offset 0 --count 2000 --workers 8 --out core/build/task11/net8-hand
+
+| First, nodes | Second, nodes | W | D | L | Score | 95% interval | Elo |
+|---|---|---|---|---|---|---|---|
+| net8, 1,863 | hand, 1,828 | 1,951 | 265 | 1,784 | 52.1% | 50.5% to 53.6% | +14 |
+| net16, 1,483 | hand, 1,828 | 1,932 | 288 | 1,780 | 51.9% | 50.4% to 53.4% | +13 |
+| net16, 1,483 | net8, 1,863 | 1,864 | 292 | 1,844 | 50.2% | 48.7% to 51.8% | +2 |
+
+No illegal moves, crashes, replaced openings or void runs.
+
+**Decision: `net8`.** The rule was fixed before the matches: a network must beat `hand` with its
+whole interval above 50%, and `net16` must also beat `net8` that way. Both beat `hand`, narrowly;
+`net16` did not beat `net8`. The limit is above 1,750 nodes.
+
+### Against Colossus
+
+The two with the best total in the contest (net16 51.1%, net8 50.9%, hand 48.0%), on openings 0 to
+99 of `openings_tune.txt`, both colours: `... colossus --openings core/match/openings_tune.txt
+--offset 0 --count 100`.
+
+| | W | D | L | Score | 95% interval | Elo |
+|---|---|---|---|---|---|---|
+| net16, 1,483 nodes | 61 | 13 | 126 | 33.8% | 27.6% to 40.6% | -117 |
+| net8, 1,863 nodes | 42 | 20 | 138 | 26.0% | 20.4% to 32.5% | -182 |
+
+**This disagrees with the decision:** `net16` did better here. By the rule it does not count, and
+200 games each are too few to be sure: the intervals overlap. `hand` was not played.
+
+### Limits of the result
+
+- The margins over `hand` are small. A few percent in the cost of a node could undo them, and the
+  5,600 cycles for the rest of a node are a target, not a measurement.
+- About two games in three were decided by material, not played out, so the matches hardly test
+  whether a won ending is won. One position per ending, each evaluation against itself at its own
+  limit: `net8` did not mate with king and queen in 50 moves (`7k/8/8/8/8/8/8/K2Q4 w`), but did with
+  king and rook; `net16` failed with king and rook; `hand` won all four tried. In
+  `7k/P7/8/8/8/8/8/K7 w` `net8` first promoted on its second move.

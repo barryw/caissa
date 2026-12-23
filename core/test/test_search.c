@@ -1,4 +1,4 @@
-/* Search tests. Nothing here depends on the seed evaluation beyond material order.
+/* Search tests. Nothing here depends on the evaluation beyond material order.
  *
  * search.c is included, not linked, so that two tests can reach its table and
  * its move bounds. */

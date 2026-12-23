@@ -2,13 +2,15 @@
 PY ?= python3
 FC := ../tools/fastcolossus/fastcolossus
 CFLAGS ?= -O2
-EVAL ?= seed
+# The evaluation chosen by the contest in RESULTS.md.
+DEFAULT := net8
+EVAL ?= $(DEFAULT)
 CFLAGS += -std=c99 -Wall -Wextra
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all
 
-# The default evaluation builds into build/, any other into build/EVAL/, so a
-# binary made with one evaluation is never taken for another.
-B := $(if $(filter seed,$(EVAL)),build,build/$(EVAL))
+# Every evaluation builds into build/EVAL/, the default too, so a binary made with
+# one evaluation is never taken for another.
+B := build/$(EVAL)
 # net8 and net16 are one source with their own number of hidden units and weights.
 HIDDEN := $(patsubst net%,%,$(filter net%,$(EVAL)))
 SOURCE := model/eval_$(if $(HIDDEN),net,$(EVAL))
@@ -49,9 +51,9 @@ $(B)/kernel.bin: $(B)/kernel.elf
 	$(MOS)/llvm-nm -g $< > $(B)/kernel.sym
 	$(MOS)/llvm-objcopy -O binary $< $@
 
-# test and test-san run every C test with the seed and test_eval with the others,
+# test and test-san run every C test with the default and test_eval with the others,
 # whatever EVAL is, side by side. c-test runs every C test with EVAL.
-OTHERS := hand net8 net16
+OTHERS := $(filter-out $(DEFAULT),seed hand net8 net16)
 SHARED := $(FC) build/hash_keys.h       # made first, or both would make them
 
 .PHONY: build test test-san c-test c-test-san
@@ -83,14 +85,14 @@ $(B)/san_test_%: test/test_%.c test/oracle.h $(MODEL_DEPS)
 $(B)/test_search $(B)/san_test_search: MODEL := $(filter-out model/search.c,$(MODEL))
 
 test: $(SHARED)
-	@$(MAKE) --no-print-directory -j4 c-test-of-seed $(OTHERS:%=eval-test-of-%)
+	@$(MAKE) --no-print-directory -j4 c-test-of-default $(OTHERS:%=eval-test-of-%)
 	$(PY) -m pytest test -q
 
-c-test-of-seed:
-	@$(MAKE) --no-print-directory c-test EVAL=seed
+c-test-of-default:
+	@$(MAKE) --no-print-directory c-test EVAL=$(DEFAULT)
 
-c-test-san-of-seed:
-	@$(MAKE) --no-print-directory c-test-san EVAL=seed
+c-test-san-of-default:
+	@$(MAKE) --no-print-directory c-test-san EVAL=$(DEFAULT)
 
 eval-test-of-%:
 	@$(MAKE) --no-print-directory EVAL=$* build/$*/test_eval
@@ -104,7 +106,7 @@ c-test: build
 	@for t in $(C_TESTS); do $$t || exit 1; done
 
 test-san: $(SHARED)
-	@$(MAKE) --no-print-directory -j4 c-test-san-of-seed $(OTHERS:%=eval-test-san-of-%)
+	@$(MAKE) --no-print-directory -j4 c-test-san-of-default $(OTHERS:%=eval-test-san-of-%)
 
 c-test-san: $(C_TESTS:$(B)/%=$(B)/san_%)
 	@for t in $^; do $$t || exit 1; done

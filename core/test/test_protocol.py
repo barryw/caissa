@@ -57,7 +57,7 @@ def test_special_moves_and_results(model):  # noqa: F811
     assert none == "move 0000 score -30000 nodes 0 depth 0".split()
     assert mated[1] != "0000"
     assert stale == "move 0000 score 0 nodes 0 depth 0".split()
-    reply, = replies(talk(model, f"position {promotion}", "go nodes 300"))
+    reply, = replies(talk(model, "position fen 6k1/P7/6K1/8/8/8/8/8 w - - 0 1", "go nodes 300"))
     assert reply[1] == "a7a8q"
 
 

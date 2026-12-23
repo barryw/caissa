@@ -62,7 +62,7 @@ def end_of(board):
 
 @pytest.fixture(scope="module")
 def played(model, tmp_path_factory):  # noqa: F811
-    out, games = make(model, tmp_path_factory.mktemp("gen"), "played", 3, 80, 1000)
+    out, games = make(model, tmp_path_factory.mktemp("gen"), "played", 8, 80, 1000)     # a seed with every ending below
     return dataset.load([out]), games
 
 
@@ -167,7 +167,7 @@ def test_existing_files_are_left_alone(model, tmp_path, existing):  # noqa: F811
 
 def limit_file_size():
     signal.signal(signal.SIGXFSZ, signal.SIG_IGN)   # so that write fails instead
-    resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (100, 100))
 
 
 @pytest.mark.parametrize("games", [1, 40])      # fails at close; fails while writing
