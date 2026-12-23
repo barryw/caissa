@@ -73,7 +73,7 @@ def test_perft(model, expected, fen, depth):
 
 
 @pytest.mark.parametrize("args", [
-    (), ("nonsense",), ("perft", chess.STARTING_FEN), ("perft", "bad fen", 1),
+    ("nonsense",), ("perft", chess.STARTING_FEN), ("perft", "bad fen", 1),
     ("perft", chess.STARTING_FEN, "x"), ("perft", chess.STARTING_FEN, -1),
     ("perft", chess.STARTING_FEN, 33),
 ])

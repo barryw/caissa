@@ -62,3 +62,35 @@ Every value tried, with `$B468`, `$B46A` and `$B46F` at 0:
 The byte is read as a plain binary number (about 1.1M to 1.4M cycles per unit). Which
 values Colossus's own time menu can produce was not established; 45 was chosen as
 mid-range, with a mean near the spec's "about 60M".
+
+## 2026-12-22: smoke match, base search with the seed evaluation
+
+Code: the commit that added this entry. Run from the repo root:
+
+    make -C core build
+    python3 core/match/run_match.py model:core/build/model:1750 colossus \
+        --openings core/match/openings_tune.txt --offset 0 --count 20 \
+        --workers 8 --out core/build/smoke-task7
+
+**Model (1,750 nodes, seed evaluation): +2 =2 -36, score 7.5%, 95% interval 2.6% to
+19.9%, about -436 Elo.**
+
+This only checks that the engine plays whole games: 0 illegal moves, 0 crashes, no
+openings replaced, no retypes, no replies taken from the best line. There was no pass
+mark. Endings: 28 material adjudications, 10 checkmates, 1 threefold repetition, 1
+insufficient material.
+
+| Cost per move | Moves | Median | Mean | Max | Total |
+|---|---|---|---|---|---|
+| Colossus, cycles (measured) | 1,630 | 13.0M | 14.6M | 107M | 23.9G |
+| Model, nodes (moves made, main and quiescence) | 1,642 | 1,750 | 1,750 | 1,750 | 2.87M |
+
+Limits of this measurement:
+
+- 40 games: the interval is wide, and it treats the games as independent though they
+  are played in pairs.
+- The evaluation is material and a small centre bonus. The search is plain alpha-beta
+  with quiescence over every capture, without pruning or reductions.
+- The model has no 6502 cycle cost yet. 1,750 nodes equals Colossus's time only if a
+  node costs the 8,000 cycles the design aims for.
+- 70% of games ended by adjudication, not on the board.

@@ -1,0 +1,512 @@
+/* Search tests. Nothing here depends on the seed evaluation beyond material order. */
+#include "moves.h"
+#include "oracle.h"
+#include "search.h"
+
+static int all_legal(Position *p, Move *out)
+{
+    Move moves[MAX_MOVES];
+    int n = gen_captures(p, moves), legal = 0;
+
+    n += gen_quiets(p, moves + n);
+    for (int i = 0; i < n; i++)
+        if (move_legal(p, moves[i])) out[legal++] = moves[i];
+    return legal;
+}
+
+static Move read_move(const char *s)
+{
+    return move_new((s[1] - '1') << 4 | (s[0] - 'a'), (s[3] - '1') << 4 | (s[2] - 'a'), EMPTY);
+}
+
+/* Searches, and checks what holds for every search. */
+static Result run(Position *p, Limits limits)
+{
+    Position before = *p;
+    Result r;
+
+    search(p, &limits, &r);
+    check_same(p, &before);
+    CHECK(p->ply == 0);
+    if (limits.nodes) CHECK(r.nodes <= limits.nodes);
+    if (limits.depth) CHECK(r.depth <= limits.depth);
+    if (r.best) CHECK(move_pseudo_legal(p, r.best) && move_legal(p, r.best));
+    else CHECK(all_legal(p, (Move[MAX_MOVES]){ 0 }) == 0);
+    return r;
+}
+
+static Result run_fresh(Position *p, Limits limits)
+{
+    search_clear();
+    return run(p, limits);
+}
+
+/* ---- mates ---- */
+
+/* Made at random; python-chess enumerated every line: the mate is forced in
+ * exactly this many moves, and only this move forces it. */
+static const struct { const char *fen; int moves; const char *best; } MATES[] = {
+    { "8/8/5pP1/P2R4/B7/8/K2p4/2k1b3 w - - 0 1", 1, "d5c5" },
+    { "8/1r6/2k1K3/5n2/8/2q5/2pB1P1N/8 b - - 0 1", 1, "f5g7" },
+    { "2K5/8/3R3n/1r1q4/7P/2p5/N7/6k1 b - - 0 1", 2, "d5d6" },
+    { "8/3Q4/p6n/3B4/2P1K3/8/1r2k3/6R1 w - - 0 1", 2, "d7g7" },
+    { "2b5/k7/3KN3/8/1QP5/3p3P/5p2/8 w - - 0 1", 3, "d6c7" },
+    { "7K/Bn6/8/8/4p3/4P3/4Pk2/r1q5 b - - 0 1", 3, "c1c7" },
+};
+
+static void test_mates(void)
+{
+    for (size_t i = 0; i < sizeof MATES / sizeof *MATES; i++) {
+        Position p = from_fen(MATES[i].fen);
+        int plies = 2 * MATES[i].moves - 1;
+        Result r = run_fresh(&p, (Limits){ .depth = plies });
+
+        CHECK(r.best == read_move(MATES[i].best));
+        CHECK(r.score == MATE_SCORE - plies && r.depth == plies);
+
+        /* Going deeper, and moving on through the mate with the table still
+         * full, keeps the distance right. */
+        r = run(&p, (Limits){ .depth = plies + 2 });
+        CHECK(r.score == MATE_SCORE - plies);
+        while (plies > 0) {
+            Move replies[MAX_MOVES];
+            pos_commit(&p, r.best);
+            plies--;
+            r = run(&p, (Limits){ .depth = plies + 1 });
+            if (plies == 0) { CHECK(r.best == 0 && r.score == -MATE_SCORE); break; }
+            CHECK(r.score == plies - MATE_SCORE);   /* the longest defence */
+            CHECK(all_legal(&p, replies) > 0);
+            pos_commit(&p, r.best);
+            plies--;
+            r = run(&p, (Limits){ .depth = plies });
+            CHECK(r.score == MATE_SCORE - plies);
+        }
+    }
+}
+
+/* A mate read from the table counts from where the position stands now. Each has
+ * one legal move and is mated by the second move after it. A first search stores
+ * that; the second is too shallow to see it for itself. */
+static void test_mates_from_the_table(void)
+{
+    static const char *const FENS[] = {
+        "5K2/8/3p1qb1/8/1k6/8/8/8 w - - 0 1", "2K1k3/6R1/8/8/8/6N1/8/Q7 b - - 0 1",
+    };
+    for (size_t i = 0; i < sizeof FENS / sizeof *FENS; i++) {
+        Position p = from_fen(FENS[i]);
+        CHECK(run_fresh(&p, (Limits){ .depth = 2 }).score > 4 - MATE_SCORE);
+        CHECK(run_fresh(&p, (Limits){ .depth = 4 }).score == 4 - MATE_SCORE);
+        CHECK(run(&p, (Limits){ .depth = 2 }).score == 4 - MATE_SCORE);
+        /* The same with the later position searched first, as a root. */
+        Move only = run(&p, (Limits){ .depth = 1 }).best;
+        Position next = p;
+        pos_commit(&next, only);
+        CHECK(run_fresh(&next, (Limits){ .depth = 3 }).score == MATE_SCORE - 3);
+        CHECK(run(&p, (Limits){ .depth = 2 }).score == 4 - MATE_SCORE);
+    }
+}
+
+static void test_no_legal_moves(void)
+{
+    Position stalemate = from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1");
+    Position mated = from_fen("R5k1/5ppp/8/8/8/8/8/4K3 b - - 0 1");
+    Result r = run_fresh(&stalemate, (Limits){ .depth = 3 });
+
+    CHECK(r.best == 0 && r.score == 0 && r.nodes == 0);
+    r = run_fresh(&mated, (Limits){ .nodes = 100 });
+    CHECK(r.best == 0 && r.score == -MATE_SCORE && r.nodes == 0);
+}
+
+/* ---- limits ---- */
+
+typedef struct { uint32_t calls, stop_at; } Polls;
+
+static bool stop_at(void *ctx)
+{
+    Polls *polls = ctx;
+    return ++polls->calls >= polls->stop_at;
+}
+
+static void test_limits(void)
+{
+    static const uint32_t NODES[] = { 1, 2, 3, 7, 40, 41, 500, 1750 };
+
+    for (int i = 0; i < N_PERFT; i++) {
+        Position p = from_fen(PERFT[i].fen);
+        for (size_t j = 0; j < sizeof NODES / sizeof *NODES; j++) {
+            Result r = run_fresh(&p, (Limits){ .nodes = NODES[j] });
+            CHECK(r.best && r.nodes == NODES[j]);
+
+            Polls polls = { 0, NODES[j] };
+            r = run_fresh(&p, (Limits){ .stop = stop_at, .ctx = &polls });
+            CHECK(r.best);
+            CHECK(polls.calls == polls.stop_at);     /* no more calls after a true */
+            CHECK(r.nodes == polls.calls - 1);       /* one call before each move */
+        }
+        Result r = run_fresh(&p, (Limits){ .depth = 2 });
+        CHECK(r.depth == 2);
+    }
+}
+
+/* An interrupted iteration counts only from its first root move's end on. */
+static void test_interrupted_iteration(void)
+{
+    Position p = from_fen(PERFT[1].fen);
+    Result two = run_fresh(&p, (Limits){ .depth = 2 });
+    Result just_after = run_fresh(&p, (Limits){ .nodes = two.nodes + 1 });
+
+    CHECK(just_after.depth == 2);
+    CHECK(just_after.best == two.best && just_after.score == two.score);
+}
+
+/* The best move so far comes first, so the first score to come out of the next
+ * iteration is its score. */
+static void test_best_move_goes_first(void)
+{
+    static const char *const FENS[] = {
+        "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", "4k3/P6p/8/8/2n5/8/1B4p1/4K3 b - - 0 1",
+        "4k3/8/8/2n5/8/3P4/5R2/4K3 b - - 0 1", "4k3/2p5/8/3p4/8/2B5/4P3/4K3 w - - 0 1",
+    };
+    int told_apart = 0;
+
+    for (size_t i = 0; i < sizeof FENS / sizeof *FENS; i++) {
+        Position p = from_fen(FENS[i]);
+        Result one_move = run_fresh(&p, (Limits){ .nodes = 1 });    /* best is the first in order */
+        Result two = run_fresh(&p, (Limits){ .depth = 2 }), r = two;
+        for (uint32_t nodes = two.nodes + 1; r.score == two.score && r.depth == 2; nodes++) {
+            r = run_fresh(&p, (Limits){ .nodes = nodes, .depth = 3 });
+            CHECK(r.best == two.best || r.depth == 3);
+        }
+        told_apart += two.best != one_move.best && r.depth == 2;
+    }
+    CHECK(told_apart > 0);
+}
+
+/* Trees that end before the depth does, and lines of MAX_PLY moves. */
+static void test_deep(void)
+{
+    Position p = from_fen("8/8/8/8/8/k1p5/2P5/K7 w - - 98 90");    /* all lines end by move 100 */
+    Result r = run_fresh(&p, (Limits){ 0 });
+    CHECK(r.best && r.depth == MAX_PLY && r.nodes < 1000);
+
+    /* Two kings behind a wall wander for 32 half-moves without repeating. */
+    p = from_fen("k7/8/p1p1p1p1/P1P1P1P1/8/8/8/K7 w - - 0 1");
+    r = run_fresh(&p, (Limits){ 0 });
+    CHECK(r.best && r.depth == MAX_PLY);
+}
+
+/* ---- draws ---- */
+
+/* Finds a game that starts after m from p and comes back to p, so that playing
+ * m now repeats that first position. */
+static bool with_history(Position *p, Move m, Position *out)
+{
+    Move back = move_new(move_to(m), move_from(m), EMPTY), replies[MAX_MOVES];
+    Position after = *p;
+    char fen[96];
+    int n;
+
+    if (p->board[move_to(m)] != EMPTY || PIECE_TYPE(p->board[move_from(m)]) == PAWN) return false;
+    pos_commit(&after, m);
+    pos_to_fen(&after, fen);
+    n = all_legal(&after, replies);
+    for (int i = 0; i < n; i++) {
+        Move there = replies[i], home = move_new(move_to(there), move_from(there), EMPTY);
+        if (after.board[move_to(there)] != EMPTY
+            || PIECE_TYPE(after.board[move_from(there)]) == PAWN) continue;
+        *out = from_fen(fen);
+        pos_commit(out, there);
+        if (!move_pseudo_legal(out, back) || !move_legal(out, back)) continue;
+        pos_commit(out, back);
+        if (!move_pseudo_legal(out, home) || !move_legal(out, home)) continue;
+        pos_commit(out, home);
+        CHECK(out->hash == p->hash);
+        return true;
+    }
+    return false;
+}
+
+static void test_repetition(void)
+{
+    Position p = from_fen("7k/8/8/8/3Q4/8/8/K7 b - - 0 1"), game;
+    Move moves[MAX_MOVES];
+    int n = all_legal(&p, moves), tried = 0;
+
+    /* The lost side goes for the repetition, whichever move gives it. */
+    for (int i = 0; i < n; i++) {
+        if (!with_history(&p, moves[i], &game)) continue;
+        Result r = run_fresh(&game, (Limits){ .depth = 3 });
+        CHECK(r.best == moves[i] && r.score == 0);
+        tried++;
+    }
+    CHECK(tried > 0);
+
+    /* The winning side plays its best move, unless that repeats. */
+    p = from_fen("8/8/8/3k4/8/8/1R6/K7 w - - 0 1");
+    for (int depth = 1; depth <= 4; depth++) {
+        Result r = run_fresh(&p, (Limits){ .depth = depth });
+        CHECK(with_history(&p, r.best, &game));
+        Result again = run_fresh(&game, (Limits){ .depth = depth });
+        CHECK(again.best != r.best && again.score > 300);
+    }
+
+    /* A root that is itself a repetition is still searched. */
+    game = from_fen(START);
+    static const char *const SHUFFLE[] = { "g1f3", "g8f6", "f3g1", "f6g8" };
+    for (int i = 0; i < 8; i++) pos_commit(&game, read_move(SHUFFLE[i % 4]));
+    CHECK(pos_is_repetition(&game));
+    CHECK(run_fresh(&game, (Limits){ .depth = 2 }).best);
+}
+
+static void test_fifty_moves(void)
+{
+    Position p = from_fen("4k3/8/8/8/8/8/8/R3K2R w - - 98 90");
+
+    CHECK(run_fresh(&p, (Limits){ .depth = 1 }).score > 600);
+    CHECK(run_fresh(&p, (Limits){ .depth = 2 }).score == 0);
+    p = from_fen("4k3/8/8/8/8/8/8/R3K2R w - - 99 90");
+    CHECK(run_fresh(&p, (Limits){ .depth = 1 }).score == 0);
+
+    /* Mate on the hundredth half-move counts; a mere check does not. */
+    p = from_fen("6k1/5ppp/8/8/8/8/8/R3K3 w - - 99 90");
+    Result r = run_fresh(&p, (Limits){ .depth = 1 });
+    CHECK(r.best == read_move("a1a8") && r.score == MATE_SCORE - 1);
+    p = from_fen("6k1/5pp1/8/8/8/8/8/R3K3 w - - 99 90");
+    CHECK(run_fresh(&p, (Limits){ .depth = 3 }).score == 0);
+
+    /* The only move gives a check that a capture answers: a draw all the same,
+     * whatever the table remembers from when the clock was lower. */
+    static const char *const CHECKS[] = {
+        "2KQ4/k7/2r5/3r3n/8/7r/6r1/8 w - -", "8/5q2/8/7R/8/7K/8/2R4k b - -",
+    };
+    for (size_t i = 0; i < sizeof CHECKS / sizeof *CHECKS; i++) {
+        char fen[96];
+        snprintf(fen, sizeof fen, "%s 99 90", CHECKS[i]);
+        p = from_fen(fen);
+        CHECK(run_fresh(&p, (Limits){ .depth = 3 }).score == 0);
+        snprintf(fen, sizeof fen, "%s 0 90", CHECKS[i]);
+        Position early = from_fen(fen);
+        CHECK(run_fresh(&early, (Limits){ .depth = 3 }).score != 0);
+        CHECK(run(&p, (Limits){ .depth = 2 }).score == 0);
+    }
+
+    /* Past the limit the root still moves, and a pawn move starts afresh. */
+    p = from_fen("4k3/8/8/8/8/8/4P3/R3K2R w - - 120 90");
+    r = run_fresh(&p, (Limits){ .depth = 3 });
+    CHECK(PIECE_TYPE(p.board[move_from(r.best)]) == PAWN && r.score > 600);
+}
+
+/* ---- the same answer as a plain search ---- */
+
+static struct { long nodes, repetitions, fifty, mates, stalemates, evasions; } seen;
+static long minimax_left;       /* nodes; at 0 it gives up and its scores mean nothing */
+
+/* Full-width minimax: no pruning, no table, no move order. */
+static int minimax(Position *p, int depth)
+{
+    Move moves[MAX_MOVES];
+    bool checked = in_check(p), quiet = depth == 0 && !checked;
+    int n, best = -MATE_SCORE + p->ply;
+
+    if (minimax_left == 0) return 0;
+    n = all_legal(p, moves);
+    minimax_left--;
+    seen.nodes++;
+    if (p->ply > 0) {
+        if (pos_is_repetition(p)) { seen.repetitions++; return 0; }
+        if (p->halfmove >= 100 && !(checked && n == 0)) { seen.fifty++; return 0; }
+    }
+    if (p->ply == MAX_PLY) return eval(p);
+    if (quiet) best = eval(p);
+    else if (n == 0) {
+        if (checked) { seen.mates++; return best; }
+        seen.stalemates++;
+        return 0;
+    }
+    seen.evasions += depth == 0 && checked;
+    for (int i = 0; i < n; i++) {
+        uint8_t type = PIECE_TYPE(p->board[move_from(moves[i])]), to = move_to(moves[i]);
+        if (quiet && p->board[to] == EMPTY
+            && !(type == PAWN && (to == p->ep || (to >> 4) % 7 == 0))) continue;
+        pos_make(p, moves[i]);
+        int score = -minimax(p, depth ? depth - 1 : 0);
+        pos_unmake(p);
+        if (score > best) best = score;
+    }
+    return best;
+}
+
+/* Empties the table at every node. The search asks before each move it makes,
+ * and looks in the table only after making one, so it never finds an entry and
+ * the table cannot change the result. */
+static bool clear_table(void *unused)
+{
+    (void)unused;
+    search_clear();
+    return false;
+}
+
+/* False when minimax was too slow to give an answer. */
+static bool check_minimax(Position *p, int depth)
+{
+    minimax_left = 50000;
+    int want = minimax(p, depth);
+    if (minimax_left == 0) return false;
+    Result r = run_fresh(p, (Limits){ .depth = depth, .stop = clear_table });
+
+    if (r.score != want) {
+        char fen[96];
+        pos_to_fen(p, fen);
+        fprintf(stderr, "%s depth %d: search %d, minimax %d\n", fen, depth, r.score, want);
+        exit(1);
+    }
+    CHECK(r.depth == depth || !r.best);
+    if (r.best) {
+        pos_make(p, r.best);
+        minimax_left = 50000;
+        CHECK(-minimax(p, depth - 1) == want);
+        pos_unmake(p);
+    }
+    return true;
+}
+
+static void test_minimax(void)
+{
+    static const struct { const char *fen; int depth, games; } FROM[] = {
+        { "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 3, 15 },
+        { "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 4, 3 },
+        { "4k3/P6p/8/8/2n5/8/1B4p1/4K3 w - - 0 1", 3, 15 },
+        { "7k/5Q2/8/6K1/8/8/8/8 w - - 0 1", 4, 10 },
+        { "k7/8/2K5/8/8/7p/P7/1R6 w - - 90 60", 4, 10 },
+        { "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", 2, 10 },
+        { START, 2, 5 },
+        { "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1", 1, 1 },
+    };
+    uint32_t no_room = search_no_room;
+    int compared = 0, too_slow = 0;
+
+    for (size_t i = 0; i < sizeof MATES / sizeof *MATES; i++) {
+        Position p = from_fen(MATES[i].fen);
+        for (int depth = 1; depth <= 3; depth++)
+            check_minimax(&p, depth) ? compared++ : too_slow++;
+    }
+    for (size_t i = 0; i < sizeof FROM / sizeof *FROM; i++)
+        for (int game = 0; game < FROM[i].games; game++) {
+            Position p = from_fen(FROM[i].fen);
+            Move moves[MAX_MOVES];
+            for (int move = 0; move < 12; move++) {
+                int n = all_legal(&p, moves);
+                if (move % 4 == 0)
+                    for (int depth = 1; depth <= FROM[i].depth; depth++)
+                        check_minimax(&p, depth) ? compared++ : too_slow++;
+                if (n == 0) break;
+                pos_commit(&p, moves[rnd(n)]);
+            }
+        }
+    printf("minimax: %d searches agree, %d too slow to compare; %ld nodes, %ld repetitions, %ld fifty-move draws, %ld mates, "
+           "%ld stalemates, %ld evasions at the horizon\n", compared, too_slow, seen.nodes, seen.repetitions,
+           seen.fifty, seen.mates, seen.stalemates, seen.evasions);
+    CHECK(compared > 400);
+    CHECK(seen.repetitions && seen.fifty && seen.mates && seen.stalemates && seen.evasions);
+    CHECK(search_no_room == no_room);       /* or the two would differ */
+}
+
+/* The table changes nothing either, up to depth 3 and far from move 50. A node
+ * that asks it is then one or two moves from the root, so by the side to move an
+ * entry of enough depth comes from the same ply, and stands for the same
+ * subtree. Moving on to a later position keeps that true one depth lower, and
+ * meets bounds that were found with a narrower window. */
+static void test_table_keeps_the_score(void)
+{
+    int positions = 0;
+
+    for (int game = 0; positions < 700; game++) {
+        Position p = from_fen(PERFT[game % N_PERFT].fen);
+        Move moves[MAX_MOVES];
+        for (int move = 0, n; move < 60 && (n = all_legal(&p, moves)); move++) {
+            pos_commit(&p, moves[rnd(n)]);
+            n = all_legal(&p, moves);
+            if (!n || move % 6 || p.halfmove > 90) continue;
+            Result plain = run_fresh(&p, (Limits){ .depth = 3, .nodes = 20000, .stop = clear_table });
+            if (plain.depth < 3) continue;
+            CHECK(run_fresh(&p, (Limits){ .depth = 3 }).score == plain.score);
+
+            Position next = p;
+            pos_commit(&next, moves[rnd(n)]);
+            int score = run(&next, (Limits){ .depth = 2 }).score;
+            CHECK(score == run_fresh(&next, (Limits){ .depth = 2, .stop = clear_table }).score);
+            positions++;
+        }
+    }
+}
+
+/* ---- storage and state ---- */
+
+/* Crowds of queens fill the shared move storage. The sanitizer build catches a
+ * write past its end. */
+static void test_move_storage(void)
+{
+    static const char *const FENS[] = {
+        "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1",
+        "3k4/q1q1q1q1/1q1q1q1q/q7/7Q/Q1Q1Q1Q1/1Q1Q1Q1Q/3K4 w - - 0 1",
+    };
+    for (size_t i = 0; i < sizeof FENS / sizeof *FENS; i++) {
+        Position p = from_fen(FENS[i]);
+        uint32_t before = search_no_room;
+        for (uint32_t nodes = 1; nodes < 1000000; nodes *= 9)
+            CHECK(run_fresh(&p, (Limits){ .nodes = nodes }).best);
+        printf("crowd %zu: %u nodes without room\n", i + 1, (unsigned)(search_no_room - before));
+    }
+    CHECK(search_no_room > 0);
+}
+
+static bool same_result(Result a, Result b)
+{
+    return a.best == b.best && a.score == b.score && a.nodes == b.nodes && a.depth == b.depth;
+}
+
+static void test_reproducible(void)
+{
+    Result first[N_PERFT];
+
+    for (int pass = 0; pass < 2; pass++) {
+        search_clear();
+        for (int i = 0; i < N_PERFT; i++) {     /* the table carries over within a pass */
+            Position p = from_fen(PERFT[i].fen);
+            Result r = run(&p, (Limits){ .nodes = 1750 });
+            r = run(&p, (Limits){ .nodes = 1750 });
+            if (pass) CHECK(same_result(r, first[i]));
+            first[i] = r;
+        }
+    }
+    Position p = from_fen(PERFT[1].fen);
+    Result fresh = run_fresh(&p, (Limits){ .depth = 3 });
+    Result warm = run(&p, (Limits){ .depth = 3 });
+    CHECK(warm.nodes < fresh.nodes);            /* the table does something */
+}
+
+static void test_options(void)
+{
+    CHECK(!search_set_option("pvs", 1));
+    CHECK(!search_set_option("", 0));
+}
+
+int main(void)
+{
+    test_mates();
+    test_mates_from_the_table();
+    test_no_legal_moves();
+    test_limits();
+    test_interrupted_iteration();
+    test_best_move_goes_first();
+    test_deep();
+    test_repetition();
+    test_fifty_moves();
+    test_minimax();
+    test_table_keeps_the_score();
+    test_move_storage();
+    test_reproducible();
+    test_options();
+    printf("test_search: ok\n");
+    return 0;
+}

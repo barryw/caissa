@@ -52,7 +52,9 @@ typedef struct Position {
     uint8_t list_sq[2][16];      /* NONE when unused or captured; king is slot 0 */
     uint8_t list_piece[2][16];   /* same code as board; kept after capture */
 
-    /* Undo, indexed by ply. Entries at ply and above are leftovers. */
+    /* Undo, indexed by ply. Entries at ply and above are leftovers. A null move
+     * writes only castle, ep, halfmove and reversible; the rest of its entry is
+     * a leftover too. */
     uint8_t undo_from[MAX_PLY];
     uint8_t undo_to[MAX_PLY];
     uint8_t undo_piece[MAX_PLY];     /* mover before any promotion */
@@ -108,7 +110,8 @@ void pos_unmake(Position *p);
 void pos_make_null(Position *p);     /* pass; earlier positions stop counting as repeats */
 void pos_unmake_null(Position *p);
 
-/* Plays a legal game move and resets ply; it cannot be unmade. Positions since
+/* Plays a legal game move and resets ply; it cannot be unmade. Like pos_make it
+ * needs ply < MAX_PLY. Positions since
  * the last capture or pawn move stay visible to pos_is_repetition, up to the
  * newest MAX_GAME_HISTORY. The 50-move rule already allows a draw by then. */
 void pos_commit(Position *p, Move m);

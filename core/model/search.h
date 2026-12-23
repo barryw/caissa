@@ -1,0 +1,43 @@
+/* Choose a move within a limit. */
+#ifndef SEARCH_H
+#define SEARCH_H
+
+#include "position.h"
+
+/* A score of MATE_SCORE - n means the side to move mates in n half-moves,
+ * n - MATE_SCORE that it is mated. Evaluations stay within -10000 to 10000. */
+#define MATE_SCORE 30000
+
+/* What ends a search, whichever comes first; 0 means no such limit. nodes
+ * counts moves made, main search and quiescence together, and is never
+ * exceeded. Every node calls stop(ctx) first; true ends the search. */
+typedef struct {
+    uint32_t nodes;
+    uint8_t depth;
+    bool (*stop)(void *);
+    void *ctx;
+} Limits;
+
+typedef struct {
+    Move best;        /* legal; 0 only when there is no legal move */
+    int16_t score;    /* for the side to move; mated or 0 when there is no legal move */
+    uint32_t nodes;
+    uint8_t depth;    /* last iteration completed, 0 when none was */
+} Result;
+
+/* p->ply must be 0: play game moves with pos_commit. p is unchanged on return.
+ * When not even one root move could be searched, best is the first legal move
+ * in search order and score the evaluation. */
+void search(Position *p, const Limits *limits, Result *result);
+
+/* Forgets everything earlier searches learned. Call it for a new game; the same
+ * calls after it give the same results. */
+void search_clear(void);
+
+/* Returns false for a name it does not know. There are none yet. */
+bool search_set_option(const char *name, int value);
+
+/* Host only, for measurement: nodes that found the move storage full. */
+extern uint32_t search_no_room;
+
+#endif

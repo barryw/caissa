@@ -1,0 +1,393 @@
+/* Iterative deepening alpha-beta with quiescence and a transposition table.
+ *
+ * Reference for the 6502 core: no recursion, no heap, and state that is bytes
+ * and words indexed by ply. The order in which moves are tried is part of it.
+ */
+#include "search.h"
+#include "moves.h"
+
+#include <string.h>
+
+#define INFINITE 30001                       /* beyond every score */
+#define MATE_FOUND (MATE_SCORE - MAX_PLY)    /* scores from here on are mates */
+
+uint32_t search_no_room;
+
+/* ---- transposition table ---- */
+
+/* 512 entries of 8 bytes, 4 KB. Bits 0 to 8 of the hash choose the entry.
+ *
+ *   0-2  hash bits 8 to 31
+ *   3    bound in bits 6-7 (0 = empty), depth in bits 0-5
+ *   4-5  best move, 0 when none raised alpha
+ *   6-7  score; a mate counts from this node, not from the root
+ *
+ * Replacement: always. Only nodes with depth left read or write the table, and
+ * a search of 1,750 nodes stores about 160 of them, so it is never crowded.
+ *
+ * False matches: index and stored bits cover the whole hash, so two positions
+ * are confused only when all 32 bits agree. For an entry left by another
+ * position the chance is 1 in 2^23 per look; even at one look per node of a
+ * 1,750-node search, once in 4,800 searches. The score is then wrong, but the
+ * move is always checked before it is played. */
+#define TT_ENTRIES 512
+
+enum { BOUND_UPPER = 0x40, BOUND_LOWER = 0x80, BOUND_EXACT = 0xC0, BOUND_DEPTH = 0x3F };
+
+typedef struct {
+    uint8_t lock[3];
+    uint8_t bound_depth;
+    Move move;
+    int16_t score;
+} TableEntry;
+
+static TableEntry table[TT_ENTRIES];
+_Static_assert(sizeof table == 4096, "the table has 4 KB");
+
+/* The entry for the current position; *found tells whether it holds it. */
+static TableEntry *table_entry(uint32_t hash, uint8_t lock[3], bool *found)
+{
+    TableEntry *e = &table[hash & (TT_ENTRIES - 1)];
+
+    lock[0] = hash >> 8;
+    lock[1] = hash >> 16;
+    lock[2] = hash >> 24;
+    *found = e->bound_depth && !memcmp(e->lock, lock, 3);
+    return e;
+}
+
+static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound, Move move,
+                        int16_t score)
+{
+    bool found;
+    uint8_t lock[3];
+    TableEntry *e = table_entry(hash, lock, &found);
+
+    if (score >= MATE_FOUND) score += ply;
+    else if (score <= -MATE_FOUND) score -= ply;
+    memcpy(e->lock, lock, 3);
+    e->bound_depth = bound | depth;
+    e->move = move;
+    e->score = score;
+}
+
+void search_clear(void) { memset(table, 0, sizeof table); }
+
+bool search_set_option(const char *name, int value)
+{
+    (void)name;
+    (void)value;
+    return false;
+}
+
+/* ---- search state ---- */
+
+enum { HASH_MOVE, MAKE_CAPTURES, CAPTURES, QUIETS, LOSING_CAPTURES };
+
+/* One node per ply on the current line. */
+static struct {
+    int16_t alpha[MAX_PLY], beta[MAX_PLY];
+    int16_t best[MAX_PLY];           /* -INFINITE until something has a score */
+    Move best_move[MAX_PLY];         /* last to raise alpha; until then the hash move */
+    Move hash_move[MAX_PLY];
+    Move move[MAX_PLY];              /* being searched */
+    /* The node's part of the move storage: losing captures from start to
+     * losing, moves not yet tried from there to end. */
+    uint16_t start[MAX_PLY], losing[MAX_PLY], end[MAX_PLY];
+    uint8_t depth[MAX_PLY];          /* 0 in quiescence */
+    uint8_t stage[MAX_PLY];
+    bool checked[MAX_PLY];
+    bool raised[MAX_PLY];            /* alpha was raised here */
+} node;
+
+/* Move storage, shared by all plies. A node's moves follow its parent's. Moves
+ * are taken from the end where possible, which frees room for the children. */
+#define STORAGE_MOVES 576
+
+static Move storage[STORAGE_MOVES];
+
+/* Of the current search. 6502 size: 2 + 9 + 9 bytes. */
+static Position *pos;
+static Limits limits;
+static Result result;
+
+/* The 4 KB of working memory also hold Position and Task 12's tables. */
+_Static_assert(sizeof node + sizeof storage + 20 <= 1900, "search state has 1,900 bytes");
+
+/* The most pseudo-legal moves a piece can have, by type. A pawn has 4, or 12
+ * one step from promotion. A king that can castle has at most 5 steps. */
+static const uint8_t MOST_MOVES[7] = { 0, 4, 8, 13, 14, 27, 8 };
+#define MOST_PAWN_MOVES 12
+#define MOST_MOVES_EVER 321     /* nine queens, two each of the others, a king */
+
+/* Is there room from start on for every move of this position, whatever they
+ * are? Decided before any is written, so the storage cannot overrun. */
+static bool has_room(uint16_t start)
+{
+    uint16_t most = 0;
+    uint8_t seventh = pos->side == WHITE ? 0x60 : 0x10;
+
+    if (STORAGE_MOVES - start >= MOST_MOVES_EVER) return true;
+    for (uint8_t i = 0; i < 16; i++) {
+        uint8_t sq = pos->list_sq[pos->side][i], type;
+        if (sq == NONE) continue;
+        type = PIECE_TYPE(pos->list_piece[pos->side][i]);
+        most += type == PAWN && (sq & 0x70) == seventh ? MOST_PAWN_MOVES : MOST_MOVES[type];
+    }
+    return STORAGE_MOVES - start >= most;
+}
+
+/* ---- move order ---- */
+
+/* The move's captured piece first, counting a new queen as one more; then the
+ * least valuable attacker. */
+static uint8_t capture_key(Move m)
+{
+    uint8_t to = move_to(m), attacker = PIECE_TYPE(pos->board[move_from(m)]);
+    uint8_t gain = PIECE_TYPE(pos->board[to]);
+
+    if (attacker == PAWN) {
+        if (to == pos->ep) gain = PAWN;
+        else if (((to & 0x70) == 0x00 || (to & 0x70) == 0x70) && move_promotion(m) == QUEEN)
+            gain += QUEEN;
+    }
+    return gain << 3 | (KING - attacker);
+}
+
+/* Removes and returns the untried capture with the highest key, the first of
+ * equals. The last capture fills the gap. */
+static Move take_best_capture(uint8_t ply)
+{
+    uint16_t best = node.losing[ply], end = --node.end[ply];
+    uint8_t best_key = capture_key(storage[best]);
+    Move m;
+
+    for (uint16_t i = best + 1; i <= end; i++) {
+        uint8_t key = capture_key(storage[i]);
+        if (key > best_key) {
+            best = i;
+            best_key = key;
+        }
+    }
+    m = storage[best];
+    storage[best] = storage[end];
+    return m;
+}
+
+/* The next legal move to try, or 0 after the last: hash move, captures that
+ * lose nothing, quiet moves from the last generated to the first, losing
+ * captures. Quiescence leaves out the quiet moves unless in check. */
+static Move next_move(void)
+{
+    uint8_t ply = pos->ply;
+    bool checked = node.checked[ply];
+    Move m;
+
+    for (;;) {
+        switch (node.stage[ply]) {
+        case HASH_MOVE:
+            node.stage[ply] = MAKE_CAPTURES;
+            m = node.hash_move[ply];
+            if (m && move_pseudo_legal(pos, m) && move_legal_if(pos, m, checked)) return m;
+            break;
+
+        case MAKE_CAPTURES:
+            node.stage[ply] = CAPTURES;
+            node.end[ply] += gen_captures(pos, storage + node.end[ply]);
+            break;
+
+        case CAPTURES:
+            if (node.end[ply] == node.losing[ply]) {
+                if (node.depth[ply] || checked) {
+                    node.stage[ply] = QUIETS;
+                    node.end[ply] += gen_quiets(pos, storage + node.end[ply]);
+                } else {
+                    node.stage[ply] = LOSING_CAPTURES;
+                }
+                break;
+            }
+            m = take_best_capture(ply);
+            if (m == node.hash_move[ply] || !move_legal_if(pos, m, checked)) break;
+            if (exchange_sign(pos, m) >= 0) return m;
+            storage[node.end[ply]++] = storage[node.losing[ply]];
+            storage[node.losing[ply]++] = m;
+            break;
+
+        case QUIETS:
+            if (node.end[ply] == node.losing[ply]) {
+                node.stage[ply] = LOSING_CAPTURES;
+                break;
+            }
+            m = storage[--node.end[ply]];
+            if (m != node.hash_move[ply] && move_legal_if(pos, m, checked)) return m;
+            break;
+
+        default:    /* LOSING_CAPTURES, known to be legal and not the hash move */
+            if (node.start[ply] == node.end[ply]) return 0;
+            return storage[node.start[ply]++];
+        }
+    }
+}
+
+/* ---- nodes ---- */
+
+/* Begins the node for the current position. True when its score is known
+ * without trying a move; it is then in *score. */
+static bool open_node(uint8_t depth, int16_t alpha, int16_t beta, int16_t *score)
+{
+    uint8_t ply = pos->ply;
+    uint16_t start = ply ? node.end[ply - 1] : 0;
+    bool checked = in_check(pos);
+    Move hash_move = 0;
+    int16_t best = -INFINITE;
+
+    if (ply) {
+        if (pos_is_repetition(pos) || (pos->halfmove >= 100 && !checked)) {
+            *score = 0;
+            return true;
+        }
+        /* At the end of the undo stack or of the move storage, take the
+         * evaluation, or a draw at 100 half-moves: that a check there may be
+         * mate is left untested. */
+        if (ply == MAX_PLY || !has_room(start)) {
+            if (ply < MAX_PLY) search_no_room++;
+            *score = pos->halfmove >= 100 ? 0 : eval(pos);
+            return true;
+        }
+    }
+
+    if (depth) {
+        bool found;
+        uint8_t lock[3];
+        const TableEntry *e = table_entry(pos->hash, lock, &found);
+        if (found) {
+            hash_move = e->move;
+            /* At 100 half-moves only mate or a draw is left; iterate() decides. */
+            if (ply && pos->halfmove < 100 && (e->bound_depth & BOUND_DEPTH) >= depth) {
+                uint8_t bound = e->bound_depth & BOUND_EXACT;
+                int16_t s = e->score;
+                if (s >= MATE_FOUND) s -= ply;
+                else if (s <= -MATE_FOUND) s += ply;
+                if (bound == BOUND_EXACT || (bound == BOUND_LOWER ? s >= beta : s <= alpha)) {
+                    *score = s;
+                    return true;
+                }
+            }
+        }
+        if (!ply && result.best) hash_move = result.best;    /* whatever the table kept */
+    } else if (!checked) {
+        best = eval(pos);
+        if (best >= beta) {
+            *score = best;
+            return true;
+        }
+        if (best > alpha) alpha = best;
+    }
+
+    node.alpha[ply] = alpha;
+    node.beta[ply] = beta;
+    node.best[ply] = best;
+    node.best_move[ply] = node.hash_move[ply] = hash_move;
+    node.start[ply] = node.losing[ply] = node.end[ply] = start;
+    node.depth[ply] = depth;
+    node.stage[ply] = hash_move ? HASH_MOVE : MAKE_CAPTURES;
+    node.checked[ply] = checked;
+    node.raised[ply] = false;
+    return false;
+}
+
+/* Ends the current node and returns its score. */
+static int16_t close_node(void)
+{
+    uint8_t ply = pos->ply, bound = BOUND_UPPER;
+    int16_t best = node.best[ply];
+
+    if (best == -INFINITE) return node.checked[ply] ? ply - MATE_SCORE : 0;   /* no legal move */
+    if (node.depth[ply]) {
+        if (best >= node.beta[ply]) bound = BOUND_LOWER;
+        else if (node.raised[ply]) bound = BOUND_EXACT;
+        table_store(pos->hash, ply, node.depth[ply], bound, node.best_move[ply], best);
+    }
+    return best;
+}
+
+/* Takes the score of the move just searched. True when it refutes the node. */
+static bool score_move(int16_t score)
+{
+    uint8_t ply = pos->ply;
+
+    if (score > node.best[ply]) node.best[ply] = score;
+    if (score <= node.alpha[ply]) return false;
+    node.alpha[ply] = score;
+    node.raised[ply] = true;
+    node.best_move[ply] = node.move[ply];
+    if (ply == 0) {
+        result.best = node.move[0];
+        result.score = score;
+    }
+    return score >= node.beta[ply];
+}
+
+static bool must_stop(void)
+{
+    return (limits.nodes && result.nodes == limits.nodes)
+        || (limits.stop && limits.stop(limits.ctx));
+}
+
+/* Searches the root to this depth. False when a limit cut it short, or there is
+ * nothing to search.
+ *
+ * The first root move is the best of the iteration before. Until its new score
+ * is in, result keeps that iteration's; from then on result is the best so far. */
+static bool iterate(uint8_t depth)
+{
+    int16_t score;
+    bool scored = open_node(depth, -INFINITE, INFINITE, &score);
+
+    for (;;) {
+        uint8_t ply = pos->ply;
+
+        if (!scored) {
+            Move m = next_move();
+            if (m == 0) {
+                score = close_node();
+                scored = true;
+            } else if (ply && pos->halfmove >= 100) {
+                score = 0;          /* in check but not mated */
+                scored = true;
+            } else {
+                if (!result.best) result.best = m;      /* better than none */
+                if (must_stop()) {
+                    while (pos->ply) pos_unmake(pos);
+                    return false;
+                }
+                result.nodes++;
+                node.move[ply] = m;
+                pos_make(pos, m);
+                scored = open_node(node.depth[ply] ? node.depth[ply] - 1 : 0,
+                                   -node.beta[ply], -node.alpha[ply], &score);
+                continue;
+            }
+        }
+        if (ply == 0) {
+            if (result.best) return true;
+            result.score = score;
+            return false;
+        }
+        pos_unmake(pos);
+        scored = score_move(-score);
+        if (scored) score = close_node();
+    }
+}
+
+void search(Position *p, const Limits *l, Result *r)
+{
+    uint8_t last = l->depth && l->depth < MAX_PLY ? l->depth : MAX_PLY;
+
+    pos = p;
+    limits = *l;
+    memset(&result, 0, sizeof result);
+    result.score = eval(p);
+    for (uint8_t depth = 1; depth <= last && iterate(depth); depth++) result.depth = depth;
+    *r = result;
+}
