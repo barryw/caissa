@@ -566,8 +566,8 @@ static void test_reproducible(void)
         search_clear();
         for (int i = 0; i < N_PERFT; i++) {     /* the table carries over within a pass */
             Position p = from_fen(PERFT[i].fen);
-            Result r = run(&p, (Limits){ .nodes = 1750 });
-            r = run(&p, (Limits){ .nodes = 1750 });
+            run(&p, (Limits){ .nodes = 1750 });
+            Result r = run(&p, (Limits){ .depth = 4, .nodes = 50000 });    /* nodes tell more */
             if (pass) CHECK(same_result(r, first[i]));
             first[i] = r;
         }
@@ -586,6 +586,7 @@ static const struct {
     bool exact;             /* gives the score of minimax() above */
 } FEATURES[] = {
     { "see_prune", true, true }, { "pvs", true, true }, { "nullmove", true, false },
+    { "killers", true, true },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -615,6 +616,45 @@ static void test_see_prune(void)
     CHECK(run_fresh(&p, (Limits){ .depth = 1 }).score < MATE_FOUND);
     pos_commit(&p, check);
     CHECK(run_fresh(&p, (Limits){ .depth = 1 }).best == read_move("d8e8"));
+}
+
+/* A move that is any pattern of bits, or one of these moves. */
+static Move any_move(const Move *moves, int n)
+{
+    return rnd(4) ? moves[rnd(n)] : (Move)(rnd(256) << 8 | rnd(256));
+}
+
+/* A node tries every legal move once, whatever moves other positions left it to
+ * try first. */
+static void test_every_move_once(void)
+{
+    for (int game = 0; game < 60; game++) {
+        Position p = from_fen(PERFT[game % N_PERFT].fen);
+        Move before[MAX_MOVES], legal[MAX_MOVES];
+        int n_before = all_legal(&p, before), n;
+
+        for (int move = 0; move < 60 && (n = all_legal(&p, legal)); move++) {
+            int16_t score;
+            int tried = 0;
+            search_clear();
+            pos = &p;
+            memset(&result, 0, sizeof result);
+            result.best = rnd(2) ? any_move(legal, n) : any_move(before, n_before);
+            node.killer[0][0] = rnd(2) ? any_move(legal, n) : any_move(before, n_before);
+            node.killer[1][0] = rnd(2) ? any_move(legal, n) : any_move(before, n_before);
+            if (node.killer[0][0] == node.killer[1][0]) node.killer[1][0] = 0;
+            CHECK(!open_node(2, -INFINITE, INFINITE, &score));
+            for (Move m; (m = next_move()); tried++) {
+                int i = 0;
+                while (i < n && legal[i] != m) i++;
+                CHECK(i < n);
+                legal[i] = 0;               /* a second time would not be found */
+            }
+            CHECK(tried == n);
+            n_before = all_legal(&p, before);
+            pos_commit(&p, before[rnd(n_before)]);
+        }
+    }
 }
 
 /* Does a search of p to this depth pass anywhere? The stop callback looks, as it
@@ -713,6 +753,7 @@ static void test_rules(void)
     test_fifty_moves();
     test_move_storage();
     test_reproducible();
+    test_every_move_once();
     test_see_prune();
     test_nullmove();
     test_claimed_mates();

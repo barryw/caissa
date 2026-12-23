@@ -22,9 +22,11 @@ uint32_t search_no_room;
 static uint8_t see_prune = 1;   /* quiescence leaves out losing captures */
 static uint8_t pvs = 1;         /* later moves need only prove that they are no better */
 static uint8_t nullmove = 1;    /* a side that can afford to pass needs no search */
+static uint8_t killers = 1;     /* quiet moves that refuted a node of the same ply come early */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "pvs", &pvs }, { "nullmove", &nullmove },
+    { "killers", &killers },
 };
 
 bool search_set_option(const char *name, int value)
@@ -104,7 +106,8 @@ void search_clear(void)
 
 /* ---- search state ---- */
 
-enum { PASS, HASH_MOVE, MAKE_CAPTURES, CAPTURES, QUIETS, LOSING_CAPTURES };
+enum { PASS, HASH_MOVE, MAKE_CAPTURES, CAPTURES, KILLER_1, KILLER_2, MAKE_QUIETS, QUIETS,
+       LOSING_CAPTURES };
 
 /* One node per ply on the current line. */
 static struct {
@@ -113,6 +116,7 @@ static struct {
     Move best_move[MAX_PLY];         /* last to raise alpha; until then the hash move */
     Move hash_move[MAX_PLY];
     Move move[MAX_PLY];              /* being searched, 0 for a pass */
+    Move killer[2][MAX_PLY];         /* the last two that refuted a node here, newest first */
     /* The node's part of the move storage: losing captures from start to
      * losing, moves not yet tried from there to end. */
     uint16_t start[MAX_PLY], losing[MAX_PLY], end[MAX_PLY];
@@ -202,10 +206,20 @@ static Move take_best_capture(uint8_t ply)
     return m;
 }
 
+/* Would gen_quiets, not gen_captures, make this pseudo-legal move? */
+static bool is_quiet(Move m)
+{
+    uint8_t to = move_to(m);
+
+    if (pos->board[to] != EMPTY) return false;
+    return PIECE_TYPE(pos->board[move_from(m)]) != PAWN
+        || (to != pos->ep && (to & 0x70) != 0x00 && (to & 0x70) != 0x70);
+}
+
 /* The next legal move to try, or 0 after the last: hash move, captures that
- * lose nothing, quiet moves from the last generated to the first, losing
- * captures. Unless in check, quiescence leaves out the quiet moves, and with
- * see_prune the losing captures. */
+ * lose nothing, killers, the other quiet moves from the last generated to the
+ * first, losing captures. Unless in check, quiescence leaves out the quiet
+ * moves, and with see_prune the losing captures. */
 static Move next_move(void)
 {
     uint8_t ply = pos->ply;
@@ -227,12 +241,7 @@ static Move next_move(void)
 
         case CAPTURES:
             if (node.end[ply] == node.losing[ply]) {
-                if (node.depth[ply] || checked) {
-                    node.stage[ply] = QUIETS;
-                    node.end[ply] += gen_quiets(pos, storage + node.end[ply]);
-                } else {
-                    node.stage[ply] = LOSING_CAPTURES;
-                }
+                node.stage[ply] = node.depth[ply] || checked ? KILLER_1 : LOSING_CAPTURES;
                 break;
             }
             m = take_best_capture(ply);
@@ -243,13 +252,26 @@ static Move next_move(void)
             storage[node.losing[ply]++] = m;
             break;
 
+        case KILLER_1:
+        case KILLER_2:
+            m = node.killer[node.stage[ply]++ - KILLER_1][ply];
+            if (m && m != node.hash_move[ply] && move_pseudo_legal(pos, m) && is_quiet(m)
+                && move_legal_if(pos, m, checked)) return m;
+            break;
+
+        case MAKE_QUIETS:
+            node.stage[ply] = QUIETS;
+            node.end[ply] += gen_quiets(pos, storage + node.end[ply]);
+            break;
+
         case QUIETS:
             if (node.end[ply] == node.losing[ply]) {
                 node.stage[ply] = LOSING_CAPTURES;
                 break;
             }
             m = storage[--node.end[ply]];
-            if (m != node.hash_move[ply] && move_legal_if(pos, m, checked)) return m;
+            if (m != node.hash_move[ply] && m != node.killer[0][ply] && m != node.killer[1][ply]
+                && move_legal_if(pos, m, checked)) return m;
             break;
 
         default:    /* LOSING_CAPTURES, known to be legal and not the hash move */
@@ -372,7 +394,13 @@ static bool score_move(int16_t score)
         result.best = node.move[0];
         result.score = score;
     }
-    return score >= node.beta[ply];
+    if (score < node.beta[ply]) return false;
+    if (killers && node.depth[ply] && node.move[ply] != node.killer[0][ply]
+        && is_quiet(node.move[ply])) {
+        node.killer[1][ply] = node.killer[0][ply];
+        node.killer[0][ply] = node.move[ply];
+    }
+    return true;
 }
 
 /* Takes back the move being searched at the ply before. */
@@ -481,6 +509,7 @@ void search(Position *p, const Limits *l, Result *r)
     pos = p;
     limits = *l;
     memset(&result, 0, sizeof result);
+    memset(node.killer, 0, sizeof node.killer);
     result.score = eval(p);
     for (uint8_t depth = 1; depth <= last && iterate(depth); depth++) result.depth = depth;
     *r = result;
