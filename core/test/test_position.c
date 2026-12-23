@@ -271,6 +271,21 @@ static void test_fen(void)
               "4k3/8/8/8/8/8/8/4K3 b - - 255 65535");
     check_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 0", "4k3/8/8/8/8/8/8/4K3 w - - 0 1");
 
+    static const char *const CLOCKS[][2] = {
+        { "0 1", "0 1" }, { "9 10", "9 10" }, { "100 100", "100 100" },
+        { "255 1005", "255 1005" }, { "256 6553", "255 6553" },
+        { "2550 65529", "255 65529" }, { "65535 65530", "255 65530" },
+        { "65536 65535", "255 65535" }, { "655360 65536", "255 65535" },
+        { "70000 65540", "255 65535" }, { "0 655350", "0 65535" }, { "0 655360", "0 65535" },
+        { "4294967296 4294967297", "255 65535" }, { "007 00042", "7 42" },
+    };
+    for (size_t i = 0; i < sizeof CLOCKS / sizeof *CLOCKS; i++) {
+        char in[96], want[96];
+        snprintf(in, sizeof in, "4k3/8/8/8/8/8/8/4K3 w - - %s", CLOCKS[i][0]);
+        snprintf(want, sizeof want, "4k3/8/8/8/8/8/8/4K3 w - - %s", CLOCKS[i][1]);
+        check_fen(in, want);
+    }
+
     /* Move numbers during search and in the game. */
     char out[96];
     p = from_fen(START);

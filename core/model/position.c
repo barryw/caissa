@@ -1,7 +1,6 @@
 #include "position.h"
 
 #include <assert.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "hash_keys.h"   /* generated: build/hash_keys.h */
@@ -387,11 +386,13 @@ static bool read_ep(Position *p, const char **text)
 static bool read_number(const char **text, char end, uint16_t max, uint16_t *value)
 {
     const char *s = *text;
-    uint32_t n = 0;
+    uint16_t n = 0;
 
     if (*s < '0' || *s > '9') return false;
     for (; *s >= '0' && *s <= '9'; s++) {
-        n = n * 10 + (*s - '0');
+        uint8_t digit = *s - '0';
+        if (n > 6553 || (n == 6553 && digit > 5)) n = 0xFFFF;
+        else n = (n << 3) + (n << 1) + digit;
         if (n > max) n = max;
     }
     if (*s != end) return false;
@@ -424,6 +425,22 @@ bool pos_from_fen(Position *p, const char *fen)
     return true;
 }
 
+/* Writes n in decimal by repeated subtraction and returns the end. */
+static char *write_number(char *s, uint16_t n)
+{
+    static const uint16_t POWER[4] = { 10000, 1000, 100, 10 };
+    bool started = false;
+
+    for (uint8_t i = 0; i < 4; i++) {
+        char digit = '0';
+        while (n >= POWER[i]) { n -= POWER[i]; digit++; }
+        if (digit != '0') started = true;
+        if (started) *s++ = digit;
+    }
+    *s++ = '0' + n;
+    return s;
+}
+
 void pos_to_fen(const Position *p, char out[96])
 {
     char *s = out;
@@ -453,5 +470,9 @@ void pos_to_fen(const Position *p, char out[96])
         *s++ = 'a' + (p->ep & 7);
         *s++ = '1' + (p->ep >> 4);
     }
-    snprintf(s, out + 96 - s, " %u %u", (unsigned)p->halfmove, (unsigned)current_fullmove(p));
+    *s++ = ' ';
+    s = write_number(s, p->halfmove);
+    *s++ = ' ';
+    s = write_number(s, current_fullmove(p));
+    *s = '\0';
 }
