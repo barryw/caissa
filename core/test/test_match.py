@@ -354,13 +354,13 @@ class Broken(Stalls):
 
 
 def make_fake(spec):    # by name, for worker processes
-    return {"slow": SlowStart, "random": Random, "broken": lambda: Broken([]),
+    return {"slow": SlowStart, "hunter": Hunter, "random": Random, "broken": lambda: Broken([]),
             "stalls": lambda: Stalls([OPENINGS[2], OPENINGS[5]]),
             "late": lambda: Stalls(OPENINGS[18:24])}[spec]()
 
 
-def decided(tmp_path, b, workers, **kwargs):
-    r = run_match.run_match("slow", b, OPENINGS, 0, workers=workers, make=make_fake,
+def decided(tmp_path, b, workers, a="slow", **kwargs):
+    r = run_match.run_match(a, b, OPENINGS, 0, workers=workers, make=make_fake,
                             out=tmp_path / str(workers), **kwargs)
     return r, {k: r[k] for k in ("w", "d", "l", "sprt", "void", "openings_used", "replaced",
                                  "games", "a_cost", "end_reasons")}
@@ -435,3 +435,146 @@ def test_an_interrupt_keeps_the_results_so_far(tmp_path, monkeypatch):
     result = json.loads((tmp_path / "result.json").read_text())
     assert "KeyboardInterrupt" in result["void_reason"]
     assert result["openings_used"] == [0, 1, 2]     # the running pair was let finish
+
+
+# ---- failures of the runner itself: the results so far survive them ----
+
+class BrokenPipe:
+    """Standard error whose reader has gone away after two lines."""
+
+    def __init__(self):
+        self.lines = 0
+
+    def write(self, text):
+        self.lines += text.count("\n")
+        if self.lines > 2:
+            raise BrokenPipeError("reader gone")
+        return len(text)
+
+    def flush(self):
+        pass
+
+
+@pytest.mark.parametrize("workers", [1, 4])
+def test_lost_progress_output_does_not_stop_the_match(tmp_path, monkeypatch, workers):
+    monkeypatch.setattr(sys, "stderr", BrokenPipe())
+    result, _ = decided(tmp_path, "random", workers, a="hunter", count=8)
+    assert not result["void"] and result["openings_used"] == list(range(8))
+    assert json.loads((tmp_path / str(workers) / "result.json").read_text()) == result
+
+
+@pytest.mark.parametrize("workers", [1, 4])
+def test_lost_progress_output_does_not_hide_an_error(tmp_path, monkeypatch, workers):
+    monkeypatch.setattr(sys, "stderr", BrokenPipe())
+    with pytest.raises(ValueError, match="a bug"):
+        decided(tmp_path, "broken", workers, a="hunter", count=20)
+    result = json.loads((tmp_path / str(workers) / "result.json").read_text())
+    assert result["void"] and result["openings_used"] == [0, 1, 2]
+
+
+class FullDisk:
+    """A file that takes some games, then fails, and fails again on closing."""
+
+    def __init__(self, file, games):
+        self.file, self.games = file, games
+
+    def write(self, text):
+        self.games -= 1
+        if self.games < 0:
+            raise OSError("disk full")
+        return self.file.write(text)
+
+    def flush(self):
+        self.file.flush()
+
+    def close(self):
+        self.file.close()
+        raise OSError("close failed")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+def disk_fills(monkeypatch, games):
+    monkeypatch.setattr(run_match, "open", lambda *a: FullDisk(open(*a), games), raising=False)
+
+
+@pytest.mark.parametrize("workers", [1, 4])
+def test_a_failed_pgn_write_keeps_the_results(tmp_path, monkeypatch, workers):
+    disk_fills(monkeypatch, 4)
+    with pytest.raises(OSError, match="disk full"):
+        decided(tmp_path, "random", workers, a="hunter", count=20)
+    out = tmp_path / str(workers)
+    result = json.loads((out / "result.json").read_text())
+    assert result["void"] and "disk full" in result["void_reason"]
+    games = result["games"] + result["beyond"]["games"]
+    assert len(games) >= 6
+    # a game is in one file or the other
+    pgn = (out / "games.pgn").read_text() + "".join(g.get("pgn", "") for g in games)
+    assert {f'[Round "{g["opening"]}.{2 - g["a_white"]}"]' in pgn for g in games} == {True}
+
+
+def test_a_failed_pgn_close_keeps_the_results(tmp_path, monkeypatch):
+    disk_fills(monkeypatch, 1000)
+    with pytest.raises(OSError, match="close failed"):
+        decided(tmp_path, "random", 4, a="hunter", count=6)
+    result = json.loads((tmp_path / "4" / "result.json").read_text())
+    assert result["void"] and result["openings_used"] == list(range(6))
+
+
+@pytest.mark.parametrize("b, kind, scored", [("random", OSError, 6), ("broken", ValueError, 3)])
+def test_a_failed_pool_shutdown_keeps_the_results(tmp_path, monkeypatch, b, kind, scored):
+    class Pool(run_match.ProcessPoolExecutor):
+        def __exit__(self, *exc):
+            super().__exit__(*exc)
+            raise OSError("shutdown failed")
+
+    monkeypatch.setattr(run_match, "ProcessPoolExecutor", Pool)
+    # the bug comes first where there is one, so it is the error to report
+    with pytest.raises(kind, match="a bug|shutdown failed"):
+        decided(tmp_path, b, 4, a="hunter", count=6)
+    result = json.loads((tmp_path / "4" / "result.json").read_text())
+    assert result["void"] and result["openings_used"] == list(range(scored))
+
+
+def test_a_failed_pool_shutdown_does_not_hide_the_error(tmp_path, monkeypatch):
+    class Pool(run_match.ThreadPoolExecutor):
+        def __exit__(self, *exc):
+            super().__exit__(*exc)
+            raise OSError("shutdown failed")
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(run_match, "ThreadPoolExecutor", Pool)
+    monkeypatch.setattr(run_match, "wait", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        fake_match(tmp_path, [], 3)
+    result = json.loads((tmp_path / "result.json").read_text())
+    assert result["openings_used"] == [0] and "KeyboardInterrupt" in result["void_reason"]
+
+
+def test_a_failed_engine_close_keeps_the_results(tmp_path):
+    class Stuck(Random):
+        def close(self):
+            if hasattr(self, "board"):      # not the trial run before the match
+                raise OSError("will not close")
+
+    made = {"a": Random(), "b": Stuck()}
+    with pytest.raises(OSError, match="will not close"):
+        run_match.run_match("a", "b", OPENINGS, 0, 3, workers=1, out=tmp_path,
+                            make=made.__getitem__)
+    result = json.loads((tmp_path / "result.json").read_text())
+    assert result["void"] and result["openings_used"] == [0, 1, 2]
+
+
+def test_a_failed_result_write_does_not_hide_the_error(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", fail)
+    with pytest.raises(ValueError, match="a bug"):
+        decided(tmp_path, "broken", 4, a="hunter", count=20)

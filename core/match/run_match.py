@@ -215,6 +215,14 @@ def summary(r: dict) -> str:
     return "\n".join(lines)
 
 
+def _say(text: str) -> None:
+    """Progress for whoever watches; the match goes on if nobody can."""
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except (OSError, ValueError):       # the reader has gone, or it is closed
+        pass
+
+
 def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int,
               workers: int = 8, sprt_bounds=None, out: Path | None = None,
               make=make_engine) -> dict:
@@ -263,29 +271,36 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
             else:
                 queue.append(spare)
                 spare += 1
-        else:
-            for game in pair["games"]:
-                pgn.write(game.pop("pgn"))
-            pgn.flush()
         while upto in finished and not verdict:
-            pair = finished[upto]
+            next_pair = finished[upto]
             upto += 1
-            if pair["stall"]:
+            if next_pair["stall"]:
                 continue
-            pairs.append(pair)
-            for game in pair["games"]:
+            pairs.append(next_pair)
+            for game in next_pair["games"]:
                 points = {"1-0": 1, "0-1": -1, "1/2-1/2": 0}[game["result"]]
                 wdl[1 - (points if game["a_white"] else -points)] += 1
             if sprt_bounds:
                 v = sprt(*wdl, *sprt_bounds)
                 verdict = None if v == "continue" else v
-        print(f"{len(pairs)}/{count} pairs  +{wdl[0]} ={wdl[1]} -{wdl[2]}"
-              f"  finished {len(finished) - stalls}  replaced {stalls}", file=sys.stderr, flush=True)
+        _say(f"{len(pairs)}/{count} pairs  +{wdl[0]} ={wdl[1]} -{wdl[2]}"
+             f"  finished {len(finished) - stalls}  replaced {stalls}")
+        # Last, as it can fail. Moves that did not reach the file stay in the
+        # game, and so in result.json.
+        if not pair["stall"]:
+            for game in pair["games"]:
+                pgn.write(game["pgn"])
+            pgn.flush()
+            for game in pair["games"]:
+                del game["pgn"]
 
     pool_type = ThreadPoolExecutor if workers == 1 else ProcessPoolExecutor
-    with open(out / "games.pgn", "x") as pgn:
-        try:
-            with pool_type(workers, initializer=_init, initargs=(make, a, b)) as pool:
+    pgn = open(out / "games.pgn", "x")
+    # Nothing from here to the writing of result.json may raise. The first error
+    # is kept, and raised at the end.
+    try:
+        with pool_type(workers, initializer=_init, initargs=(make, a, b)) as pool:
+            try:
                 while True:
                     while queue and len(running) < workers and not (void or verdict or error):
                         i = queue.pop(0)
@@ -295,13 +310,23 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
                     for future in wait(running, return_when=FIRST_COMPLETED).done:
                         running.remove(future)
                         collect(future)
-                if workers == 1:
-                    for engine in pool.submit(lambda: _engines).result():
-                        engine.close()
-        except BaseException as e:      # Ctrl-C too
+            except BaseException as e:      # Ctrl-C too
+                error = error or e
+            if workers == 1:
+                for engine in pool.submit(lambda: _engines).result():
+                    engine.close()
+    except BaseException as e:
+        error = error or e
+    for future in running:              # finished while the pool shut down
+        try:
+            if future.done():           # not if a second Ctrl-C cut that short
+                collect(future)
+        except BaseException as e:
             error = error or e
-        for future in running:          # finished while the pool shut down
-            collect(future)
+    try:
+        pgn.close()
+    except BaseException as e:
+        error = error or e
     if verdict:         # stalls past that pair do not touch it
         void = None
     if error:
@@ -337,9 +362,12 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
         "a_cost": _cost(a_costs), "b_cost": _cost(b_costs),
         "seconds": round(time.time() - started, 1), "games": games, "beyond": beyond,
     }
-    (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
+    try:
+        (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
+    except BaseException as e:
+        raise error or e
     if error:
-        print(f"VOID: {void}; the results so far are in {out}", file=sys.stderr)
+        _say(f"VOID: {void}; the results so far are in {out}")
         raise error
     return result
 
