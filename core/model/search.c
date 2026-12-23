@@ -23,10 +23,11 @@ static uint8_t see_prune = 1;   /* quiescence leaves out losing captures */
 static uint8_t pvs = 1;         /* later moves need only prove that they are no better */
 static uint8_t nullmove = 1;    /* a side that can afford to pass needs no search */
 static uint8_t killers = 1;     /* quiet moves that refuted a node of the same ply come early */
+static uint8_t history = 1;     /* then those that refuted nodes anywhere */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "pvs", &pvs }, { "nullmove", &nullmove },
-    { "killers", &killers },
+    { "killers", &killers }, { "history", &history },
 };
 
 bool search_set_option(const char *name, int value)
@@ -98,16 +99,45 @@ static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound
     e->score = score;
 }
 
+/* ---- history ---- */
+
+/* How often a quiet move refuted a node, deep nodes counting more. By piece type
+ * less one, then by destination with the side in bit 3. */
+static uint8_t refuted[6][128];
+
+static uint8_t *refuted_by(const Position *p, Move m)
+{
+    uint8_t piece = p->board[move_from(m)];
+
+    return &refuted[PIECE_TYPE(piece) - 1][move_to(m) | (piece & 8)];
+}
+
+static void halve_history(void)
+{
+    for (uint8_t type = 0; type < 6; type++)
+        for (uint8_t i = 0; i < 128; i++) refuted[type][i] >>= 1;
+}
+
+static void add_history(const Position *p, Move m, uint8_t depth)
+{
+    static const uint8_t BONUS[8] = { 0, 1, 4, 9, 16, 25, 36, 49 };     /* depth squared */
+    uint8_t *entry = refuted_by(p, m), bonus = BONUS[depth < 8 ? depth : 7];
+
+    if (*entry > 255 - bonus) halve_history();
+    *entry += bonus;
+}
+
 void search_clear(void)
 {
     memset(table, 0, sizeof table);
+    memset(refuted, 0, sizeof refuted);
     eval_clear();
 }
 
 /* ---- search state ---- */
 
-enum { PASS, HASH_MOVE, MAKE_CAPTURES, CAPTURES, KILLER_1, KILLER_2, MAKE_QUIETS, QUIETS,
-       LOSING_CAPTURES };
+enum { PASS, HASH_MOVE, MAKE_CAPTURES, CAPTURES, KILLER_1, KILLER_2, MAKE_QUIETS, KNOWN_QUIETS,
+       QUIETS, LOSING_CAPTURES };
 
 /* One node per ply on the current line. */
 static struct {
@@ -138,7 +168,7 @@ static Position *pos;
 static Limits limits;
 static Result result;
 
-_Static_assert(sizeof(Position) + sizeof node + sizeof storage + 20 <= 4096,
+_Static_assert(sizeof(Position) + sizeof node + sizeof storage + sizeof refuted + 20 <= 4096,
                "working memory has 4 KB");
 
 /* The most pseudo-legal moves a piece can have, by type. A pawn has 4, or 12
@@ -206,6 +236,27 @@ static Move take_best_capture(uint8_t ply)
     return m;
 }
 
+/* Moves the untried quiet move with the most history to the end, the last of
+ * equals. False when none has any. */
+static bool find_best_quiet(uint8_t ply)
+{
+    uint16_t last = node.end[ply] - 1, best = last;
+    uint8_t best_key = 0;
+    Move m;
+
+    for (uint16_t i = node.end[ply]; i-- > node.losing[ply]; ) {
+        uint8_t key = *refuted_by(pos, storage[i]);
+        if (key > best_key) {
+            best = i;
+            best_key = key;
+        }
+    }
+    m = storage[best];
+    storage[best] = storage[last];
+    storage[last] = m;
+    return best_key;
+}
+
 /* Would gen_quiets, not gen_captures, make this pseudo-legal move? */
 static bool is_quiet(Move m)
 {
@@ -217,9 +268,9 @@ static bool is_quiet(Move m)
 }
 
 /* The next legal move to try, or 0 after the last: hash move, captures that
- * lose nothing, killers, the other quiet moves from the last generated to the
- * first, losing captures. Unless in check, quiescence leaves out the quiet
- * moves, and with see_prune the losing captures. */
+ * lose nothing, killers, quiet moves with history, the others from the last
+ * generated to the first, losing captures. Unless in check, quiescence leaves
+ * out the quiet moves, and with see_prune the losing captures. */
 static Move next_move(void)
 {
     uint8_t ply = pos->ply;
@@ -260,10 +311,14 @@ static Move next_move(void)
             break;
 
         case MAKE_QUIETS:
-            node.stage[ply] = QUIETS;
+            node.stage[ply] = history ? KNOWN_QUIETS : QUIETS;
             node.end[ply] += gen_quiets(pos, storage + node.end[ply]);
             break;
 
+        case KNOWN_QUIETS:
+            if (node.end[ply] == node.losing[ply] || !find_best_quiet(ply))
+                node.stage[ply] = QUIETS;
+            /* fall through */
         case QUIETS:
             if (node.end[ply] == node.losing[ply]) {
                 node.stage[ply] = LOSING_CAPTURES;
@@ -395,10 +450,12 @@ static bool score_move(int16_t score)
         result.score = score;
     }
     if (score < node.beta[ply]) return false;
-    if (killers && node.depth[ply] && node.move[ply] != node.killer[0][ply]
-        && is_quiet(node.move[ply])) {
-        node.killer[1][ply] = node.killer[0][ply];
-        node.killer[0][ply] = node.move[ply];
+    if (node.depth[ply] && is_quiet(node.move[ply])) {
+        if (history) add_history(pos, node.move[ply], node.depth[ply]);
+        if (killers && node.move[ply] != node.killer[0][ply]) {
+            node.killer[1][ply] = node.killer[0][ply];
+            node.killer[0][ply] = node.move[ply];
+        }
     }
     return true;
 }
@@ -510,6 +567,7 @@ void search(Position *p, const Limits *l, Result *r)
     limits = *l;
     memset(&result, 0, sizeof result);
     memset(node.killer, 0, sizeof node.killer);
+    halve_history();        /* what the search before learned counts, but less */
     result.score = eval(p);
     for (uint8_t depth = 1; depth <= last && iterate(depth); depth++) result.depth = depth;
     *r = result;

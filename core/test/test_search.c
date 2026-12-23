@@ -426,7 +426,7 @@ static void test_minimax(void)
         { "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 4, 3 },
         { "4k3/P6p/8/8/2n5/8/1B4p1/4K3 w - - 0 1", 3, 15 },
         { "7k/5Q2/8/6K1/8/8/8/8 w - - 0 1", 4, 10 },
-        { "k7/8/2K5/8/8/7p/P7/1R6 w - - 90 60", 4, 10 },
+        { "k7/8/2K5/8/8/7p/P7/1R6 w - - 97 60", 4, 10 },
         { "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", 2, 10 },
         { START, 2, 5 },
         /* A capture that see_prune leaves out would change the score. */
@@ -586,7 +586,7 @@ static const struct {
     bool exact;             /* gives the score of minimax() above */
 } FEATURES[] = {
     { "see_prune", true, true }, { "pvs", true, true }, { "nullmove", true, false },
-    { "killers", true, true },
+    { "killers", true, true }, { "history", true, true },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -643,9 +643,11 @@ static void test_every_move_once(void)
             node.killer[0][0] = rnd(2) ? any_move(legal, n) : any_move(before, n_before);
             node.killer[1][0] = rnd(2) ? any_move(legal, n) : any_move(before, n_before);
             if (node.killer[0][0] == node.killer[1][0]) node.killer[1][0] = 0;
+            for (int i = 0; i < 20; i++) refuted[rnd(6)][rnd(128)] = rnd(256);
             CHECK(!open_node(2, -INFINITE, INFINITE, &score));
             for (Move m; (m = next_move()); tried++) {
                 int i = 0;
+                if (rnd(4) == 0) refuted[rnd(6)][rnd(128)] = rnd(256);  /* as a child might */
                 while (i < n && legal[i] != m) i++;
                 CHECK(i < n);
                 legal[i] = 0;               /* a second time would not be found */
@@ -655,6 +657,26 @@ static void test_every_move_once(void)
             pos_commit(&p, before[rnd(n_before)]);
         }
     }
+}
+
+/* The counts are bytes: they must not wrap, and must not lose their order. */
+static void test_history(void)
+{
+    Position p = from_fen(START);
+    Move often = read_move("g1f3"), once = read_move("b1c3");
+
+    search_clear();
+    add_history(&p, once, 1);
+    CHECK(*refuted_by(&p, once) == 1 && *refuted_by(&p, often) == 0);
+    for (int i = 0; i < 1000; i++) {
+        uint8_t before = *refuted_by(&p, often);
+        add_history(&p, often, 1 + rnd(MAX_PLY));
+        CHECK(*refuted_by(&p, often) > (before >> 1));
+        CHECK(*refuted_by(&p, often) > *refuted_by(&p, once) || i == 0);
+    }
+    CHECK(*refuted_by(&p, often) > 100 && *refuted_by(&p, once) == 0);
+    search_clear();
+    CHECK(*refuted_by(&p, often) == 0);
 }
 
 /* Does a search of p to this depth pass anywhere? The stop callback looks, as it
@@ -754,6 +776,7 @@ static void test_rules(void)
     test_move_storage();
     test_reproducible();
     test_every_move_once();
+    test_history();
     test_see_prune();
     test_nullmove();
     test_claimed_mates();
