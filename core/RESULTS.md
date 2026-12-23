@@ -387,6 +387,7 @@ code on the fixed search, by the same rule. The rows above stay as they were pla
 | Replayed | W | D | L | Score | 95% interval | Elo | SPRT [0, 10] | Decision |
 |---|---|---|---|---|---|---|---|---|
 | lmp | 350 | 108 | 254 | 56.7% | 53.1% to 60.3% | +47 | accept | kept |
+| lmr | 766 | 316 | 824 | 48.5% | 46.2% to 50.7% | -11 | reject | deleted |
 
 **All together, before that fix and lmp**, against the engine before the first of them, 1,000 fixed games from the same
 openings, no SPRT: **+819 =77 -104, 85.8% (83.4% to 87.8%), about +312 Elo** (+281 to +342). No
