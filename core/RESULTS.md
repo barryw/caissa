@@ -36,18 +36,29 @@ Limits of this measurement:
   they are played in pairs.
 - 76% of games ended by adjudication, not on the board.
 
-## 2026-12-22: `colossus:long` is not usable
+## 2026-12-22: `colossus:long` is usable at `$B469` = `$B46E` = 45
+
+Code: commit `6289628`.
 
     python3 core/match/run_match.py old:400 colossus:long \
         --openings core/match/openings_tune.txt --offset 100 --count 5 \
         --workers 8 --out core/build/long
 
-10 games (+0 =2 -8 for old Caissa), 344 Colossus moves: **median 5.0M cycles**, mean
-5.8M, max 23M, no stalls. The bar was a median of 40M to 90M.
+10 games (+0 =0 -10 for old Caissa), 240 Colossus moves: **median 51.8M cycles**, mean
+59.8M, max 268M. No stalls, replaced openings, retypes or best-line replies; no move
+came near the 700M limit. The bar was no stalls and a median of 40M to 90M.
 
-The pokes take effect and persist, but they shorten Colossus's thinking: the default
-level already has `$B469` = `$B46E` = 10, and `colossus:long` sets both to 2. No other
-values were tried.
+Every value tried, with `$B468`, `$B46A` and `$B46F` at 0:
 
-So the spec's replacement check applies: beat the current full-width Caissa at its
-depth 4.
+| `$B469` = `$B46E` | Games | Colossus moves | Median cycles | Mean | Max |
+|---|---|---|---|---|---|
+| 2 | 10 | 344 | 5.0M | 5.8M | 23M |
+| 10 (default level, the baseline above) | 200 | 5,807 | 14.0M | 15.9M | 150M |
+| 30 | 4 | 139 | 33.0M | 37.9M | 144M |
+| 45 (probe) | 4 | 100 | 53.8M | 59.2M | 200M |
+| 45 | 10 | 240 | 51.8M | 59.8M | 268M |
+| 60 | 4 | 105 | 66.0M | 77.7M | 261M |
+
+The byte is read as a plain binary number (about 1.1M to 1.4M cycles per unit). Which
+values Colossus's own time menu can produce was not established; 45 was chosen as
+mid-range, with a mean near the spec's "about 60M".
