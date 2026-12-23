@@ -27,6 +27,11 @@ enum { CASTLE_WK = 1, CASTLE_WQ = 2, CASTLE_BK = 4, CASTLE_BQ = 8 };
 #define MAX_GAME_HISTORY 100   /* committed positions kept for repetition */
 #define MAX_HISTORY (MAX_GAME_HISTORY + MAX_PLY)
 
+/* Square steps, wrapping as bytes. Lines: right, left, up, down, then the
+ * diagonals. Move generation order follows both tables. */
+extern const uint8_t LINE_STEP[8];
+extern const uint8_t KNIGHT_STEP[8];
+
 typedef struct Position {
     uint32_t hash;
     uint16_t fullmove;           /* as of ply 0 */
