@@ -154,3 +154,84 @@ The matches above do not show this, as a side a rook ahead for 10 half-moves is 
 Elo.** The same 40 games as the smoke match, where the seed evaluation scored 7.5%. Nothing
 was tuned on it. No crashes, illegal moves, stalls or replaced openings; 27 of 40 games
 ended by adjudication.
+
+## 2026-12-23: network evaluations, 8 and 16 hidden units
+
+Code: the commit that added this entry. `eval_net.c` describes the calculation. Data: all of
+Task 9's shipped chain (seeds 1101-1108, 1401-1408, 1501-1508), then also 40,000 games by the
+better first network (`model gen SEED 5000 1000 OUT`, seeds 1601-1608). Positions with a bare
+king are left out, as for the hand evaluation. The full training command is in each header.
+
+Target: 0.7 * result + 0.3 * sigmoid(score / 225), from the view of the side to move. The scale
+is fixed at 225, that of the last hand evaluation, so that centipawns mean the same; the scale
+that fits the search scores best was 235 on the first data and 230 on all of it.
+
+Adam, 20 epochs, batches of 1,024, rate 0.001 falling to 0 along half a cosine, a random half
+of each batch flipped left to right. Input and output weights are kept within their 8 bits
+while training and rounded at the end. Each size was trained from random seeds 1 to 3, and the
+one with the lowest validation loss as integers was used.
+
+| Network | Data | Seed | Positions, training + validation | Training loss, float / integer | Validation loss, float / integer |
+|---|---|---|---|---|---|
+| 8, first | Task 9 | 1 | 7,582,894 + 845,209 | 0.48529 / 0.48536 | 0.48526 / 0.48530 |
+| 16, first | Task 9 | 1 | 7,582,894 + 845,209 | 0.48280 / 0.48284 | 0.48433 / 0.48441 |
+| 8, second | all | 2 | 10,149,905 + 1,124,167 | 0.48199 / 0.48203 | 0.48202 / 0.48198 |
+| 16, second | all | 2 | 10,149,905 + 1,124,167 | 0.47958 / 0.47961 | 0.48083 / 0.48086 |
+
+Integer validation losses of the seeds not used: first 8: 0.48532, 0.48568; first 16: 0.48475,
+0.48483; second 8: 0.48210, 0.48230; second 16: 0.48111, 0.48126. Losses on different data
+cannot be compared. On the same validation positions:
+
+| Evaluation | Task 9 data | All data |
+|---|---|---|
+| hand, round 3 | 0.48989 | 0.48749 |
+| 8, first | 0.48530 | 0.48264 |
+| 16, first | 0.48441 | 0.48159 |
+| 8, second | 0.48490 | 0.48198 |
+| 16, second | 0.48398 | 0.48086 |
+
+The hand evaluation was fitted to round 3 only, so this favours the networks a little.
+
+### How the settings were chosen
+
+By validation loss, float, on the Task 9 data only; no match was used. All but the last
+comparison were made with an output shift of 5.
+
+- Without flipping, 16 units learnt single games by heart: training 0.4814, validation 0.4852
+  (rate 0.001, 10 epochs), no better than 8 units (0.4854). Flipping gave 0.4844 for 16.
+  Weight decay did not help (0.4855 at 0.03 and at 0.1), and was dropped.
+- Without flipping, rate 0.003 was worse than 0.001 at batches of 1,024 (0.4859 against 0.4852
+  for 16 units). At batches of 4,096 and 0.003, 20 epochs were worse than 10.
+- With flipping, 20 epochs gave 8 units 0.4852 to 0.4853, 10 epochs 0.4853 to 0.4855. 16 units
+  with batches of 4,096 at 0.003 gave 0.4846, against 0.4845 and 0.4849 at 1,024 and 0.001.
+- The output shift is 6. At 5 the 8 units reached 0.48525 and at 6 0.48526, and with 6 the
+  product table needs one byte per entry instead of two.
+
+### Matches
+
+All with `openings_selfplay.txt` from offset 0, 1,750 nodes, 8 workers.
+
+| Match | W | D | L | Score | 95% interval | Elo | SPRT [0, 10] | Weights |
+|---|---|---|---|---|---|---|---|---|
+| first 16 - first 8 | 703 | 105 | 588 | 54.1% | 51.5% to 56.7% | +29 | accept | 16 generates the data |
+| second 8 - first 8 | 1414 | 257 | 1277 | 52.3% | 50.5% to 54.1% | +16 | accept | kept |
+| second 16 - first 16 | 326 | 36 | 224 | 58.7% | 54.7% to 62.6% | +61 | accept | kept |
+| first 8 - hand (check) | 177 | 29 | 194 | 47.9% | 43.0% to 52.8% | -15 | none | |
+| first 16 - hand (check) | 195 | 15 | 190 | 50.6% | 45.7% to 55.5% | +4 | none | |
+| second 8 - hand | 1929 | 273 | 1798 | 51.6% | 50.1% to 53.2% | +11 | none | |
+| second 16 - hand | 2151 | 252 | 1597 | 56.9% | 55.4% to 58.5% | +48 | none | |
+
+No crashes, illegal moves, void runs or replaced openings. A match that stops at the SPRT
+bound overstates the difference. **The matches against the hand evaluation are at equal nodes,
+not equal time.** They do not say which evaluation is better on a C64; Task 11 measures that.
+
+### Progress reading against Colossus
+
+    python3 core/match/run_match.py model:core/build/task10/second/net16:1750 colossus \
+        --openings core/match/openings_tune.txt --offset 0 --count 20 \
+        --workers 8 --out core/build/task10/colossus
+
+**Second 16 units (1,750 nodes): +16 =1 -23, score 41.2%, 95% interval 27.4% to 56.6%, about
+-61 Elo.** The same 40 games as before (hand evaluation 33.8%); the intervals overlap widely.
+Nothing was tuned on it. 1,750 nodes equals Colossus's time only if a node costs 8,000 cycles,
+which this network has not been shown to allow.

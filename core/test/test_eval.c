@@ -1,7 +1,7 @@
-/* Evaluation tests. Those under EVAL_SEED or EVAL_HAND are about that evaluation
- * alone. The others hold for every evaluation: it is 0 at the start, a queen is
- * worth over 600, colours are treated alike, and the state that make and unmake
- * keep is exact. */
+/* Evaluation tests. Those under EVAL_SEED, EVAL_HAND or EVAL_NET are about that
+ * evaluation alone. The others hold for every evaluation: it is 0 at the start (a
+ * network may see a small bonus for the move), a queen is worth over 600, colours
+ * are treated alike, and the state that make and unmake keep is exact. */
 #include "moves.h"
 #include "oracle.h"
 #include "search.h"
@@ -9,6 +9,9 @@
 #include <ctype.h>
 #ifdef EVAL_HAND
 #include "hand_weights.h"
+#endif
+#ifdef EVAL_NET
+#include NET_WEIGHTS
 #endif
 
 /* The same position with the colours swapped and the board flipped. */
@@ -58,7 +61,12 @@ static void check_incremental(const Position *p)
 
 static void test_start(void)
 {
+#ifdef EVAL_NET
+    printf("start: %d\n", eval_fen(START));
+    CHECK(abs(eval_fen(START)) <= 100);
+#else
     CHECK(eval_fen(START) == 0);
+#endif
 }
 
 static void test_extra_queen(void)
@@ -362,6 +370,89 @@ static void test_cache(void)
 
 #endif
 
+#ifdef EVAL_NET
+
+/* PRODUCT[n + 127] is n * n / 4 / 2^NET_SHIFT, rounded to nearest, halves up. So
+ * the difference of two entries is within 1 of the product it stands for. */
+static void test_products(void)
+{
+    CHECK(sizeof PRODUCT / sizeof *PRODUCT == 127 + 254 + 1);
+    for (int n = -127; n <= 254; n++)
+        CHECK(PRODUCT[n + 127] == (n * n + (2 << NET_SHIFT)) / (4 << NET_SHIFT));
+    for (int a = 0; a <= 127; a++)
+        for (int v = -127; v <= 127; v++) {
+            int product = PRODUCT[a + v + 127] - PRODUCT[a - v + 127];
+            CHECK(abs(product * (1 << NET_SHIFT) - a * v) <= 1 << NET_SHIFT);
+        }
+}
+
+/* No 16-bit sum can overflow, whatever the order of its additions.
+ *
+ * Accumulators: a side never has more than a king and 15 other pieces, also
+ * halfway through a move or a reset, when it has fewer. Each is taken at the
+ * greatest weight any piece and square give it, or at 0 when that adds nothing.
+ *
+ * Output: each term is taken at the activation that makes it greatest. The bound
+ * also holds for every partial sum. */
+static void test_net_bounds(void)
+{
+    enum { OTHERS = 5 * 64 };
+    int widest = 0, output = abs(OUTPUT_BIAS);
+
+    for (int unit = 0; unit < NET_HIDDEN; unit++)
+        for (int direction = 1; direction >= -1; direction -= 2) {
+            int total = abs(BIAS[unit]);
+            for (int owner = 0; owner < 2; owner++) {
+                int other = 0, king = 0;
+                for (int i = 0; i < 6 * 64; i++) {
+                    int w = WEIGHT[owner * 6 * 64 + i][unit] * direction;
+                    int *most = i < OTHERS ? &other : &king;
+                    if (w > *most) *most = w;
+                }
+                total += king + 15 * other;
+            }
+            if (total > widest) widest = total;
+        }
+    for (int i = 0; i < 2 * NET_HIDDEN; i++) {
+        int v = OUTPUT[i / NET_HIDDEN][i % NET_HIDDEN], most = 0;
+        CHECK(v >= -127);
+        for (int a = 0; a <= 127; a++) {
+            int term = abs(PRODUCT[a + v + 127] - PRODUCT[a - v + 127]);
+            if (term > most) most = term;
+        }
+        output += most;
+    }
+    printf("net: %d bytes; accumulators within %d, output sum within %d\n",
+           (int)(sizeof WEIGHT + sizeof BIAS + sizeof OUTPUT + sizeof OUTPUT_BIAS + sizeof PRODUCT),
+           widest, output);
+    CHECK(widest <= INT16_MAX);
+    CHECK(output <= 10000);     /* so eval() needs no limit */
+}
+
+/* The output layer on accumulators that no position gives: both ends of the
+ * activation and of int16_t. */
+static void test_output(void)
+{
+    static const int16_t VALUE[] = { INT16_MIN, -1, 0, 1, 64, 126, 127, 128, INT16_MAX };
+    Position p = from_fen(START);
+
+    for (int round = 0; round < 20000; round++) {
+        int sum = OUTPUT_BIAS;
+        p.side = round & 1;
+        for (int i = 0; i < 2 * NET_HIDDEN; i++) {
+            int own = i < NET_HIDDEN, unit = i % NET_HIDDEN, v = OUTPUT[!own][unit], x;
+            /* Rounds 0 to 3 drive every term up or down as far as it goes. */
+            x = round < 4 ? ((v > 0) == (round < 2) ? INT16_MAX : INT16_MIN) : VALUE[rnd(9)];
+            p.eval.sum[own ? p.side : p.side ^ 1][unit] = x;
+            x = x < 0 ? 0 : x > 127 ? 127 : x;
+            sum += PRODUCT[x + v + 127] - PRODUCT[x - v + 127];
+        }
+        CHECK(eval(&p) == sum);
+    }
+}
+
+#endif
+
 static void test_random_games(void)
 {
     int plies = 0, captures = 0, ep = 0, castles = 0, promotions = 0;
@@ -426,6 +517,11 @@ int main(void)
     test_taper();
     test_bounds();
     test_cache();
+#endif
+#ifdef EVAL_NET
+    test_products();
+    test_net_bounds();
+    test_output();
 #endif
     test_random_games();
     printf("test_eval: ok\n");

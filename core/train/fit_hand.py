@@ -171,6 +171,13 @@ def header(weights, groups, comment):
     return "\n".join(lines) + "\n};\n"
 
 
+def replace_file(path, text):
+    """Writes the file whole or not at all."""
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(text)
+    os.replace(temporary, path)
+
+
 def describe(weights, groups):
     """The weights in short, piece-square ones as mean, least and greatest."""
     first = 0
@@ -208,10 +215,8 @@ def main():
               f"{len(validation)} validation positions, loss {losses[1]:.5f}; scale {scale}")
     print(result)
     describe(weights, groups)
-    temporary = args.out.with_name(args.out.name + ".tmp")
-    temporary.write_text(header(weights, groups, [
+    replace_file(args.out, header(weights, groups, [
         args.note, "Command, in core/: python3 train/fit_hand.py " + shlex.join(sys.argv[1:]), result]))
-    os.replace(temporary, args.out)
 
 
 if __name__ == "__main__":
