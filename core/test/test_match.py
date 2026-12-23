@@ -197,7 +197,7 @@ def test_colossus_long_pokes_the_time_control(monkeypatch):
     monkeypatch.setattr(engines, "ColossusGame",
                         lambda opening, pokes: seen.setdefault("pokes", dict(pokes)))
     engines.make_engine("colossus:long").new_game([])
-    assert seen["pokes"] == {0xB468: 0, 0xB469: 2, 0xB46A: 0, 0xB46E: 2, 0xB46F: 0}
+    assert seen["pokes"] == {0xB468: 0, 0xB469: 45, 0xB46A: 0, 0xB46E: 45, 0xB46F: 0}
 
 
 def test_model_engine_speaks_the_protocol(tmp_path):

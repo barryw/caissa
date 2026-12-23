@@ -20,8 +20,9 @@ SRC = CORE.parent / "src"
 BUILD = CORE / "build"
 OLD_DEPTH = 6           # the maximum in the C64 build
 MOVE_TIMEOUT = 600      # seconds; a hung engine counts as crashed
-# $B468..$B46F time control for colossus:long; the default level is left alone.
-LONG_POKES = ((0xB468, 0), (0xB469, 2), (0xB46A, 0), (0xB46E, 2), (0xB46F, 0))
+# $B468..$B46F time control for colossus:long. The default level has 10 in
+# $B469/$B46E (about 14M cycles a move); 45 gives a median of about 54M.
+LONG_POKES = ((0xB468, 0), (0xB469, 45), (0xB46A, 0), (0xB46E, 45), (0xB46F, 0))
 
 
 class Engine:
