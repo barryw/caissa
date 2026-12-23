@@ -5,7 +5,9 @@
                  [--sprt LO HI] [--out DIR]
 
 Scores are from A's side. Engine specs: see engines.py. Writes games.pgn and
-result.json into DIR; exits 2 if the run is void.
+result.json into DIR. A crash (timeouts included) or illegal move by either side
+is scored as a loss but makes the run invalid as evidence. Exits 2 if the run is
+void or invalid.
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ import math
 import statistics
 import sys
 import time
+from collections import Counter
 from concurrent.futures import (FIRST_COMPLETED, ProcessPoolExecutor,
                                 ThreadPoolExecutor, wait)
 from pathlib import Path
@@ -67,8 +70,8 @@ def play_game(white, black, opening: list[str], fen: str | None = None) -> dict:
     costs = {chess.WHITE: [], chess.BLACK: []}
     streak = 0
 
-    def done(result, reason):
-        return {"result": result, "reason": reason, "plies": len(board.move_stack),
+    def done(result, reason, **forfeited):
+        return {**forfeited, "result": result, "reason": reason, "plies": len(board.move_stack),
                 "board": board, "white_costs": costs[chess.WHITE],
                 "black_costs": costs[chess.BLACK]}
 
@@ -79,8 +82,9 @@ def play_game(white, black, opening: list[str], fen: str | None = None) -> dict:
         except engine.void_errors as e:
             raise Void(f"{type(e).__name__}: {e}") from e
 
-    def forfeit(colour, why):
-        return done("0-1" if colour == chess.WHITE else "1-0", why)
+    def forfeit(colour, kind, why):
+        return done("0-1" if colour == chess.WHITE else "1-0", why,
+                    forfeit=kind, forfeit_colour=colour)
 
     colour = chess.WHITE
     try:
@@ -94,7 +98,7 @@ def play_game(white, black, opening: list[str], fen: str | None = None) -> dict:
             move, cost = call(colour, "go")
             costs[colour].append(cost)
             if move not in board.legal_moves:
-                return forfeit(colour, f"illegal move {move.uci()}")
+                return forfeit(colour, "illegal", f"illegal move {move.uci()}")
             board.push(move)
             balance = material(board)
             if balance >= ADJUDICATE_CP:
@@ -111,7 +115,7 @@ def play_game(white, black, opening: list[str], fen: str | None = None) -> dict:
     except Exception as e:
         if sides[colour].void_errors:
             raise                   # a bug here, not a result
-        return forfeit(colour, f"crash: {type(e).__name__}: {e}")
+        return forfeit(colour, "crash", f"crash: {type(e).__name__}: {e}")
 
 
 def score_stats(w: int, d: int, l: int) -> dict:
@@ -169,6 +173,9 @@ def _play_pair(index: int, opening: list[str], names: tuple[str, str]) -> dict:
             order = (0, 1) if a_white else (1, 0)
             game = play_game(*(_engines[i] for i in order), opening)
             game["a_white"] = a_white
+            if "forfeit" in game:
+                colour = game.pop("forfeit_colour")
+                game["forfeit_by"] = "a" if (colour == chess.WHITE) == a_white else "b"
             game["pgn"] = _pgn(game, [names[i] for i in order], index, number)
             games.append(game)
     except Void as e:
@@ -188,6 +195,19 @@ def _cost(values: list[int]) -> dict:
             "mean": round(statistics.fmean(values)), "max": max(values)}
 
 
+def summary(r: dict) -> str:
+    """The result without the per-game detail, led by anything that spoils it."""
+    lines = []
+    if r["void"]:
+        lines.append(f"VOID: {r['void_reason']}")
+    if any(n for side in r["forfeits"].values() for n in side.values()):
+        lines.append(f"INVALID: crashes or illegal moves {json.dumps(r['forfeits'])}; "
+                     "this result is not evidence of strength. Fix them and rerun.")
+    lines.append(json.dumps(
+        {k: v for k, v in r.items() if k not in ("games", "openings_used")}, indent=1))
+    return "\n".join(lines)
+
+
 def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int,
               workers: int = 8, sprt_bounds=None, out: Path | None = None,
               make=make_engine) -> dict:
@@ -203,6 +223,7 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     pairs, replaced, verdict, void = [], [], None, None
     counters = {"retypes": 0, "best_line": 0}
     wdl = [0, 0, 0]
+    forfeits = {side: {"illegal": 0, "crash": 0} for side in "ab"}
     pool_type = ThreadPoolExecutor if workers == 1 else ProcessPoolExecutor
     with pool_type(workers, initializer=_init, initargs=(make, a, b)) as pool, \
             open(out / "games.pgn", "w") as pgn:
@@ -218,6 +239,9 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
                 pair = future.result()
                 for key, value in pair["counters"].items():
                     counters[key] += value
+                for game in pair["games"]:  # including games about to be discarded
+                    if "forfeit" in game:
+                        forfeits[game["forfeit_by"]][game["forfeit"]] += 1
                 if pair["stall"]:
                     replaced.append({"opening": pair["index"], "reason": pair["stall"]})
                     if len(replaced) > MAX_REPLACED * count:
@@ -243,6 +267,11 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
         if workers == 1:
             for engine in pool.submit(lambda: _engines).result():
                 engine.close()
+    # The check above can only abort early; a run stopped by SPRT scored fewer
+    # openings than planned.
+    if not void and len(replaced) > MAX_REPLACED * len(pairs):
+        void = f"{len(replaced)} replaced against {len(pairs)} openings scored"
+    spoiled = void or any(n for side in forfeits.values() for n in side.values())
     pairs.sort(key=lambda p: p["index"])
     a_costs, b_costs, games = [], [], []
     for pair in pairs:
@@ -254,11 +283,13 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     result = {
         "a": a, "b": b, "w": wdl[0], "d": wdl[1], "l": wdl[2],
         **score_stats(*wdl),
-        "sprt": (verdict or "continue") if sprt_bounds else None,
+        "sprt": ("invalid" if spoiled else verdict or "continue") if sprt_bounds else None,
         "void": void is not None, "void_reason": void,
         "openings_used": [p["index"] for p in pairs],
         "replaced": sorted(replaced, key=lambda r: r["opening"]),
         **counters,
+        "forfeits": forfeits,
+        "end_reasons": dict(Counter(g.get("forfeit", g["reason"]) for g in games)),
         "a_cost": _cost(a_costs), "b_cost": _cost(b_costs),
         "seconds": round(time.time() - started, 1), "games": games,
     }
@@ -280,11 +311,9 @@ def main() -> None:
     args = p.parse_args()
     r = run_match(args.a, args.b, load_openings(args.openings), args.offset,
                   args.count, args.workers, args.sprt, args.out)
-    if r["void"]:
-        print(f"VOID: {r['void_reason']}")
-    print(json.dumps({k: v for k, v in r.items() if k not in ("games", "openings_used")},
-                     indent=1))
-    sys.exit(2 if r["void"] else 0)
+    print(summary(r))
+    forfeited = any(n for side in r["forfeits"].values() for n in side.values())
+    sys.exit(2 if r["void"] or forfeited else 0)
 
 
 if __name__ == "__main__":

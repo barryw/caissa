@@ -248,9 +248,87 @@ class Crashes(Random):
         raise RuntimeError("down")
 
 
+class Hunter(Random):
+    """Mates if it can, else takes or promotes the most, else pushes a pawn:
+    beats the shuffling Random on the board, from either side."""
+
+    def go(self):
+        def worth(move):
+            self.board.push(move)
+            mate, balance = self.board.is_checkmate(), run_match.material(self.board)
+            self.board.pop()
+            mine = balance if self.board.turn == chess.WHITE else -balance
+            return mate, mine, self.board.is_zeroing(move), move.uci()
+        move = max(self.board.legal_moves, key=worth)
+        self.board.push(move)
+        return move, 10
+
+
+def sprt_match(tmp_path, b, count=40):
+    made = {"a": Hunter(), "b": b}
+    return run_match.run_match("a", "b", OPENINGS, 0, count, workers=1, out=tmp_path,
+                               sprt_bounds=(0, 10), make=made.__getitem__)
+
+
 def test_sprt_stops_the_run_early(tmp_path):
-    made = {"a": Random(), "b": Crashes()}
-    result = run_match.run_match("a", "b", OPENINGS, 0, 40, workers=1, out=tmp_path,
-                                 sprt_bounds=(0, 10), make=made.__getitem__)
-    assert result["sprt"] == "accept" and result["l"] == 0
-    assert len(result["openings_used"]) < 40
+    result = sprt_match(tmp_path, Random())
+    assert result["sprt"] == "accept" and result["l"] == 0 and not result["void"]
+    assert len(result["openings_used"]) < 20
+    assert sum(result["end_reasons"].values()) == result["w"] + result["d"]
+    assert result["forfeits"] == {s: {"illegal": 0, "crash": 0} for s in "ab"}
+
+
+def test_replacements_are_judged_against_openings_played(tmp_path):
+    # 1 of 40 planned is within 5%; 1 of the few an early SPRT stop scores is not
+    result = sprt_match(tmp_path, Stalls(OPENINGS[:1]))
+    assert len(result["replaced"]) == 1 and len(result["openings_used"]) < 20
+    assert result["void"] and result["sprt"] == "invalid"
+
+
+class Illegal(Random):
+    def go(self):
+        return chess.Move.from_uci("e1e5"), 10
+
+
+@pytest.mark.parametrize("b, kind", [(Crashes, "crash"), (Illegal, "illegal")])
+def test_a_forfeit_makes_the_run_invalid(tmp_path, b, kind):
+    result = sprt_match(tmp_path, b(), count=20)
+    games = result["w"] + result["d"] + result["l"]
+    assert games == result["w"] > 0                      # still scored as losses
+    assert result["sprt"] == "invalid"
+    assert result["forfeits"]["b"][kind] == games == result["end_reasons"][kind]
+    assert result["forfeits"]["a"] == {"illegal": 0, "crash": 0}
+    text = run_match.summary(result)
+    assert "INVALID" in text and f'"{kind}": {games}' in text
+
+
+def test_forfeit_in_a_replaced_opening_still_counts(tmp_path):
+    class Voids(engines.ColossusStall):
+        pass
+
+    class Opponent(Random):
+        """Voids the pair's second game; our side crashed in the first."""
+        void_errors = (Voids,)
+
+        def go(self):
+            if self.board.turn == chess.WHITE and self.opening == OPENINGS[0]:
+                raise Voids("unreadable")
+            return super().go()
+
+        def new_game(self, opening, fen=None):
+            super().new_game(opening, fen)
+            self.opening = opening
+
+    class CrashOnce(Random):
+        def go(self):
+            if self.board.move_stack[1].uci() == "e7e5" and self.board.turn == chess.WHITE \
+                    and self.board.move_stack[0].uci() == OPENINGS[0][0]:
+                raise RuntimeError("down")
+            return super().go()
+
+    made = {"a": CrashOnce(), "b": Opponent()}
+    result = run_match.run_match("a", "b", OPENINGS, 0, 20, workers=1, out=tmp_path,
+                                 make=made.__getitem__)
+    assert [r["opening"] for r in result["replaced"]] == [0]
+    assert result["forfeits"]["a"]["crash"] == 1 and "crash" not in result["end_reasons"]
+    assert "INVALID" in run_match.summary(result)
