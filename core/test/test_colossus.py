@@ -64,6 +64,24 @@ def game():
         g.close()
 
 
+def test_missing_files_are_all_named(tmp_path, monkeypatch):
+    monkeypatch.setattr(colossus, "REPO", tmp_path)
+    runtime = tmp_path / "build/colossus_extract/runtime"
+    files = [tmp_path / "tools/fastcolossus/fastcolossus", runtime / "ready.ram.bin",
+             runtime / "ready_cpu.ram.bin"]
+    with pytest.raises(colossus.ColossusMissing) as e:
+        ColossusGame([])
+    assert all(str(f) in str(e.value) for f in files)
+    for f in files:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(bytes(0x10000))
+    colossus.require_files()
+    files[2].write_bytes(bytes(100))                        # cut short
+    with pytest.raises(colossus.ColossusMissing) as e:
+        colossus.require_files()
+    assert [str(f) in str(e.value) for f in files] == [False, False, True]
+
+
 def test_parses_move_suffixes():
     screen = """  3    e5xf6EP         b8-c6
   7    f6xg7           d6xh2+
@@ -170,6 +188,7 @@ class SettledWithoutEntering:
 
 
 def test_accepts_best_line_and_charges_only_search_time(monkeypatch):
+    monkeypatch.setattr(colossus, "require_files", lambda: None)
     monkeypatch.setattr(colossus, "FastColossus", SettledWithoutEntering)
     g = ColossusGame([])
     g._col.cycles = 0
@@ -193,6 +212,7 @@ class ListsDifferentMove(SettledWithoutEntering):
 
 
 def test_best_line_reply_contradicted_by_the_list_is_a_stall(monkeypatch):
+    monkeypatch.setattr(colossus, "require_files", lambda: None)
     monkeypatch.setattr(colossus, "FastColossus", ListsDifferentMove)
     g = ColossusGame([])
     g.reply()
@@ -217,6 +237,7 @@ class DropsFirstTyping(SettledWithoutEntering):
 
 
 def test_retyping_is_counted_and_not_charged_to_colossus(monkeypatch):
+    monkeypatch.setattr(colossus, "require_files", lambda: None)
     monkeypatch.setattr(colossus, "FastColossus", DropsFirstTyping)
     g = ColossusGame([])
     g.reply()

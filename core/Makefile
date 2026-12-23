@@ -1,4 +1,19 @@
 # Lean C64 core.
+#
+# Needed from outside the repository:
+# - Python 3 with python-chess, numpy and pytest (PY=).
+# - llvm-mos, for the 6502 timing kernels and their tests (MOS= is its bin directory).
+# - To run Colossus, in matches and in the tests that play it:
+#   - build/colossus_extract/runtime/ready.ram.bin and ready_cpu.ram.bin in the
+#     repository root, git-ignored memory snapshots of Colossus waiting for input. They
+#     are made with VICE and the Colossus disk image, from the repository root:
+#         python3 tools/dump_colossus_runtime.py
+#         python3 tools/dump_colossus_runtime.py --bank cpu --tag ready_cpu --no-boot
+#     See docs/colossus.md.
+#   - optional: the C64 character ROM, chargen-901225-01.bin of VICE, looked for in
+#     ~/Git/vice-macos/vice/data/C64/ or at FC_CHARGEN=/path/to/file. It only draws the
+#     pieces: moves and cycle counts were the same without it.
+# - Stockfish, only to make openings (match/make_openings.py).
 PY ?= python3
 FC := ../tools/fastcolossus/fastcolossus
 CFLAGS ?= -O2

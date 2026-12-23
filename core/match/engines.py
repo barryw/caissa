@@ -13,7 +13,7 @@ from pathlib import Path
 
 import chess
 
-from colossus import ColossusGame, ColossusStall
+from colossus import ColossusGame, ColossusStall, require_files
 
 CORE = Path(__file__).resolve().parents[1]
 SRC = CORE.parent / "src"
@@ -62,6 +62,7 @@ class ColossusEngine(Engine):
     unit = "cycles"
 
     def __init__(self, pokes: tuple[tuple[int, int], ...] = ()) -> None:
+        require_files()         # before play: a match cannot go on without them
         self.pokes = pokes
         self.game = None
         self._done = {"retypes": 0, "best_line": 0}

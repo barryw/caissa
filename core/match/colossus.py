@@ -18,7 +18,7 @@ from pathlib import Path
 import chess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from match_fast import FastColossus  # noqa: E402
+from match_fast import REPO, FastColossus  # noqa: E402
 from vice_colossus import legalize_from_to  # noqa: E402
 
 CHUNK = 500_000
@@ -47,6 +47,27 @@ class ColossusStall(Exception):
     """Colossus gave no usable move."""
 
 
+class ColossusMissing(Exception):
+    """Colossus cannot run here. Not a stall, so it must stop a match."""
+
+
+def require_files() -> None:
+    """Raise ColossusMissing naming every file fastcolossus needs and lacks.
+
+    It says so itself only on stderr, which FastColossus discards. The character ROM
+    is not among them: without it only the drawn board is blank."""
+    runtime = REPO / "build" / "colossus_extract" / "runtime"
+    sizes = {REPO / "tools" / "fastcolossus" / "fastcolossus": 1,
+             runtime / "ready.ram.bin": 0x10000,
+             runtime / "ready_cpu.ram.bin": 0x10000}
+    missing = [str(path) for path, size in sizes.items()
+               if not path.is_file() or path.stat().st_size < size]
+    if missing:
+        raise ColossusMissing("Colossus cannot run, missing or cut short: "
+                              + ", ".join(missing)
+                              + " (see the top of core/Makefile)")
+
+
 def parse_moves(screen: str) -> dict[int, str]:
     """Move list as {1-based ply: "e2e4"}; correct after the list has scrolled."""
     moves = {}
@@ -69,6 +90,7 @@ class ColossusGame:
         self._pending: str | None = None      # our move, not yet entered
         self._unconfirmed: tuple[int, str] | None = None  # taken from best line
         self._colour: chess.Color | None = None  # Colossus's side, set by Shift-G
+        require_files()
         self._col = FastColossus()
         try:
             self._col.disable_prediction()

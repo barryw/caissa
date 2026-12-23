@@ -9,6 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
 import engines  # noqa: E402
 import run_match  # noqa: E402
+from colossus import ColossusMissing  # noqa: E402
 from run_match import play_game, score_stats, sprt  # noqa: E402
 
 SHUFFLE = "g1f3 g8f6 f3g1 f6g8".split()
@@ -193,8 +194,19 @@ def test_colossus_against_old_in_both_colours():
     ours.close(), col.close()
 
 
+def test_colossus_without_its_files_stops_the_match_before_play(tmp_path, monkeypatch):
+    def missing():
+        raise ColossusMissing("ready.ram.bin")
+    monkeypatch.setattr(engines, "require_files", missing)
+    assert not issubclass(ColossusMissing, engines.ColossusEngine.void_errors)
+    with pytest.raises(ColossusMissing, match="ready.ram.bin"):
+        run_match.run_match("old:1", "colossus", OPENINGS, 0, 2, workers=1, out=tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
 def test_colossus_long_pokes_the_time_control(monkeypatch):
     seen = {}
+    monkeypatch.setattr(engines, "require_files", lambda: None)
     monkeypatch.setattr(engines, "ColossusGame",
                         lambda opening, pokes: seen.setdefault("pokes", dict(pokes)))
     engines.make_engine("colossus:long").new_game([])
