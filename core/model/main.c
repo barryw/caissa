@@ -1,6 +1,8 @@
 /* Command line for the C model. Host only: nothing here goes to the 6502.
  *
  *   model perft FEN DEPTH    count the legal move sequences of that length
+ *   model gen SEED GAMES NODES OUT [MOVES]
+ *                            play itself and record positions for training
  *   model                    read commands from standard input, one per line:
  *
  *     new                                        forget the last game; first position
@@ -19,10 +21,12 @@
 #include "search.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define START_FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
@@ -92,16 +96,27 @@ static void move_text(const Position *p, Move m, char out[6])
              '1' + (to >> 4), promotes ? "..nbrq"[move_promotion(m)] : '\0');
 }
 
+static int legal_moves(const Position *p, Move *out)
+{
+    Move moves[MAX_MOVES];
+    int n = gen_captures(p, moves), legal = 0;
+    bool checked = in_check(p);
+
+    n += gen_quiets(p, moves + n);
+    for (int i = 0; i < n; i++)
+        if (move_legal_if(p, moves[i], checked)) out[legal++] = moves[i];
+    return legal;
+}
+
 static Move find_legal_move(const Position *p, const char *text)
 {
     Move moves[MAX_MOVES];
-    int n = gen_captures(p, moves);
+    int n = legal_moves(p, moves);
 
-    n += gen_quiets(p, moves + n);
     for (int i = 0; i < n; i++) {
         char s[6];
         move_text(p, moves[i], s);
-        if (!strcmp(s, text) && move_legal(p, moves[i])) return moves[i];
+        if (!strcmp(s, text)) return moves[i];
     }
     return 0;
 }
@@ -198,10 +213,238 @@ static int run_protocol(void)
     return 0;
 }
 
+/* ---- self-play ----
+ *
+ * OUT gets records of 36 bytes; train/dataset.py reads them:
+ *
+ *    0-31  board, 4 bits per square, a1 first and in the low half of its byte;
+ *          the codes of position.h
+ *      32  side to move, 0 White
+ *      33  result of the game from White's view: 0 lost, 1 draw, 2 won
+ *   34-35  search score from White's view, little-endian
+ *
+ * A record of 36 bytes 0xFF ends every game. MOVES gets one line per game:
+ * result, what ended it, and all its moves. */
+
+#define RECORD_SIZE 36
+#define OPENING_PLIES 8         /* random half-moves before the first search */
+#define GAME_PLIES 300          /* a game this long is drawn */
+
+typedef struct {
+    int plies, records;
+    uint32_t hashes[GAME_PLIES + 1];            /* of every position, by ply */
+    char moves[GAME_PLIES][6];
+    uint8_t record[GAME_PLIES][RECORD_SIZE];
+} Game;
+
+/* Mixes all bits of x into all bits of the result; no two x give the same. */
+static uint64_t mix(uint64_t x)
+{
+    x ^= x >> 31;
+    x *= 0x6A09E667F3BCC909u;   /* odd, from the square root of 2 */
+    x ^= x >> 29;
+    x *= 0xBB67AE8584CAA73Bu;   /* odd, from the square root of 3 */
+    return x ^ x >> 32;
+}
+
+/* A number from 0 to n - 1, each equally likely. */
+static uint32_t random_below(uint64_t *state, uint32_t n)
+{
+    uint64_t r, reject = -(uint64_t)n % n;      /* 2^64 mod n */
+
+    do r = mix(*state += 0x9E3779B97F4A7C15u); while (r < reject);
+    return r % n;
+}
+
+/* No mate can be reached: at most one knight or bishop beside the kings, or
+ * only bishops, all on squares of one colour. */
+static bool insufficient_material(const Position *p)
+{
+    int knights = 0, bishops[2] = { 0, 0 };
+
+    for (int side = 0; side < 2; side++)
+        for (int i = 1; i < 16; i++) {          /* slot 0 is the king */
+            uint8_t sq = p->list_sq[side][i], type;
+            if (sq == NONE) continue;
+            type = PIECE_TYPE(p->list_piece[side][i]);
+            if (type == KNIGHT) knights++;
+            else if (type == BISHOP) bishops[((sq >> 4) + sq) & 1]++;
+            else return false;
+        }
+    if (knights) return knights == 1 && !bishops[0] && !bishops[1];
+    return !bishops[0] || !bishops[1];
+}
+
+/* What ends the game here, or NULL. *result is from White's view, as in a record. */
+static const char *game_end(const Position *p, const Game *game, uint8_t *result)
+{
+    Move moves[MAX_MOVES];
+    int seen = 0;
+
+    *result = 1;
+    if (!legal_moves(p, moves)) {
+        if (!in_check(p)) return "stalemate";
+        *result = p->side == WHITE ? 0 : 2;
+        return "checkmate";
+    }
+    if (insufficient_material(p)) return "insufficient";
+    if (p->halfmove >= 100) return "fifty";
+    for (int i = 0; i <= game->plies; i++) seen += game->hashes[i] == p->hash;
+    if (seen >= 3) return "threefold";
+    return game->plies == GAME_PLIES ? "length" : NULL;
+}
+
+static void play(Position *p, Game *game, Move m)
+{
+    move_text(p, m, game->moves[game->plies]);
+    pos_commit(p, m);
+    game->hashes[++game->plies] = p->hash;
+}
+
+/* Starts a game with random moves, drawing again if they end it. */
+static void open_game(Position *p, Game *game, uint64_t *random)
+{
+    Move moves[MAX_MOVES];
+    uint8_t result;
+
+    do {
+        pos_from_fen(p, START_FEN);
+        game->plies = game->records = 0;
+        game->hashes[0] = p->hash;
+        while (game->plies < OPENING_PLIES && !game_end(p, game, &result))
+            play(p, game, moves[random_below(random, legal_moves(p, moves))]);
+    } while (game_end(p, game, &result));
+}
+
+/* Is the position quiet enough to learn from, going by the best move? */
+static bool is_quiet(const Position *p, Move best)
+{
+    uint8_t to = move_to(best);
+    bool pawn = PIECE_TYPE(p->board[move_from(best)]) == PAWN;
+
+    if (in_check(p) || p->board[to] != EMPTY) return false;
+    return !pawn || (to != p->ep && (to >> 4) != 0 && (to >> 4) != 7);
+}
+
+static void add_record(const Position *p, Game *game, int16_t score)
+{
+    uint8_t *record = game->record[game->records++];
+    uint16_t white = p->side == WHITE ? score : -score;
+
+    for (int i = 0; i < 32; i++) {
+        uint8_t sq = (i >> 2) << 4 | (i & 3) << 1;      /* the first of its two squares */
+        record[i] = p->board[sq] | p->board[sq + 1] << 4;
+    }
+    record[32] = p->side;
+    record[34] = white & 0xFF;
+    record[35] = white >> 8;
+}
+
+/* Plays one game out; returns what ended it. */
+static const char *play_game(Game *game, uint64_t random, uint32_t nodes, uint8_t *result)
+{
+    Position p;
+    Limits limits = { .nodes = nodes };
+    Result found;
+    const char *end;
+
+    open_game(&p, game, &random);
+    search_clear();             /* a game depends on nothing played before it */
+    while (!(end = game_end(&p, game, result))) {
+        search(&p, &limits, &found);
+        if (found.depth && is_quiet(&p, found.best)) add_record(&p, game, found.score);
+        play(&p, game, found.best);
+    }
+    for (int i = 0; i < game->records; i++) game->record[i][33] = *result;
+    return end;
+}
+
+/* The temporary file, removed on any exit while it is still there. */
+static char *unfinished;
+
+static void remove_unfinished(void)
+{
+    if (unfinished) unlink(unfinished);
+}
+
+/* Opens a file that must not exist yet. */
+static FILE *create(const char *path)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+    FILE *f = fd < 0 ? NULL : fdopen(fd, "wb");
+
+    if (!f) fail("cannot create %s: %s", path, strerror(errno));
+    return f;
+}
+
+static void close_written(FILE *f, const char *path)
+{
+    bool failed = ferror(f);
+
+    if (fclose(f) || failed) fail("cannot write %s", path);
+}
+
+static int run_gen(int argc, char **argv)
+{
+    static Game game;
+    static const char *const RESULT_TEXT[] = { "0-1", "1/2-1/2", "1-0" };
+    uint8_t separator[RECORD_SIZE];
+    uint64_t seed;
+    uint32_t games, nodes;
+    const char *out_path, *moves_path;
+    char *temporary;
+    FILE *out, *moves = NULL;
+
+    if (argc != 4 && argc != 5) {
+        fprintf(stderr, "usage: model gen SEED GAMES NODES OUT [MOVES]\n");
+        return 2;
+    }
+    seed = read_integer(argv[0], 0, INT64_MAX);
+    games = read_integer(argv[1], 1, UINT32_MAX);
+    nodes = read_integer(argv[2], 1, UINT32_MAX);
+    out_path = argv[3];
+    moves_path = argc == 5 ? argv[4] : NULL;
+    if (!*out_path) fail("OUT is empty");
+    if (moves_path && !strcmp(moves_path, out_path)) fail("MOVES and OUT are one file");
+
+    /* The data goes to OUT.tmp, which only a finished run renames to OUT. Its
+     * creation also keeps a second run off the same OUT. */
+    temporary = malloc(strlen(out_path) + sizeof ".tmp");
+    if (!temporary) fail("out of memory");
+    sprintf(temporary, "%s.tmp", out_path);
+    atexit(remove_unfinished);
+    out = create(temporary);
+    unfinished = temporary;
+    if (!access(out_path, F_OK)) fail("%s exists", out_path);
+    if (moves_path) moves = create(moves_path);
+
+    memset(separator, 0xFF, sizeof separator);
+    for (uint32_t i = 0; i < games; i++) {
+        uint8_t result;
+        const char *end = play_game(&game, mix(mix(seed) + i), nodes, &result);
+
+        if (fwrite(game.record, RECORD_SIZE, game.records, out) != (size_t)game.records
+            || fwrite(separator, RECORD_SIZE, 1, out) != 1)
+            fail("cannot write %s", temporary);
+        if (!moves) continue;
+        fprintf(moves, "%s %s", RESULT_TEXT[result], end);
+        for (int j = 0; j < game.plies; j++) fprintf(moves, " %s", game.moves[j]);
+        fputc('\n', moves);
+        if (ferror(moves)) fail("cannot write %s", moves_path);
+    }
+    if (moves) close_written(moves, moves_path);
+    close_written(out, temporary);
+    if (rename(temporary, out_path)) fail("cannot write %s: %s", out_path, strerror(errno));
+    unfinished = NULL;
+    free(temporary);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 1) return run_protocol();
     if (!strcmp(argv[1], "perft")) return run_perft(argc - 2, argv + 2);
-    fprintf(stderr, "usage: model [perft FEN DEPTH]\n");
+    if (!strcmp(argv[1], "gen")) return run_gen(argc - 2, argv + 2);
+    fprintf(stderr, "usage: model [perft FEN DEPTH | gen SEED GAMES NODES OUT [MOVES]]\n");
     return 2;
 }
