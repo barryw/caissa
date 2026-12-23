@@ -98,6 +98,14 @@ static void test_centre(void)
     CHECK(on[0x00] == 300 && on[0x33] == 320);
 }
 
+/* The king gets no centre bonus: walking it in would skew the first training data. */
+static void test_king_square(void)
+{
+    CHECK(eval_fen("4k3/8/8/8/8/8/8/K7 w - - 0 1") == eval_fen("4k3/8/8/8/3K4/8/8/8 w - - 0 1"));
+    CHECK(eval_fen("k7/8/8/8/8/8/8/4K3 b - - 0 1") == eval_fen("8/8/8/3k4/8/8/8/4K3 b - - 0 1"));
+    CHECK(eval_fen("4k3/8/8/8/3N4/8/8/4K3 w - - 0 1") > eval_fen("4k3/8/8/8/8/8/8/N3K3 w - - 0 1"));
+}
+
 static void test_random_games(void)
 {
     int plies = 0, captures = 0, ep = 0, castles = 0, promotions = 0;
@@ -150,6 +158,7 @@ int main(void)
     test_extra_queen();
     test_saturation();
     test_centre();
+    test_king_square();
     test_random_games();
     printf("test_eval: ok\n");
     return 0;

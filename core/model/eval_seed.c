@@ -1,4 +1,5 @@
-/* Seed evaluation, only to start self-play: material and a small centre bonus. */
+/* Seed evaluation, only to start self-play: material and a small centre bonus.
+ * The king gets no bonus, or it would walk to the middle in the first games. */
 #include "position.h"
 
 #include <string.h>
@@ -12,13 +13,15 @@ static const int16_t VALUE[7] = { 0, 100, 300, 300, 500, 900, 0 };
 static const uint8_t FROM_MIDDLE[8] = { 3, 2, 1, 0, 0, 1, 2, 3 };
 static const uint8_t CENTRE[7] = { 20, 17, 13, 10, 7, 3, 0 };
 
-/* |score| <= 10620: nine queens, two each of rook, bishop and knight (10300)
- * and 16 bonuses of 20, against a bare king with no bonus. So int16_t holds it,
+/* |score| <= 10600: nine queens, two each of rook, bishop and knight (10300)
+ * and 15 bonuses of 20, against a bare king. So int16_t holds it,
  * also halfway through a move, when the board has no more than that. */
 void eval_piece(Position *p, uint8_t piece, uint8_t sq, int8_t sign)
 {
-    int16_t value = VALUE[PIECE_TYPE(piece)]
-                  + CENTRE[FROM_MIDDLE[sq & 7] + FROM_MIDDLE[sq >> 4]];
+    uint8_t type = PIECE_TYPE(piece);
+    int16_t value = VALUE[type];
+
+    if (type != KING) value += CENTRE[FROM_MIDDLE[sq & 7] + FROM_MIDDLE[sq >> 4]];
 
     if ((sign < 0) != (PIECE_SIDE(piece) == BLACK)) p->eval.score -= value;
     else p->eval.score += value;
