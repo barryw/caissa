@@ -9,8 +9,9 @@
 #define MATE_SCORE 30000
 
 /* What ends a search, whichever comes first; 0 means no such limit. nodes
- * counts moves made, main search and quiescence together, and is never
- * exceeded. Every node calls stop(ctx) first; true ends the search. */
+ * counts moves searched, main search and quiescence together, a move that is
+ * searched again each time, and is never exceeded. Every node calls stop(ctx)
+ * first; true ends the search. */
 typedef struct {
     uint32_t nodes;
     uint8_t depth;

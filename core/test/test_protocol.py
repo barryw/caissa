@@ -36,6 +36,12 @@ def test_end_of_input_is_a_quiet_end(model):  # noqa: F811
     assert replies(talk(model)) == []
 
 
+def test_options_reach_the_search(model):  # noqa: F811
+    on, off = replies(talk(model, "go nodes 0 depth 4", "new", "option see_prune 0",
+                           "go nodes 0 depth 4"))
+    assert on[5] != off[5]
+
+
 def test_new_starts_over(model):  # noqa: F811
     game = ("position startpos moves e2e4 e7e5", "go nodes 1750")
     one, again = replies(talk(model, "new", *game, "new", *game))
@@ -77,7 +83,7 @@ def test_long_game_through_the_match_engine(model):  # noqa: F811
 
 
 @pytest.mark.parametrize("line", [
-    "", "hello", "new game", "quit now", "option", "option pvs", "option pvs 1", "option pvs x",
+    "", "hello", "new game", "quit now", "option", "option pvs", "option nonsense 1", "option pvs x",
     "position", "position start", "position startposmoves", "position startpos e2e4",
     "position fen", "position fen 8/8/8/8/8/8/8/8 w - - 0 1",
     "position fen k7/8/8/8/8/8/8/K7 w - - 0 1 e2e4",

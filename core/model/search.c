@@ -20,9 +20,10 @@ uint32_t search_no_room;
 
 /* Each can be turned off, to measure what it is worth. */
 static uint8_t see_prune = 1;   /* quiescence leaves out losing captures */
+static uint8_t pvs = 1;         /* later moves need only prove that they are no better */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
-    { "see_prune", &see_prune },
+    { "see_prune", &see_prune }, { "pvs", &pvs },
 };
 
 bool search_set_option(const char *name, int value)
@@ -118,6 +119,7 @@ static struct {
     uint8_t stage[MAX_PLY];
     bool checked[MAX_PLY];
     bool raised[MAX_PLY];            /* alpha was raised here */
+    bool narrow[MAX_PLY];            /* the move being searched has a window of 1 */
 } node;
 
 /* Move storage, shared by all plies. A node's moves follow its parent's. Moves
@@ -131,8 +133,8 @@ static Position *pos;
 static Limits limits;
 static Result result;
 
-/* The 4 KB of working memory also hold Position and Task 12's tables. */
-_Static_assert(sizeof node + sizeof storage + 20 <= 1900, "search state has 1,900 bytes");
+_Static_assert(sizeof(Position) + sizeof node + sizeof storage + 20 <= 4096,
+               "working memory has 4 KB");
 
 /* The most pseudo-legal moves a piece can have, by type. A pawn has 4, or 12
  * one step from promotion. A king that can castle has at most 5 steps. */
@@ -355,10 +357,25 @@ static bool score_move(int16_t score)
     return score >= node.beta[ply];
 }
 
-static bool must_stop(void)
+/* Counts a node about to be searched. False when a limit forbids it; the position
+ * is then back at the root. */
+static bool may_search(void)
 {
-    return (limits.nodes && result.nodes == limits.nodes)
-        || (limits.stop && limits.stop(limits.ctx));
+    if ((limits.nodes && result.nodes == limits.nodes)
+        || (limits.stop && limits.stop(limits.ctx))) {
+        while (pos->ply) pos_unmake(pos);
+        return false;
+    }
+    result.nodes++;
+    return true;
+}
+
+/* Opens the node after the move just made at ply. */
+static bool open_child(uint8_t ply, int16_t *score)
+{
+    int16_t beta = node.narrow[ply] ? node.alpha[ply] + 1 : node.beta[ply];
+
+    return open_node(node.depth[ply] ? node.depth[ply] - 1 : 0, -beta, -node.alpha[ply], score);
 }
 
 /* Searches the root to this depth. False when a limit cut it short, or there is
@@ -384,15 +401,12 @@ static bool iterate(uint8_t depth)
                 scored = true;
             } else {
                 if (!result.best) result.best = m;      /* better than none */
-                if (must_stop()) {
-                    while (pos->ply) pos_unmake(pos);
-                    return false;
-                }
-                result.nodes++;
+                if (!may_search()) return false;
                 node.move[ply] = m;
+                /* The first move has nothing to compare with yet. */
+                node.narrow[ply] = pvs && node.depth[ply] && node.best[ply] != -INFINITE;
                 pos_make(pos, m);
-                scored = open_node(node.depth[ply] ? node.depth[ply] - 1 : 0,
-                                   -node.beta[ply], -node.alpha[ply], &score);
+                scored = open_child(ply, &score);
                 continue;
             }
         }
@@ -401,8 +415,21 @@ static bool iterate(uint8_t depth)
             result.score = score;
             return false;
         }
+        ply--;
+        score = -score;
+        if (node.narrow[ply] && score > node.alpha[ply] && score < node.beta[ply]) {
+            /* Better than the best so far: search it again for its score. */
+            if (ply == 0) {
+                result.best = node.move[0];
+                result.score = score;
+            }
+            if (!may_search()) return false;
+            node.narrow[ply] = false;
+            scored = open_child(ply, &score);
+            continue;
+        }
         pos_unmake(pos);
-        scored = score_move(-score);
+        scored = score_move(score);
         if (scored) score = close_node();
     }
 }

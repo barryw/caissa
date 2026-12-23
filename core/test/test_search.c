@@ -163,6 +163,11 @@ static void test_limits(void)
         }
         Result r = run_fresh(&p, (Limits){ .depth = 2 });
         CHECK(r.depth == 2);
+        /* Wherever the limit falls, repeated searches of a move included. */
+        for (uint32_t nodes = 1; nodes <= 400; nodes++) {
+            r = run_fresh(&p, (Limits){ .nodes = nodes });
+            CHECK(r.best && r.nodes == nodes);
+        }
     }
 }
 
@@ -207,10 +212,13 @@ static void test_deep(void)
     Result r = run_fresh(&p, (Limits){ 0 });
     CHECK(r.best && r.depth == MAX_PLY && r.nodes < 1000);
 
-    /* Two kings behind a wall wander for 32 half-moves without repeating. */
-    p = from_fen("k7/8/p1p1p1p1/P1P1P1P1/8/8/8/K7 w - - 0 1");
+    /* Two kings, one shut in on its first rank, can go 32 half-moves without
+     * repeating. */
+    p = from_fen("k7/8/p1p1p1p1/P1P1P1P1/8/p1p1p1p1/P1P1P1P1/K7 w - - 0 1");
+    memset(&node, 0, sizeof node);
     r = run_fresh(&p, (Limits){ 0 });
     CHECK(r.best && r.depth == MAX_PLY);
+    CHECK(node.move[MAX_PLY - 1]);      /* some line did */
 }
 
 /* ---- draws ---- */
@@ -552,7 +560,7 @@ static void test_reproducible(void)
 /* ---- features ---- */
 
 static const struct { const char *name; bool on; } FEATURES[] = {     /* and the default */
-    { "see_prune", true },
+    { "see_prune", true }, { "pvs", true },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 

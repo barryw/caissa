@@ -361,3 +361,4 @@ overstates the difference, and all matches share their openings, so they are not
 | Feature | W | D | L | Score | 95% interval | Elo | SPRT [0, 10] | Decision |
 |---|---|---|---|---|---|---|---|---|
 | see_prune | 200 | 31 | 109 | 63.4% | 58.1% to 68.3% | +95 | accept | kept |
+| pvs | 460 | 97 | 355 | 55.8% | 52.5% to 58.9% | +40 | accept | kept |
