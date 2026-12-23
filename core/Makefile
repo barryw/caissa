@@ -51,13 +51,21 @@ $(B)/kernel.bin: $(B)/kernel.elf
 	$(MOS)/llvm-nm -g $< > $(B)/kernel.sym
 	$(MOS)/llvm-objcopy -O binary $< $@
 
+$(B)/kernel.size: $(B)/kernel.elf
+	$(MOS)/llvm-size -A $< > $@.tmp && mv $@.tmp $@
+
 # test and test-san run every C test with the default and test_eval with the others,
 # whatever EVAL is, side by side. c-test runs every C test with EVAL.
 OTHERS := $(filter-out $(DEFAULT),seed hand net8 net16)
 SHARED := $(FC) build/hash_keys.h       # made first, or both would make them
 
-.PHONY: build test test-san c-test c-test-san
+.PHONY: build default-model test test-san c-test c-test-san
 build: $(FC) $(B)/model $(C_TESTS)
+
+# Makes the model with the default evaluation, whatever EVAL is, and prints its path.
+default-model:
+	@$(MAKE) -s --no-print-directory EVAL=$(DEFAULT) build/$(DEFAULT)/model
+	@echo build/$(DEFAULT)/model
 
 $(FC): ../tools/fastcolossus/fastcolossus.c ../tools/fast6502_bridge/cpu6502.c
 	$(CC) -O2 -I ../tools/fast6502_bridge $^ -o $@

@@ -1,7 +1,6 @@
 """The 6502 timing kernels: the simulator's cycle counts, and that each kernel does
 what the C evaluation does, within the limits set for all three."""
 import ctypes
-import os
 import random
 import subprocess
 
@@ -139,7 +138,8 @@ def kernel(request):
     """(evaluation, its build directory)"""
     build = f"build/{request.param}"
     made = subprocess.run(["make", "-s", "-C", str(CORE), f"EVAL={request.param}",
-                           f"{build}/run_timing", f"{build}/kernel.bin"],
+                           f"{build}/run_timing", f"{build}/kernel.bin",
+                           f"{build}/kernel.size"],
                           capture_output=True, text=True)
     assert made.returncode == 0, made.stdout + made.stderr
     return request.param, CORE / build
@@ -172,9 +172,7 @@ def test_kernel_keeps_to_the_limits(kernel):
     """2 KB of code, 48 bytes of zero page, nothing at the I/O addresses. The
     assembler, told to assemble for the NMOS 6502, refuses undocumented opcodes."""
     name, build = kernel
-    tools = os.path.expanduser("~/Git/llvm-mos/build/bin")
-    listing = subprocess.run([f"{tools}/llvm-size", "-A", build / "kernel.elf"], check=True,
-                             capture_output=True, text=True).stdout
+    listing = (build / "kernel.size").read_text()
     sections = {f[0]: (int(f[1]), int(f[2])) for f in map(str.split, listing.splitlines())
                 if len(f) == 3 and f[0].startswith(".") and f[0] != ".comment"}
     assert 0 < sections[".text"][0] <= 2048
@@ -187,19 +185,26 @@ def test_kernel_keeps_to_the_limits(kernel):
     assert 0 < int(symbols["zp_end"], 16) - 2 <= 48
 
 
-def test_a_wrong_kernel_is_noticed(kernel, tmp_path):
-    """One weight of a pawn on e4 off by one is an error, not a slightly different
-    result. The weights begin the tables, 2 KB after the start of the code."""
+@pytest.mark.parametrize("wrong,offset", [
+    # A weight of a pawn on e4.
+    ("state", {"hand": 0x34, "net8": 28 * 8, "net16": 28 * 16}),
+    # What only an evaluation reads. hand: a white knight's middlegame value with two
+    # moves; net8: the first product table at full activation; net16: the middle of PRODUCT.
+    ("score", {"hand": 0x1202, "net8": 768 * 8 + 127, "net16": 768 * 16 + 200}),
+])
+def test_a_wrong_kernel_is_noticed(kernel, tmp_path, wrong, offset):
+    """One table entry off by one is an error, not a slightly different result. The
+    weights begin the tables, 2 KB after the start of the code."""
     name, build = kernel
     program = bytearray((build / "kernel.bin").read_bytes())
-    program[0x800 + {"hand": 0x34, "net8": 28 * 8, "net16": 28 * 16}[name]] ^= 1
+    program[0x800 + offset[name]] ^= 1
     (tmp_path / "kernel.bin").write_bytes(program)
     (tmp_path / "kernel.sym").write_text((build / "kernel.sym").read_text())
     (tmp_path / "positions").write_text("startpos\n")
     good = run(build, build / "kernel", tmp_path / "positions", 200)
     bad = run(build, tmp_path / "kernel", tmp_path / "positions", 200)
     assert good.returncode == 0, good.stderr
-    assert bad.returncode == 1 and "is wrong near" in bad.stderr
+    assert bad.returncode == 1 and f"kernel's {wrong} is wrong near" in bad.stderr
 
 
 def test_a_missing_toolchain_is_an_error():

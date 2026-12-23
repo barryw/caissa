@@ -55,8 +55,9 @@ def expected():
 @pytest.fixture(scope="module")
 def model():
     """The model with the default evaluation."""
-    subprocess.run(["make", "-s", "-C", str(CORE), "EVAL=net8", "build/net8/model"], check=True)
-    return CORE / "build" / "net8" / "model"
+    made = subprocess.run(["make", "-s", "-C", str(CORE), "default-model"], check=True,
+                          capture_output=True, text=True)
+    return CORE / made.stdout.split()[-1]
 
 
 def run(model, *args):

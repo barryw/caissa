@@ -72,6 +72,10 @@ Code: the commit that added this entry. Run from the repo root:
         --openings core/match/openings_tune.txt --offset 0 --count 20 \
         --workers 8 --out core/build/smoke-task7
 
+This works as written only at that commit, where the seed evaluation was the only one. Builds now
+go to `core/build/EVAL/` and the default is `net8`: use `make -C core EVAL=seed build` and
+`model:core/build/seed/model:1750`. The search is today's then, not the one measured here.
+
 **Model (1,750 nodes, seed evaluation): +2 =2 -36, score 7.5%, 95% interval 2.6% to
 19.9%, about -436 Elo.**
 
@@ -255,7 +259,9 @@ tested against the documented ones (`test/test_timing.py`), page crossings and b
     cd core && build/hand/run_timing build/hand/kernel 6502/timing/positions.txt 1828
 
 Positions: 200 moves drawn at random (seed 11) from all 717,599 that were played in Task 10's
-two 4,000-game matches against the hand evaluation. As in a game, the search of the player's
+two 4,000-game matches against the hand evaluation. Those games started from
+`openings_selfplay.txt`, the file the contest below uses too, so these limits were measured on
+positions like the contest's, not on independent ones. As in a game, the search of the player's
 previous move comes first, uncounted, so the pawn cache and the transposition table are warm.
 
 Terms, the same for all: at most 2 KB of code and 48 bytes of zero page, ordinary RAM, documented
