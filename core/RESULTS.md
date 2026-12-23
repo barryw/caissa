@@ -242,3 +242,51 @@ not equal time.** They do not say which evaluation is better on a C64; Task 11 m
 -61 Elo.** The same 40 games as before (hand evaluation 33.8%); the intervals overlap widely.
 Nothing was tuned on it. 1,750 nodes equals Colossus's time only if a node costs 8,000 cycles,
 which this network has not been shown to allow.
+
+## 2026-12-23: what the evaluations cost on a 6502
+
+Code: the commit that added this entry. Throwaway kernels in `6502/timing/` do the updates and
+the evaluation of `hand`, `net8` and `net16`. `run_timing` runs them on the 6502 simulator inside
+the C model's own search, for every update and evaluation in the order in which the search makes
+them, and stops at the first state or score that differs from C. The simulator's cycle counts are
+tested against the documented ones (`test/test_timing.py`), page crossings and branches included.
+
+    make -C core EVAL=hand build/hand/run_timing build/hand/kernel.bin      # or net8, net16
+    cd core && build/hand/run_timing build/hand/kernel 6502/timing/positions.txt 1828
+
+Positions: 200 moves drawn at random (seed 11) from all 717,599 that were played in Task 10's
+two 4,000-game matches against the hand evaluation. As in a game, the search of the player's
+previous move comes first, uncounted, so the pawn cache and the transposition table are warm.
+
+Terms, the same for all: at most 2 KB of code and 48 bytes of zero page, ordinary RAM, documented
+opcodes. The cycles include the JSR and RTS of each call.
+
+| | hand | net8 | net16 |
+|---|---|---|---|
+| Code, bytes | 2,046 | 1,414 | 2,024 |
+| Tables, bytes, with padding | 5,627 | 7,712 | 12,835 |
+| Working memory, bytes | 468 | 0 | 37 |
+| Zero page, bytes | 23 | 37 | 47 |
+| Cycles per update | 94.1 | 328.3 | 627.0 |
+| Cycles per evaluation | 1,872.2 | 327.4 | 826.4 |
+| Updates per node | 5.0410 | 4.9805 | 5.0051 |
+| Evaluations per node | 0.8462 | 0.8491 | 0.8476 |
+| Cycles per node for both | 2,058 | 1,913 | 3,839 |
+| Cycles per node, with the design's 5,600 for the rest | 7,658 | 7,513 | 9,439 |
+| **Nodes per move, 14,000,000 cycles** | **1,828** | **1,863** | **1,483** |
+
+Each limit was found by measuring at 1,750 nodes, then at the limit that gave, until it no longer
+changed. These limits were fixed before any match of the contest was played.
+
+What this leaves open:
+
+- 5,600 cycles for everything else is the design's target, not a measurement. If the rest costs
+  more, the difference between the evaluations matters less, which helps the 16 units.
+- All three were optimised with similar effort, not to the limit. `hand` and `net16` use all their
+  code space, `net8` does not. Without that limit `hand` and `net16` would gain most.
+- An update that moves a piece in one step, instead of removing and adding it, would help the
+  networks most. The model does not work that way, so it was not tried.
+- `hand` keeps two things more than the C state: the number of pieces and the ranks of the pawns by
+  file. It also needs a mark on the off-board squares around the board (68 bytes), and shares the
+  512 bytes of pawn keys with the position's hash; neither is in the table. The networks' tables
+  leave out the biases of the hidden units (16 and 32 bytes), which only a reset needs.

@@ -21,6 +21,34 @@ MODEL_DEPS := $(MODEL) $(DATA) model/position.h model/moves.h model/search.h mod
 C_TESTS := $(B)/test_position $(B)/test_moves $(B)/test_eval \
            $(B)/test_search
 
+# Timing kernels of hand, net8 and net16, and what their updates and evaluations cost:
+#   make EVAL=hand build/hand/kernel.bin
+#   build/hand/run_timing build/hand/kernel 6502/timing/positions.txt 1750
+# Code longer than its 2 KB runs into the tables, which is an error.
+MOS ?= $(HOME)/Git/llvm-mos/build/bin
+TIMING := 6502/timing
+LAYOUT := --image-base=0 -e 0 --section-start=.text=0x0800 --section-start=.rodata=0x1000 \
+          --section-start=.work=0x6000 --section-start=.shared=0x7000 --section-start=.position=0x8000
+
+$(B)/run_timing: $(TIMING)/run_timing.c model/main.c ../tools/fast6502_bridge/cpu6502.c \
+                 ../tools/fast6502_bridge/cpu6502.h $(MODEL_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDES) -I../tools/fast6502_bridge -DEVAL_SOURCE='"$(notdir $(SOURCE)).c"' \
+	    $< ../tools/fast6502_bridge/cpu6502.c $(filter-out $(SOURCE).c,$(MODEL)) -o $@
+
+$(B)/tables.inc: $(B)/run_timing
+	$< tables > $@.tmp && mv $@.tmp $@
+
+$(B)/kernel.elf: $(TIMING)/$(EVAL).s $(B)/tables.inc
+	@test -x $(MOS)/llvm-mc && test -x $(MOS)/ld.lld || \
+	    { echo "the timing tests need the llvm-mos toolchain, not found in $(MOS)" >&2; exit 1; }
+	$(MOS)/llvm-mc -triple=mos -mcpu=mos6502 -filetype=obj -I$(B) $< -o $(B)/kernel.o
+	$(MOS)/ld.lld $(LAYOUT) $(B)/kernel.o -o $@
+
+$(B)/kernel.bin: $(B)/kernel.elf
+	$(MOS)/llvm-nm -g $< > $(B)/kernel.sym
+	$(MOS)/llvm-objcopy -O binary $< $@
+
 # test and test-san run every C test with the seed and test_eval with the others,
 # whatever EVAL is, side by side. c-test runs every C test with EVAL.
 OTHERS := hand net8 net16
