@@ -525,7 +525,9 @@ static bool open_child(uint8_t ply, int16_t *score)
  * nothing to search.
  *
  * The first root move is the best of the iteration before. Until its new score
- * is in, result keeps that iteration's; from then on result is the best so far. */
+ * is in, result keeps that iteration's; from then on result is the best so far.
+ * That includes a move that beat the best in a narrow window and is being searched
+ * again: when a limit ends the search there, it is returned without confirmation. */
 static bool iterate(uint8_t depth)
 {
     int16_t score;
@@ -587,6 +589,11 @@ static bool iterate(uint8_t depth)
             continue;
         }
         unmake();
+        if (ply == 0 && score <= node.alpha[0]) {
+            /* If searched again, it lost what it had won: the best is the one before. */
+            result.best = node.best_move[0];
+            result.score = node.alpha[0];
+        }
         if (node.move[ply]) scored = score_move(score);
         else {
             /* The score of a pass, a mate perhaps, is not that of a move. */

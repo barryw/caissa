@@ -812,6 +812,44 @@ static void test_root_tries_all(void)
     }
 }
 
+/* Stops as soon as the root searches a move again that beat the best one. */
+static bool see_root_again(void *unused)
+{
+    (void)unused;
+    return pvs && pos->ply && !node.narrow[0] && node.best[0] != -INFINITE;
+}
+
+/* After an iteration the result is the root's best move and score, also when a move
+ * beat it in a narrow window and lost to it when searched again. Until that search
+ * is over the move counts as the best. */
+static void test_result_is_the_roots(void)
+{
+    static const char *const REFUTED[] = {      /* with net8 and every feature on */
+        "8/PR3pk1/1N3np1/3p4/2rPp2p/b3P1PP/5PK1/8 b - - 0 36",
+        "8/3k4/7P/P3p1P1/4K3/8/8/8 b - - 0 52",
+    };
+    int cut = 0;
+
+    for (int i = 0; i < 2 + 18; i++) {
+        Position p = from_fen(i < 2 ? REFUTED[i] : PERFT[i % N_PERFT].fen);
+        Move moves[MAX_MOVES];
+        for (int j = i < 2 ? 0 : 20, n; j > 0 && (n = all_legal(&p, moves)); j--)
+            pos_commit(&p, moves[rnd(n)]);
+        if (!all_legal(&p, moves)) continue;
+        for (uint8_t depth = 1; depth <= 3; depth++) {
+            Result r = run_fresh(&p, (Limits){ .depth = depth });
+            CHECK(r.depth == depth);
+            CHECK(r.best == node.best_move[0] && r.score == node.best[0]);
+            r = run_fresh(&p, (Limits){ .depth = depth, .stop = see_root_again });
+            if (r.depth == depth) continue;
+            CHECK(r.best == node.move[0] && r.best != node.best_move[0]);
+            CHECK(r.score > node.best[0]);
+            cut++;
+        }
+    }
+    CHECK(pvs ? cut > 5 : cut == 0);
+}
+
 /* Whatever a feature leaves out, a mate it reports is one: a search without such
  * features sees it within the same number of moves. */
 static void test_claimed_mates(void)
@@ -878,6 +916,7 @@ static void test_rules(void)
     test_rfp();
     test_futility();
     test_root_tries_all();
+    test_result_is_the_roots();
     test_claimed_mates();
 }
 
