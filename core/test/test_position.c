@@ -71,6 +71,62 @@ static void test_hash_keys(void)
     }
 }
 
+/* Is a side with these pieces and a king accepted? Tried for both colours. The
+ * other side, a bare king, is to move, so no check can cause a rejection. */
+static bool material_accepted(const char *pieces)
+{
+    bool accepted[2];
+    int n = strlen(pieces);
+
+    CHECK(n <= 16);
+    for (int side = 0; side < 2; side++) {
+        char rows[2][10], fen[96];
+        Position p;
+        for (int r = 0; r < 2; r++) {
+            int used = 0;
+            for (int i = r * 8; i < n && i < r * 8 + 8; i++)
+                rows[r][used++] = side ? pieces[i] - 'A' + 'a' : pieces[i];
+            if (used < 8) { rows[r][used] = '8' - used; used++; }
+            rows[r][used] = '\0';
+        }
+        snprintf(fen, sizeof fen, "4%c3/8/8/%s/%s/8/8/4%c3 %c - - 0 1",
+                 side ? 'K' : 'k', rows[0], rows[1], side ? 'k' : 'K', side ? 'w' : 'b');
+        accepted[side] = pos_from_fen(&p, fen);
+    }
+    CHECK(accepted[0] == accepted[1]);
+    return accepted[0];
+}
+
+/* Pieces beyond the starting set must have come from pawns. */
+static void test_material(void)
+{
+    static const struct { const char *most, *too_many; } LIMITS[] = {
+        { "PPPPPPPPNNBBRRQ", "PPPPPPPPNNBBRRQQ" },   /* the full set */
+        { "PPPPPPPP", "PPPPPPPPP" },
+        { "QQQQQQQQQ", "QQQQQQQQQQ" },
+        { "NNNNNNNNNN", "NNNNNNNNNNN" },
+        { "BBBBBBBBBB", "BBBBBBBBBBB" },
+        { "RRRRRRRRRR", "RRRRRRRRRRR" },
+        { "PPPPPPPQQ", "PPPPPPPPQQ" },
+        { "PPPPPPPNNN", "PPPPPPPPNNN" },
+        { "PPPPPPPBBB", "PPPPPPPPBBB" },
+        { "PPPPPPPRRR", "PPPPPPPPRRR" },
+        { "PPPPNNNBBBRRRQQ", "PPPPPNNNBBBRRRQQ" },   /* extras of every kind add up */
+        { "QQQQQQQQQNNBBRR", "QQQQQQQQQQNNBBRR" },
+    };
+    Position p;
+
+    for (size_t i = 0; i < sizeof LIMITS / sizeof *LIMITS; i++) {
+        if (material_accepted(LIMITS[i].most) && !material_accepted(LIMITS[i].too_many)) continue;
+        fprintf(stderr, "material limit: %s / %s\n", LIMITS[i].most, LIMITS[i].too_many);
+        exit(1);
+    }
+    CHECK(pos_from_fen(&p, "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1"));
+    /* Fifteen queens: 227 pseudo-legal moves, more than MAX_MOVES. */
+    CHECK(!pos_from_fen(&p, "3Q1QQ1/Q6Q/Q1Q4Q/4Q2K/1Q6/7k/Q4Q2/2QQ2Q1 w - - 0 1"));
+    CHECK(!pos_from_fen(&p, "3q1qq1/q6q/q1q4q/4q2k/1q6/7K/q4q2/2qq2q1 b - - 0 1"));
+}
+
 static void test_fen(void)
 {
     for (int i = 0; i < N_PERFT; i++) check_fen(PERFT[i].fen, PERFT[i].fen);
@@ -111,8 +167,6 @@ static void test_fen(void)
             exit(1);
         }
 
-    /* 16 a side is fine. */
-    from_fen("4k3/8/8/8/8/PPPPPPPP/PPPPPPP1/K7 w - - 0 1");
     /* Castling rights need king and rook at home. */
     check_fen("r3k3/8/8/8/8/8/8/R4K1R w KQkq - 0 1", "r3k3/8/8/8/8/8/8/R4K1R w q - 0 1");
     check_fen("r3k2r/8/8/8/8/8/8/R3K2N w qkQK - 0 1", "r3k2r/8/8/8/8/8/8/R3K2N w Qkq - 0 1");
@@ -392,6 +446,7 @@ int main(void)
     test_moves_encoding();
     test_hash_keys();
     test_fen();
+    test_material();
     test_en_passant();
     test_repetition();
     test_history_bounds();

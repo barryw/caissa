@@ -14,10 +14,9 @@
 
 #include "position.h"
 
-/* Room for a position's captures and quiet moves together. Searching for the
- * worst case found 218 with material a real game can reach. The generators do
- * not check the buffer, and pos_from_fen accepts positions that overflow it:
- * fifteen queens can have 227 moves. */
+/* Room for a position's captures and quiet moves together. The generators do
+ * not check the buffer; they rely on pos_from_fen rejecting material no game can
+ * give. Within that limit the most moves found by search is 218, not proven. */
 #define MAX_MOVES 224
 
 /* Both write pseudo-legal moves to out and return how many. A pseudo-legal move

@@ -82,8 +82,11 @@ static inline Move move_new(uint8_t from, uint8_t to, uint8_t promotion)
 }
 
 /* Reads a six-field FEN. Returns false, leaving *p unusable, when the text is
- * malformed or a side has no king, two kings, or more than 16 pieces, a pawn is
- * on the first or last rank, or the side not to move is in check.
+ * malformed, a side has no king, two kings, or more than 16 pieces, a pawn is
+ * on the first or last rank, or the side not to move is in check. Also false
+ * when a side has material no game can give it: its pawns, plus knights,
+ * bishops and rooks beyond two of each, plus queens beyond one, exceed 8.
+ * MAX_MOVES in moves.h relies on that limit.
  *
  * Corrected instead of rejected:
  *  - a castling right without its king and rook at home is cleared;

@@ -330,6 +330,22 @@ static bool read_board(Position *p, const char **text)
     return p->list_sq[WHITE][0] != NONE && p->list_sq[BLACK][0] != NONE;
 }
 
+/* Could a game give side these pieces? Each one beyond the starting set has
+ * used up a pawn, so those and the pawns left come to at most 8. */
+static bool material_possible(const Position *p, uint8_t side)
+{
+    uint8_t starting[7] = { [KNIGHT] = 2, [BISHOP] = 2, [ROOK] = 2, [QUEEN] = 1, [KING] = 1 };
+    uint8_t from_pawns = 0;
+
+    for (uint8_t i = 0; i < 16; i++) {
+        uint8_t type = PIECE_TYPE(p->list_piece[side][i]);
+        if (p->list_sq[side][i] == NONE) continue;
+        if (starting[type]) starting[type]--;
+        else from_pawns++;
+    }
+    return from_pawns <= 8;
+}
+
 static bool read_castling(Position *p, const char **text)
 {
     static const char RIGHTS[] = "KQkq";
@@ -410,6 +426,7 @@ bool pos_from_fen(Position *p, const char *fen)
     p->ep = NONE;
 
     if (!read_board(p, &fen)) return false;
+    if (!material_possible(p, WHITE) || !material_possible(p, BLACK)) return false;
     if (*fen != 'w' && *fen != 'b') return false;
     p->side = *fen++ == 'b';
     if (*fen++ != ' ') return false;
