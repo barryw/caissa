@@ -7,9 +7,10 @@ import pytest
 
 MATCH = Path(__file__).resolve().parents[1] / "match"
 sys.path.insert(0, str(MATCH))
+import make_openings  # noqa: E402
 from make_openings import load_openings  # noqa: E402
 
-SETS = {"openings_tune.txt": 400, "openings_final.txt": 600}
+SETS = {"openings_tune.txt": 400, "openings_final.txt": 600, "openings_selfplay.txt": 4000}
 
 
 @cache
@@ -49,3 +50,23 @@ def test_both_sides_to_move(name):
     boards = finals(name)
     white = sum(b.turn == chess.WHITE for b in boards)
     assert 0.4 <= white / len(boards) <= 0.6
+
+
+def test_an_existing_file_is_never_written(tmp_path, monkeypatch):
+    monkeypatch.setattr(make_openings, "HERE", tmp_path)
+    monkeypatch.setattr(make_openings, "STOCKFISH", "/no/such/engine")  # refused before it starts
+    path = tmp_path / "openings_tune.txt"
+    path.write_text("e2e4 e7e5 g1f3 b8c6\n")
+    with pytest.raises(FileExistsError):
+        make_openings.make("openings_tune.txt", 1)
+    assert path.read_text() == "e2e4 e7e5 g1f3 b8c6\n"
+
+
+def test_positions_of_every_other_set_are_left_out(tmp_path, monkeypatch):
+    first = [next(make_openings.candidates(set())).epd()]
+    monkeypatch.setattr(make_openings, "HERE", tmp_path)
+    assert make_openings.known_positions() == set()
+    board = next(make_openings.candidates(set()))
+    (tmp_path / "openings_a.txt").write_text(" ".join(m.uci() for m in board.move_stack) + "\n")
+    assert make_openings.known_positions() == set(first)
+    assert next(make_openings.candidates(make_openings.known_positions())).epd() != first[0]
