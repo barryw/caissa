@@ -351,10 +351,9 @@ static bool has_piece(void)
 
 /* May the side to move try to pass? A pass that keeps the score at beta stands for
  * a good move, but with only pawns left having to move may be what loses. */
-static bool may_pass(uint8_t depth, int16_t beta, bool checked)
+static bool may_pass(uint8_t depth, int16_t beta, int16_t static_eval)
 {
-    return nullmove && depth >= 2 && pos->ply && !checked && node.move[pos->ply - 1]
-        && eval(pos) >= beta && has_piece();
+    return nullmove && depth >= 2 && node.move[pos->ply - 1] && static_eval >= beta && has_piece();
 }
 
 /* How far above beta the evaluation must be to end a node, by depth: about a pawn
@@ -369,6 +368,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
     uint16_t start = ply ? node.end[ply - 1] : 0;
     Move hash_move = 0;
     int16_t best = -INFINITE;
+    bool pass = false;
 
     if (ply) {
         if (pos_is_repetition(pos) || (pos->halfmove >= 100 && !checked)) {
@@ -404,12 +404,14 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
             }
         }
         if (!ply && result.best) hash_move = result.best;    /* whatever the table kept */
-        if (rfp && ply && !checked && depth <= 3) {
-            int16_t safe = eval(pos) - RFP_MARGIN[depth];
-            if (safe >= beta) {
-                *score = safe;
+        /* The evaluation decides nothing where the search can reach the 50-move limit. */
+        if (ply && !checked && pos->halfmove + depth < 100) {
+            int16_t static_eval = eval(pos);
+            if (rfp && depth <= 3 && static_eval - RFP_MARGIN[depth] >= beta) {
+                *score = static_eval - RFP_MARGIN[depth];
                 return true;
             }
+            pass = may_pass(depth, beta, static_eval);
         }
     } else if (!checked) {
         best = eval(pos);
@@ -426,8 +428,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
     node.best_move[ply] = node.hash_move[ply] = hash_move;
     node.start[ply] = node.losing[ply] = node.end[ply] = start;
     node.depth[ply] = depth;
-    node.stage[ply] = may_pass(depth, beta, checked) ? PASS
-                    : hash_move ? HASH_MOVE : MAKE_CAPTURES;
+    node.stage[ply] = pass ? PASS : hash_move ? HASH_MOVE : MAKE_CAPTURES;
     node.checked[ply] = checked;
     node.raised[ply] = false;
     return false;

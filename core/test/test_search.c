@@ -305,6 +305,9 @@ static void test_fifty_moves(void)
     CHECK(run_fresh(&p, (Limits){ .depth = 2 }).score == 0);
     p = from_fen("4k3/8/8/8/8/8/8/R3K2R w - - 99 90");
     CHECK(run_fresh(&p, (Limits){ .depth = 1 }).score == 0);
+    /* Taking the knight loses; any other move draws, however far ahead White is. */
+    p = from_fen("8/8/8/3k4/4N3/8/8/R3K2R b - - 98 90");
+    CHECK(run_fresh(&p, (Limits){ .depth = 2 }).score == 0);
 
     /* Mate on the hundredth half-move counts; a mere check does not. */
     p = from_fen("6k1/5ppp/8/8/8/8/8/R3K3 w - - 99 90");
@@ -704,10 +707,10 @@ static void test_nullmove(void)
     pos = &p;
     pos_make_null(&p);
     node.move[0] = 0;
-    CHECK(!may_pass(4, -1000, false));
+    CHECK(!may_pass(4, 0, 100));
     node.move[0] = 1;
-    CHECK(may_pass(4, -1000, false) == nullmove);
-    CHECK(!may_pass(4, -1000, true) && !may_pass(4, 1000, false));
+    CHECK(may_pass(4, 0, 100) == nullmove);
+    CHECK(!may_pass(4, 100, 0));
 
     /* Never with only pawns: having to move may be what loses. */
     CHECK(passes(START, 4) == nullmove);
