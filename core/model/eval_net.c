@@ -7,22 +7,24 @@
  *
  *     sum[side][unit] = BIAS[unit] + WEIGHT[input][unit] over the side's inputs
  *     a = sum[side][unit], limited to 0 to 127
- *     score = OUTPUT_BIAS + (a * OUTPUT[other][unit] >> NET_SHIFT) over all units
+ *     score = OUTPUT_BIAS + PRODUCT[127 + a + v] - PRODUCT[127 + a - v] over all units
  *
- * where other is 0 for the side to move. Make and unmake maintain the sums; every
- * piece that comes or goes adds or subtracts one row of WEIGHT per side.
+ * where v = OUTPUT[other][unit] and other is 0 for the side to move. Make and
+ * unmake maintain the sums; every piece that comes or goes adds or subtracts one
+ * row of WEIGHT per side.
  *
- * The product comes from a table of quarter squares, already shifted:
- * PRODUCT[n + 127] = n * n / 4 / 2^NET_SHIFT for n from -127 to 254, rounded to
- * nearest, halves up, so that a * v >> NET_SHIFT is taken as the difference of the
- * entries for a + v and a - v. That fixes the rounding for either sign. v is a
+ * The difference is a * v / 2^NET_SHIFT, but only within 1: PRODUCT holds quarter
+ * squares that are already shifted and rounded,
+ * PRODUCT[127 + n] = (n * n + 2^(NET_SHIFT + 1)) >> (NET_SHIFT + 2), n from -127 to
+ * 254, so the score is that of the table and not of a multiplication. v is a
  * constant, so the 6502 needs two table bases per unit and a in an index register.
  *
  * Ranges: test_eval works out from the weights that no accumulator can leave
  * int16_t and that the score stays within 10000, so eval() needs no limit
- * (test_net_bounds). With NET_SHIFT 6 the score does so for any 8-bit weights: 32
- * terms of at most 252 and a bias of at most 400. The entries of PRODUCT then fit
- * a byte. */
+ * (test_net_bounds). With NET_SHIFT 6 the score does so for any weights from -127
+ * to 127: 32 terms of at most 252 and a bias of at most 400. An output weight of
+ * -128 would read outside PRODUCT; test_eval rejects it. The entries of PRODUCT
+ * then fit a byte. */
 #include "position.h"
 
 #include <string.h>

@@ -190,7 +190,14 @@ cannot be compared. On the same validation positions:
 | 8, second | 0.48490 | 0.48198 |
 | 16, second | 0.48398 | 0.48086 |
 
-The hand evaluation was fitted to round 3 only, so this favours the networks a little.
+The comparison with the hand evaluation is biased both ways, by amounts not measured. For the
+networks: they were fitted to games of all three rounds (the second ones also to those of the
+fourth set), the hand evaluation to round 3 only. For the hand evaluation: its fit made its own
+90% split of round 3, so it has seen 89% of the round 3 games in these validation sets, while no
+network was fitted to any game in them.
+
+The row of the hand evaluation needs a fresh build of `EVAL=hand`: the binary kept from round 3
+predates the `evaluate` command.
 
 ### How the settings were chosen
 
