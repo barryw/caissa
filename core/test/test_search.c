@@ -2,6 +2,13 @@
  *
  * search.c is included, not linked, so that two tests can reach its table and
  * its move bounds. */
+#include "eval.h"
+
+/* No evaluation here comes near the clamps of evaluate(), so a test can force a score. */
+static int16_t forced_eval;
+static int16_t eval_or_forced(const struct Position *p) { return forced_eval ? forced_eval : eval(p); }
+#define eval(p) eval_or_forced(p)
+
 #include "../model/search.c"
 #include "oracle.h"
 
@@ -558,7 +565,7 @@ static void test_table_with_checks(void)
         }
     }
     printf("table with checks: %d of %d scores differ\n", differ, positions);
-    CHECK(differ <= N / 50);
+    CHECK(differ <= N / 100);
 }
 
 /* ---- storage and state ---- */
@@ -696,6 +703,15 @@ static void test_bare_king(void)
     CHECK(evaluate() >= -10000);
     p.side = WHITE;
     CHECK(evaluate() <= 10000);
+
+    /* The clamps: the sum stays within 10,000 whatever eval() says. */
+    p = from_fen("7k/8/7K/8/8/8/8/Q7 b - - 0 1");
+    forced_eval = -10000;
+    CHECK(evaluate() == -10000);
+    p.side = WHITE;
+    forced_eval = 10000;
+    CHECK(evaluate() == 10000);
+    forced_eval = 0;
 
     /* Nothing changes as long as both sides have more than a king, and everything is
      * the same for both colours. */
@@ -908,6 +924,7 @@ static void test_nullmove(void)
         last_pass.ply = 0;
         run_fresh(&p, (Limits){ .nodes = 20000, .stop = see_pass_score });
     }
+    CHECK((ended_by_pass > 0) == nullmove);
 }
 
 /* Depth 2 sees a mate by two quiet checks, a mate at depth 3, only if checks are
@@ -1098,6 +1115,12 @@ static void test_lmp(void)
     node.checked[1] = true;
     CHECK(!enough_tried(1));
     node.checked[1] = false;
+
+    /* Nothing is left out where a line of MAX_PLY half-moves could reach 100. */
+    p.halfmove = 100 - MAX_PLY + p.ply - 1;
+    CHECK(fifty_out_of_reach() && enough_tried(1) == lmp);
+    p.halfmove++;
+    CHECK(!fifty_out_of_reach() && !enough_tried(1));
     p.halfmove = 99;
     CHECK(!enough_tried(1));
 }

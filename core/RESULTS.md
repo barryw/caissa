@@ -427,8 +427,10 @@ off: +900 =310 -790, 52.8% (50.6% to 54.9%), +19 Elo. It stays.
 `net8` did not win all of them. `evaluate()` in `search.c` now adds to the evaluation, only there,
 64 for every step the bare king is from the centre and 32 for every step the kings are nearer to each
 other (at most 768 together), and gives 0 when the pieces cannot force mate. These two weights were
-the largest of four settings tried on the endings below; a fixed value per piece instead of the
-network's evaluation did as well but was not needed.
+the largest of four settings tried on the endings below. A fixed value per piece instead of the
+network's evaluation did better where it differed, but was not needed: with 32 and 16, or 16 and 8,
+bishop and knight won 57 and 59 games against 47 of 100, and the longest win with two bishops took
+29 and 32 moves against 43.
 
 Each ending: the engine against itself from 100 random legal positions, 1,750 nodes, the side with the
 pieces to move. Games won:
