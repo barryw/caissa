@@ -41,6 +41,9 @@ $(B)/san_test_%: test/test_%.c test/oracle.h $(MODEL_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SANITIZE) $(INCLUDES) $< $(MODEL) -o $@
 
+# test_search includes search.c itself.
+$(B)/test_search $(B)/san_test_search: MODEL := $(filter-out model/search.c,$(MODEL))
+
 test: build
 	@for t in $(C_TESTS); do $$t || exit 1; done
 	$(PY) -m pytest test -q

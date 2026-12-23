@@ -9,7 +9,10 @@
 #include <string.h>
 
 #define INFINITE 30001                       /* beyond every score */
-#define MATE_FOUND (MATE_SCORE - MAX_PLY)    /* scores from here on are mates */
+/* Scores from here on are mates: no evaluation reaches it. A mate read from the
+ * table can end more than MAX_PLY half-moves from the root, so MAX_PLY gives no
+ * tighter bound. */
+#define MATE_FOUND 20000
 
 uint32_t search_no_room;
 
@@ -19,7 +22,8 @@ uint32_t search_no_room;
  *
  *   0-2  hash bits 8 to 31
  *   3    bound in bits 6-7 (0 = empty), depth in bits 0-5
- *   4-5  best move, 0 when none raised alpha
+ *   4-5  move: the last to raise alpha, else the hash move the node began with
+ *        (an upper bound keeps the old one), 0 when there was neither
  *   6-7  score; a mate counts from this node, not from the root
  *
  * Replacement: always. Only nodes with depth left read or write the table, and
@@ -120,19 +124,24 @@ static const uint8_t MOST_MOVES[7] = { 0, 4, 8, 13, 14, 27, 8 };
 #define MOST_PAWN_MOVES 12
 #define MOST_MOVES_EVER 321     /* nine queens, two each of the others, a king */
 
+/* The bound for the piece of the side to move that stands on sq. */
+static uint8_t most_moves(uint8_t sq, uint8_t type)
+{
+    uint8_t seventh = pos->side == WHITE ? 0x60 : 0x10;
+
+    return type == PAWN && (sq & 0x70) == seventh ? MOST_PAWN_MOVES : MOST_MOVES[type];
+}
+
 /* Is there room from start on for every move of this position, whatever they
  * are? Decided before any is written, so the storage cannot overrun. */
 static bool has_room(uint16_t start)
 {
     uint16_t most = 0;
-    uint8_t seventh = pos->side == WHITE ? 0x60 : 0x10;
 
     if (STORAGE_MOVES - start >= MOST_MOVES_EVER) return true;
     for (uint8_t i = 0; i < 16; i++) {
-        uint8_t sq = pos->list_sq[pos->side][i], type;
-        if (sq == NONE) continue;
-        type = PIECE_TYPE(pos->list_piece[pos->side][i]);
-        most += type == PAWN && (sq & 0x70) == seventh ? MOST_PAWN_MOVES : MOST_MOVES[type];
+        uint8_t sq = pos->list_sq[pos->side][i];
+        if (sq != NONE) most += most_moves(sq, PIECE_TYPE(pos->list_piece[pos->side][i]));
     }
     return STORAGE_MOVES - start >= most;
 }

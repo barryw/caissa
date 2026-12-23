@@ -1,7 +1,9 @@
-/* Search tests. Nothing here depends on the seed evaluation beyond material order. */
-#include "moves.h"
+/* Search tests. Nothing here depends on the seed evaluation beyond material order.
+ *
+ * search.c is included, not linked, so that two tests can reach its table and
+ * its move bounds. */
+#include "../model/search.c"
 #include "oracle.h"
-#include "search.h"
 
 static int all_legal(Position *p, Move *out)
 {
@@ -104,6 +106,22 @@ static void test_mates_from_the_table(void)
         CHECK(run_fresh(&next, (Limits){ .depth = 3 }).score == MATE_SCORE - 3);
         CHECK(run(&p, (Limits){ .depth = 2 }).score == 4 - MATE_SCORE);
     }
+}
+
+/* A mate stored deep in the tree can be more than MAX_PLY half-moves from the
+ * root that found it, and is still a mate counted from its node. No short game
+ * gives such an entry, so it is put in the table by hand. */
+static void test_long_mate_in_the_table(void)
+{
+    Position p = from_fen("5K2/8/3p1qb1/8/1k6/8/8/8 w - - 0 1");     /* one legal move */
+    Move only = run_fresh(&p, (Limits){ .depth = 1 }).best;
+
+    search_clear();
+    pos_make(&p, only);
+    /* Mated 40 half-moves from a root 30 plies above, 10 from here. */
+    table_store(p.hash, 30, 1, BOUND_EXACT, 0, 40 - MATE_SCORE);
+    pos_unmake(&p);
+    CHECK(run(&p, (Limits){ .depth = 2 }).score == MATE_SCORE - 11);
 }
 
 static void test_no_legal_moves(void)
@@ -460,6 +478,46 @@ static void test_move_storage(void)
     CHECK(search_no_room > 0);
 }
 
+/* Counts the generated moves of each piece against the bound has_room gives it. */
+static void check_move_bounds(Position *p, int *most_seventh)
+{
+    Move moves[MAX_MOVES];
+    int n = gen_captures(p, moves), count[128] = { 0 };
+
+    n += gen_quiets(p, moves + n);
+    for (int i = 0; i < n; i++) count[move_from(moves[i])]++;
+    pos = p;
+    for (int sq = 0; sq < 128; sq++) {
+        if (!count[sq]) continue;
+        CHECK(count[sq] <= most_moves(sq, PIECE_TYPE(p->board[sq])));
+        if (PIECE_TYPE(p->board[sq]) == PAWN && sq >> 4 == (p->side == WHITE ? 6 : 1)
+            && count[sq] > *most_seventh)
+            *most_seventh = count[sq];
+    }
+}
+
+static void test_move_bounds(void)
+{
+    static const char *const FENS[] = {     /* a pawn with two captures and a push */
+        "1r1rk3/2P5/8/8/8/8/8/4K3 w - - 0 1", "4k3/8/8/8/8/8/2p5/1R1RK3 b - - 0 1",
+    };
+    for (size_t i = 0; i < sizeof FENS / sizeof *FENS; i++) {
+        Position p = from_fen(FENS[i]);
+        int most = 0;
+        check_move_bounds(&p, &most);
+        CHECK(most == 12);
+    }
+    for (int game = 0; game < 300; game++) {
+        Position p = from_fen(PERFT[game % N_PERFT].fen);
+        Move moves[MAX_MOVES];
+        int most = 0;
+        for (int move = 0, n; move < 80 && (n = all_legal(&p, moves)); move++) {
+            check_move_bounds(&p, &most);
+            pos_commit(&p, moves[rnd(n)]);
+        }
+    }
+}
+
 static bool same_result(Result a, Result b)
 {
     return a.best == b.best && a.score == b.score && a.nodes == b.nodes && a.depth == b.depth;
@@ -495,6 +553,7 @@ int main(void)
 {
     test_mates();
     test_mates_from_the_table();
+    test_long_mate_in_the_table();
     test_no_legal_moves();
     test_limits();
     test_interrupted_iteration();
@@ -504,6 +563,7 @@ int main(void)
     test_fifty_moves();
     test_minimax();
     test_table_keeps_the_score();
+    test_move_bounds();
     test_move_storage();
     test_reproducible();
     test_options();
