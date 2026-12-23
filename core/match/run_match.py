@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Paired match: every opening is played twice with colours swapped.
+
+    run_match.py A B --openings FILE --offset N --count N [--workers 8]
+                 [--sprt LO HI] [--out DIR]
+
+Scores are from A's side. Engine specs: see engines.py. Writes games.pgn and
+result.json into DIR; exits 2 if the run is void.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import statistics
+import sys
+import time
+from concurrent.futures import (FIRST_COMPLETED, ProcessPoolExecutor,
+                                ThreadPoolExecutor, wait)
+from pathlib import Path
+
+import chess
+import chess.pgn
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from engines import make_engine  # noqa: E402
+from make_openings import load_openings  # noqa: E402
+
+VALUES = {chess.PAWN: 100, chess.KNIGHT: 300, chess.BISHOP: 300,
+          chess.ROOK: 500, chess.QUEEN: 900}
+ADJUDICATE_CP, ADJUDICATE_PLIES, MAX_PLIES = 500, 10, 300
+MAX_REPLACED = .05
+Z95 = 1.959964
+
+
+class Void(Exception):
+    """An opponent we cannot blame or score (Colossus stall)."""
+
+
+def material(board: chess.Board) -> int:
+    return sum(v * (len(board.pieces(p, chess.WHITE)) - len(board.pieces(p, chess.BLACK)))
+               for p, v in VALUES.items())
+
+
+def game_end(board: chess.Board, streak: int) -> tuple[str, str] | None:
+    """(result, reason) if the game is over; streak is signed, + for White."""
+    outcome = board.outcome()       # mate, stalemate, material, 5-fold, 75 moves
+    if outcome:
+        return outcome.result(), outcome.termination.name.lower()
+    if board.is_repetition(3):      # has occurred; can_claim_draw() looks ahead
+        return "1/2-1/2", "threefold"
+    if board.is_fifty_moves():
+        return "1/2-1/2", "fifty moves"
+    if abs(streak) >= ADJUDICATE_PLIES:
+        return ("1-0" if streak > 0 else "0-1"), "material"
+    if len(board.move_stack) >= MAX_PLIES:
+        return "1/2-1/2", "300 half-moves"
+    return None
+
+
+def play_game(white, black, opening: list[str], fen: str | None = None) -> dict:
+    """Play one game; raises Void if an engine that cannot lose by failure fails."""
+    board = chess.Board(fen) if fen else chess.Board()
+    for uci in opening:
+        board.push_uci(uci)
+    sides = {chess.WHITE: white, chess.BLACK: black}
+    costs = {chess.WHITE: [], chess.BLACK: []}
+    streak = 0
+
+    def done(result, reason):
+        return {"result": result, "reason": reason, "plies": len(board.move_stack),
+                "board": board, "white_costs": costs[chess.WHITE],
+                "black_costs": costs[chess.BLACK]}
+
+    def call(colour, method, *args):
+        engine = sides[colour]
+        try:
+            return getattr(engine, method)(*args)
+        except engine.void_errors as e:
+            raise Void(f"{type(e).__name__}: {e}") from e
+
+    def forfeit(colour, why):
+        return done("0-1" if colour == chess.WHITE else "1-0", why)
+
+    colour = chess.WHITE
+    try:
+        for colour in sides:
+            call(colour, "new_game", opening, *([fen] if fen else []))
+        while True:
+            end = game_end(board, streak)
+            if end:
+                return done(*end)
+            colour = board.turn
+            move, cost = call(colour, "go")
+            costs[colour].append(cost)
+            if move not in board.legal_moves:
+                return forfeit(colour, f"illegal move {move.uci()}")
+            board.push(move)
+            balance = material(board)
+            if balance >= ADJUDICATE_CP:
+                streak = max(streak, 0) + 1
+            elif balance <= -ADJUDICATE_CP:
+                streak = min(streak, 0) - 1
+            else:
+                streak = 0
+            if not game_end(board, streak):
+                colour = board.turn
+                call(colour, "push", move.uci())
+    except Void:
+        raise
+    except Exception as e:
+        if sides[colour].void_errors:
+            raise                   # a bug here, not a result
+        return forfeit(colour, f"crash: {type(e).__name__}: {e}")
+
+
+def score_stats(w: int, d: int, l: int) -> dict:
+    """Score, 95% Wilson interval and Elo (None if the score is 0 or 1)."""
+    n = w + d + l
+    if not n:
+        return {"score": None, "lo95": None, "hi95": None, "elo": None}
+    p = (w + d / 2) / n
+    centre = p + Z95 ** 2 / (2 * n)
+    half = Z95 * math.sqrt(p * (1 - p) / n + Z95 ** 2 / (4 * n * n))
+    scale = 1 + Z95 ** 2 / n
+    elo = -400 * math.log10(1 / p - 1) if 0 < p < 1 else None
+    return {"score": p, "lo95": max(0.0, (centre - half) / scale),
+            "hi95": min(1.0, (centre + half) / scale), "elo": elo}
+
+
+def sprt(w, d, l, lo, hi, alpha=.05, beta=.05) -> str:
+    """Trinomial GSPRT of elo=hi ("accept") against elo=lo ("reject")."""
+    games = w + d + l
+    w, d, l = w + .5, d + .5, l + .5        # keeps the variance above zero
+    n = w + d + l
+    mean = (w + d / 2) / n
+    variance = (w + d / 4) / n - mean ** 2
+    s0, s1 = (1 / (1 + 10 ** (-elo / 400)) for elo in (lo, hi))
+    llr = games * (s1 - s0) * (2 * mean - s0 - s1) / (2 * variance)
+    if llr >= math.log((1 - beta) / alpha):
+        return "accept"
+    if llr <= math.log(beta / (1 - alpha)):
+        return "reject"
+    return "continue"
+
+
+_engines: tuple = ()
+
+
+def _init(make, a, b):
+    global _engines
+    _engines = (make(a), make(b))
+
+
+def _pgn(game: dict, names: list[str], index: int, number: int) -> str:
+    pgn = chess.pgn.Game.from_board(game.pop("board"))
+    pgn.headers.update({"Event": "match", "Round": f"{index}.{number}",
+                        "White": names[0], "Black": names[1],
+                        "Result": game["result"], "Termination": game["reason"]})
+    return f"{pgn}\n\n"
+
+
+def _play_pair(index: int, opening: list[str], names: tuple[str, str]) -> dict:
+    """Both colours of one opening, or the reason it must be replaced."""
+    before = [e.counters() for e in _engines]
+    games, stall = [], None
+    try:
+        for number, a_white in enumerate((True, False), 1):
+            order = (0, 1) if a_white else (1, 0)
+            game = play_game(*(_engines[i] for i in order), opening)
+            game["a_white"] = a_white
+            game["pgn"] = _pgn(game, [names[i] for i in order], index, number)
+            games.append(game)
+    except Void as e:
+        stall = str(e)
+    counters = {}
+    for engine, old in zip(_engines, before):
+        for key, value in engine.counters().items():
+            counters[key] = counters.get(key, 0) + value - old[key]
+    return {"index": index, "games": games, "stall": stall, "counters": counters}
+
+
+def _cost(values: list[int]) -> dict:
+    if not values:
+        return {"moves": 0, "total": 0, "median": None, "mean": None, "max": None}
+    return {"moves": len(values), "total": sum(values),
+            "median": statistics.median(values),
+            "mean": round(statistics.fmean(values)), "max": max(values)}
+
+
+def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int,
+              workers: int = 8, sprt_bounds=None, out: Path | None = None,
+              make=make_engine) -> dict:
+    if count < 1 or offset + count > len(openings):
+        raise ValueError(f"need openings {offset}..{offset + count - 1}, "
+                         f"file has {len(openings)}")
+    out = Path(out or Path(__file__).resolve().parents[1] / "build" / "match")
+    out.mkdir(parents=True, exist_ok=True)
+    for spec in (a, b):
+        make(spec).close()      # bad spec or failed build: stop before playing
+    started = time.time()
+    queue, spare = list(range(offset, offset + count)), offset + count
+    pairs, replaced, verdict, void = [], [], None, None
+    counters = {"retypes": 0, "best_line": 0}
+    wdl = [0, 0, 0]
+    pool_type = ThreadPoolExecutor if workers == 1 else ProcessPoolExecutor
+    with pool_type(workers, initializer=_init, initargs=(make, a, b)) as pool, \
+            open(out / "games.pgn", "w") as pgn:
+        running = set()
+        while True:
+            while queue and len(running) < workers and not (void or verdict):
+                i = queue.pop(0)
+                running.add(pool.submit(_play_pair, i, openings[i], (a, b)))
+            if not running:
+                break
+            finished, running = wait(running, return_when=FIRST_COMPLETED)
+            for future in finished:
+                pair = future.result()
+                for key, value in pair["counters"].items():
+                    counters[key] += value
+                if pair["stall"]:
+                    replaced.append({"opening": pair["index"], "reason": pair["stall"]})
+                    if len(replaced) > MAX_REPLACED * count:
+                        void = f"{len(replaced)} of {count} openings replaced"
+                    elif spare >= len(openings):
+                        void = "no openings left to replace a stalled one"
+                    else:
+                        queue.append(spare)
+                        spare += 1
+                    continue
+                pairs.append(pair)
+                for game in pair["games"]:
+                    pgn.write(game.pop("pgn"))
+                    points = {"1-0": 1, "0-1": -1, "1/2-1/2": 0}[game["result"]]
+                    points = points if game["a_white"] else -points
+                    wdl[1 - points] += 1
+                pgn.flush()
+                print(f"{len(pairs)}/{count} pairs  +{wdl[0]} ={wdl[1]} -{wdl[2]}"
+                      f"  replaced {len(replaced)}", file=sys.stderr, flush=True)
+                if sprt_bounds and not verdict:
+                    v = sprt(*wdl, *sprt_bounds)
+                    verdict = None if v == "continue" else v
+        if workers == 1:
+            for engine in pool.submit(lambda: _engines).result():
+                engine.close()
+    pairs.sort(key=lambda p: p["index"])
+    a_costs, b_costs, games = [], [], []
+    for pair in pairs:
+        for game in pair["games"]:
+            white, black = game.pop("white_costs"), game.pop("black_costs")
+            a_costs += white if game["a_white"] else black
+            b_costs += black if game["a_white"] else white
+            games.append({"opening": pair["index"], **game})
+    result = {
+        "a": a, "b": b, "w": wdl[0], "d": wdl[1], "l": wdl[2],
+        **score_stats(*wdl),
+        "sprt": (verdict or "continue") if sprt_bounds else None,
+        "void": void is not None, "void_reason": void,
+        "openings_used": [p["index"] for p in pairs],
+        "replaced": sorted(replaced, key=lambda r: r["opening"]),
+        **counters,
+        "a_cost": _cost(a_costs), "b_cost": _cost(b_costs),
+        "seconds": round(time.time() - started, 1), "games": games,
+    }
+    (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
+    return result
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("a")
+    p.add_argument("b")
+    p.add_argument("--openings", type=Path, required=True)
+    p.add_argument("--offset", type=int, default=0)
+    p.add_argument("--count", type=int, required=True)
+    p.add_argument("--workers", type=int, default=8, choices=range(1, 9))
+    p.add_argument("--sprt", type=float, nargs=2, metavar=("LO", "HI"))
+    p.add_argument("--out", type=Path)
+    args = p.parse_args()
+    r = run_match(args.a, args.b, load_openings(args.openings), args.offset,
+                  args.count, args.workers, args.sprt, args.out)
+    if r["void"]:
+        print(f"VOID: {r['void_reason']}")
+    print(json.dumps({k: v for k, v in r.items() if k not in ("games", "openings_used")},
+                     indent=1))
+    sys.exit(2 if r["void"] else 0)
+
+
+if __name__ == "__main__":
+    main()

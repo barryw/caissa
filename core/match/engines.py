@@ -1,0 +1,200 @@
+"""Engines the match runner can pit against each other.
+
+Specs: colossus | colossus:long | old:NODES | oldfull:DEPTH |
+model:BINARY:NODES[:option=value,...]
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+
+import chess
+
+from colossus import ColossusGame, ColossusStall
+
+CORE = Path(__file__).resolve().parents[1]
+SRC = CORE.parent / "src"
+BUILD = CORE / "build"
+OLD_DEPTH = 6           # the maximum in the C64 build
+MOVE_TIMEOUT = 600      # seconds; a hung engine counts as crashed
+# $B468..$B46F time control for colossus:long; the default level is left alone.
+LONG_POKES = ((0xB468, 0), (0xB469, 2), (0xB46A, 0), (0xB46E, 2), (0xB46F, 0))
+
+
+class Engine:
+    """One side of a game. go() plays a move on self.board; push() is the
+    opponent's. Subclasses implement _search() -> (uci, cost)."""
+
+    void_errors: tuple[type[Exception], ...] = ()  # voids the game, no loss
+    unit = "nodes"
+
+    def new_game(self, opening: list[str], fen: str | None = None) -> None:
+        self.fen = fen
+        self.board = chess.Board(fen) if fen else chess.Board()
+        for uci in opening:
+            self.board.push_uci(uci)
+
+    def go(self) -> tuple[chess.Move, int]:
+        uci, cost = self._search()
+        move = chess.Move.from_uci(uci)
+        if move in self.board.legal_moves:      # the runner scores illegal ones
+            self.board.push(move)
+        return move, cost
+
+    def push(self, uci: str) -> None:
+        self.board.push_uci(uci)
+
+    def counters(self) -> dict[str, int]:
+        return {}
+
+    def close(self) -> None:
+        pass
+
+
+class ColossusEngine(Engine):
+    """Cost is emulated 6502 cycles."""
+
+    void_errors = (ColossusStall, RuntimeError, OSError)
+    unit = "cycles"
+
+    def __init__(self, pokes: tuple[tuple[int, int], ...] = ()) -> None:
+        self.pokes = pokes
+        self.game = None
+        self._done = {"retypes": 0, "best_line": 0}
+
+    def new_game(self, opening, fen=None):
+        if fen:
+            raise ValueError("Colossus can only start from the initial position")
+        self.close()
+        self.game = ColossusGame(opening, pokes=self.pokes)
+
+    @property
+    def board(self):
+        return self.game.board
+
+    def go(self):
+        return self.game.reply()
+
+    def push(self, uci):
+        self.game.push(uci)
+
+    def counters(self):
+        return {k: n + (getattr(self.game, k) if self.game else 0)
+                for k, n in self._done.items()}
+
+    def close(self):
+        if self.game:
+            self._done = self.counters()
+            self.game.close()
+            self.game = None
+
+
+def build_old(selective: bool) -> Path:
+    """Old Caissa as its C64 build behaves, compiled into core/build/."""
+    name = "selective" if selective else "fullwidth"
+    out = BUILD / f"old_{name}"
+    sources = [SRC / f for f in ("board.c", "movegen.c", "eval.c",
+                                 f"search_{name}.c", "egtb.c")]
+    wrapper = CORE / "match" / "old_nobook.c"           # includes cref.c
+    sources.append(wrapper)
+    inputs = sources + list(SRC.glob("*.h")) + list(SRC.glob("*.inc"))
+    inputs.append(CORE.parent / "apps" / "cli" / "cref.c")
+    if out.exists() and out.stat().st_mtime >= max(p.stat().st_mtime for p in inputs):
+        return out
+    BUILD.mkdir(exist_ok=True)
+    flags = ["-DCREF_SEARCH_SELECTIVE=1"] if selective else []
+    with tempfile.TemporaryDirectory(dir=BUILD) as tmp:  # workers may race
+        binary = Path(tmp) / out.name
+        subprocess.run(["cc", "-O3", "-w", "-D__mos__", *flags, f"-I{SRC}",
+                        *map(str, sources), "-o", str(binary), "-lm"], check=True)
+        os.replace(binary, out)
+    return out
+
+
+class OldEngine(Engine):
+    """The shipped Caissa with its book off. It is given a FEN only, so no game
+    history: it cannot see repetitions. Cost is nodes + quiescence nodes, what
+    CAISSA_NODE_BUDGET charges."""
+
+    def __init__(self, selective: bool, depth: int, nodes: int = 0) -> None:
+        self.binary = build_old(selective)
+        self.depth = depth
+        self.env = {k: v for k, v in os.environ.items() if k != "CAISSA_NODE_BUDGET"}
+        if nodes:
+            self.env["CAISSA_NODE_BUDGET"] = str(nodes)
+
+    def _search(self):
+        out = subprocess.run(
+            [str(self.binary), "bestmove", self.board.fen(), str(self.depth)],
+            env=self.env, capture_output=True, text=True, check=True,
+            timeout=MOVE_TIMEOUT).stdout.split()
+        return out[1], sum(int(out[out.index(k) + 1]) for k in ("nodes", "qnodes"))
+
+
+class ModelEngine(Engine):
+    """A long-lived process speaking the model line protocol."""
+
+    def __init__(self, binary: str, nodes: int, options: dict[str, str]) -> None:
+        self.binary = binary
+        self.depth = options.pop("depth", None)   # part of "go", not an option
+        self.nodes, self.options = nodes, options
+        self.proc = None
+
+    def _send(self, line: str) -> None:
+        self.proc.stdin.write(line + "\n")
+        self.proc.stdin.flush()
+
+    def new_game(self, opening, fen=None):
+        super().new_game(opening, fen)
+        if self.proc is None or self.proc.poll() is not None:
+            self.close()                        # reap a dead one
+            self.proc = subprocess.Popen([self.binary], stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, text=True)
+            for name, value in self.options.items():
+                self._send(f"option {name} {value}")
+        self._send("new")
+
+    def _search(self):
+        start = f"fen {self.fen}" if self.fen else "startpos"
+        moves = " ".join(m.uci() for m in self.board.move_stack)
+        self._send(f"position {start}" + (f" moves {moves}" if moves else ""))
+        self._send(f"go nodes {self.nodes}"
+                   + (f" depth {self.depth}" if self.depth else ""))
+        timer = threading.Timer(MOVE_TIMEOUT, self.proc.kill)
+        timer.start()
+        try:
+            reply = self.proc.stdout.readline().split()
+        finally:
+            timer.cancel()
+        if len(reply) < 2 or reply[0] != "move":
+            self.proc.kill()                      # out of step: restart next game
+            self.proc.wait()
+            raise RuntimeError(f"bad reply from {self.binary}: {reply}")
+        return reply[1], int(reply[reply.index("nodes") + 1])
+
+    def close(self):
+        if self.proc:
+            try:                                # tolerates a dead process
+                self.proc.communicate("quit\n", timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.communicate()
+            self.proc = None
+
+
+def make_engine(spec: str) -> Engine:
+    kind, _, rest = spec.partition(":")
+    if kind == "colossus" and rest in ("", "long"):
+        return ColossusEngine(LONG_POKES if rest else ())
+    if kind == "old":
+        return OldEngine(True, OLD_DEPTH, nodes=int(rest))
+    if kind == "oldfull":
+        return OldEngine(False, int(rest))
+    if kind == "model":
+        binary, nodes, *options = rest.split(":")
+        pairs = options[0].split(",") if options else []
+        return ModelEngine(binary, int(nodes), dict(p.split("=", 1) for p in pairs))
+    raise ValueError(f"unknown engine spec {spec!r}")

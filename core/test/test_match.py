@@ -1,0 +1,238 @@
+import json
+import sys
+from pathlib import Path
+
+import chess
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
+import engines  # noqa: E402
+import run_match  # noqa: E402
+from run_match import play_game, score_stats, sprt  # noqa: E402
+
+SHUFFLE = "g1f3 g8f6 f3g1 f6g8".split()
+
+
+class Fake(engines.Engine):
+    """Plays a script; `script` is shared by both sides, indexed by ply."""
+
+    def __init__(self, script):
+        self.script = script
+
+    def new_game(self, opening, fen=None):
+        self.board = chess.Board(fen) if fen else chess.Board()
+        for u in opening:
+            self.board.push_uci(u)
+        self.start = len(self.board.move_stack)
+
+    def go(self):
+        item = self.script[len(self.board.move_stack) - self.start]
+        if isinstance(item, Exception):
+            raise item
+        move = chess.Move.from_uci(item)
+        if move in self.board.legal_moves:
+            self.board.push(move)
+        return move, 10
+
+    def push(self, uci):
+        self.board.push_uci(uci)
+
+
+class Random(Fake):
+    """First legal move that does not capture or push a pawn."""
+
+    def __init__(self):
+        super().__init__(None)
+
+    def go(self):
+        moves = sorted(self.board.legal_moves, key=chess.Move.uci)
+        move = next((m for m in moves if not self.board.is_zeroing(m)), moves[0])
+        self.board.push(move)
+        return move, 10
+
+
+def play(script, opening=(), fen=None):
+    return play_game(Fake(script), Fake(script), list(opening), fen=fen)
+
+
+# White wins a rook on the first move; the kings then walk without repeating.
+ROOK_UP = "4k3/8/8/8/8/8/r7/R3K3 w - - 0 1"
+WALK = "a1a2 e8d8 e1e2 d8c8 e2e3 c8b8 e3e4 b8c7 e4d4 c7d6 d4c4".split()
+
+
+def test_material_adjudication_needs_ten_half_moves():  # +500cp for 9 half-moves: play on; for 10: win
+    # asked for a tenth move after 9 half-moves: the script's crash shows that
+    game = play(WALK[:9] + [RuntimeError("still playing")], fen=ROOK_UP)
+    assert game["reason"].startswith("crash") and game["plies"] == 9
+    game = play(WALK[:10], fen=ROOK_UP)
+    assert (game["result"], game["reason"], game["plies"]) == ("1-0", "material", 10)
+
+
+def test_300_half_moves_is_a_draw(monkeypatch):
+    for name in ("is_repetition", "is_fifty_moves", "is_fivefold_repetition",
+                 "is_seventyfive_moves"):
+        monkeypatch.setattr(chess.Board, name, lambda *a: False)
+    game = play_game(Random(), Random(), [])
+    assert (game["result"], game["reason"], game["plies"]) == ("1/2-1/2", "300 half-moves", 300)
+
+
+def test_threefold_and_fifty_move_draws():
+    # the start position occurs for the third time after 8 half-moves, no earlier
+    game = play(SHUFFLE * 2)
+    assert (game["result"], game["reason"], game["plies"]) == ("1/2-1/2", "threefold", 8)
+    game = play(["e1e2"], fen="4k3/8/8/8/8/8/8/R3K3 w - - 99 80")
+    assert (game["result"], game["reason"]) == ("1/2-1/2", "fifty moves")
+    game = play([], opening=SHUFFLE * 2)  # over before anyone is asked
+    assert game["plies"] == 8
+
+
+def test_checkmate_beats_fifty_moves():
+    game = play(["a1a8"], fen="6k1/5ppp/8/8/8/8/8/R3K3 w - - 99 80")
+    assert (game["result"], game["reason"]) == ("1-0", "checkmate")
+
+
+def test_illegal_move_by_our_engine_is_a_loss():
+    assert play(["e2e5"])["result"] == "0-1"
+    assert play(["e2e4", "e2e4"])["result"] == "1-0"
+    crash = play([RuntimeError("boom")])
+    assert crash["result"] == "0-1" and "boom" in crash["reason"]
+
+
+class Stalls(Random):
+    """An opponent like Colossus: cannot read its move on some openings."""
+
+    void_errors = (engines.ColossusStall,)
+
+    def __init__(self, bad):
+        super().__init__()
+        self.bad = bad
+
+    def new_game(self, opening):
+        super().new_game(opening)
+        self.opening, self.games = opening, getattr(self, "games", 0) + 1
+
+    def go(self):
+        # stall only as White, so the first game of the pair completes
+        if self.opening in self.bad and self.board.turn == chess.WHITE:
+            raise engines.ColossusStall("unreadable")
+        return super().go()
+
+
+OPENINGS = [[m.uci(), r] for m in chess.Board().legal_moves
+            for r in ("e7e5", "d7d5")]  # 40 distinct lines
+
+
+def fake_match(tmp_path, bad, count):
+    made = {"a": Random(), "b": Stalls(bad)}
+    return run_match.run_match("a", "b", OPENINGS, 0, count, workers=1,
+                               out=tmp_path, make=made.__getitem__)
+
+
+def test_stall_replaces_opening_for_both_colours(tmp_path):
+    result = fake_match(tmp_path, [OPENINGS[1]], 20)
+    assert [r["opening"] for r in result["replaced"]] == [1]
+    assert not result["void"]
+    assert result["w"] + result["d"] + result["l"] == 40
+    assert result["openings_used"] == [0, *range(2, 21)]
+    pgn = (tmp_path / "games.pgn").read_text()
+    assert pgn.count("[Event ") == 40 and '[Round "1.' not in pgn
+    assert json.loads((tmp_path / "result.json").read_text()) == result
+
+
+def test_over_five_percent_replacements_voids_run(tmp_path):
+    assert not fake_match(tmp_path, OPENINGS[:1], 20)["void"]   # exactly 5%
+    result = fake_match(tmp_path, OPENINGS[:2], 20)
+    assert result["void"] and len(result["replaced"]) == 2
+
+
+def test_score_stats():
+    s = score_stats(100, 0, 100)
+    assert s["score"] == .5 and .42 < s["lo95"] < .44 and .56 < s["hi95"] < .58
+    assert s["elo"] == 0
+    assert score_stats(3, 0, 0)["elo"] is None
+
+
+def test_sprt():
+    assert sprt(10, 10, 10, 0, 10) == "continue"
+    assert sprt(700, 200, 100, 0, 10) == "accept"
+    assert sprt(100, 200, 700, 0, 10) == "reject"
+    assert sprt(1, 0, 0, 0, 10) == "continue"   # all wins: no variance, no crash
+    assert sprt(50, 0, 0, 0, 10) == "accept"
+
+
+def test_parallel_run_matches_serial(tmp_path):
+    args = ("old:50", "old:50", [["e2e4", "e7e5"], ["d2d4", "d7d5"]], 0, 2)
+    one = run_match.run_match(*args, workers=1, out=tmp_path / "1")
+    two = run_match.run_match(*args, workers=2, out=tmp_path / "2")
+    assert [one[k] for k in "wdl"] == [two[k] for k in "wdl"]
+    assert one["w"] + one["d"] + one["l"] == 4 and one["l"] == one["w"]
+
+
+def test_old_engines_play_and_report_nodes():
+    for spec in ("old:400", "oldfull:2"):
+        e = engines.make_engine(spec)
+        e.new_game(["e2e4", "e7e5", "g1f3", "b8c6"])   # in the old book
+        move, cost = e.go()
+        assert e.board.peek() == move
+        assert cost > 100 and (spec != "old:400" or cost <= 400)  # searched, on budget
+        e.close()
+
+
+def test_colossus_against_old_in_both_colours():
+    ours, col = engines.make_engine("old:200"), engines.make_engine("colossus")
+    for white, black in ((ours, col), (col, ours)):
+        for e in (white, black):
+            e.new_game(["e2e4", "e7e5"])
+        for turn in range(4):
+            mover, other = (white, black) if turn % 2 == 0 else (black, white)
+            move, cost = mover.go()
+            other.push(move.uci())
+            assert cost > 0
+        assert ours.board.fen() == col.board.fen()
+    ours.close(), col.close()
+
+
+def test_colossus_long_pokes_the_time_control(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(engines, "ColossusGame",
+                        lambda opening, pokes: seen.setdefault("pokes", dict(pokes)))
+    engines.make_engine("colossus:long").new_game([])
+    assert seen["pokes"] == {0xB468: 0, 0xB469: 2, 0xB46A: 0, 0xB46E: 2, 0xB46F: 0}
+
+
+def test_model_engine_speaks_the_protocol(tmp_path):
+    log = tmp_path / "log"
+    fake = tmp_path / "model"
+    fake.write_text(f"""#!{sys.executable}
+import sys
+for line in sys.stdin:
+    open({str(log)!r}, "a").write(line)
+    if line.startswith("go"):
+        print("move e7e5 score -3 nodes 77 depth 4", flush=True)
+    if line == "quit\\n":
+        break
+""")
+    fake.chmod(0o755)
+    e = engines.make_engine(f"model:{fake}:500:tt=1,depth=4")
+    for _ in range(2):
+        e.new_game([])
+        e.push("e2e4")
+        assert e.go() == (chess.Move.from_uci("e7e5"), 77)
+    e.close()
+    once = ["new", "position startpos moves e2e4", "go nodes 500 depth 4"]
+    assert log.read_text().splitlines() == ["option tt 1", *once, *once, "quit"]
+
+
+def test_dead_model_is_a_loss_and_restarts(tmp_path):
+    fake = tmp_path / "model"
+    fake.write_text("#!/bin/sh\nread x\nexit 1\n")
+    fake.chmod(0o755)
+    e = engines.make_engine(f"model:{fake}:1")
+    for _ in range(2):
+        assert play_game(e, Random(), [])["result"] == "0-1"
+    e.close()
+
+
+def test_unknown_spec():
+    with pytest.raises(ValueError):
+        engines.make_engine("stockfish")
