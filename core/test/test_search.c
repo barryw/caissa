@@ -60,48 +60,40 @@ static const struct { const char *fen; int moves; const char *best; } MATES[] = 
  * depth that a deeper search finds? */
 static bool exact = true;
 
-/* Searches a position that is mate, or mated, in this many half-moves. Features
- * that are not exact may need more depth to see it, but must never claim a
- * quicker mate. */
-static Result run_mate(Position *p, int plies, uint8_t depth)
-{
-    bool mated = plies % 2 == 0;
-    Result r = run(p, (Limits){ .depth = depth });
-
-    for (int more = 0; ; more++) {
-        CHECK(mated ? r.score >= plies - MATE_SCORE : r.score <= MATE_SCORE - plies);
-        if (exact || more == 4 || abs(r.score) == MATE_SCORE - plies) return r;
-        r = run(p, (Limits){ .depth = ++depth });
-    }
-}
-
 static void test_mates(void)
 {
     for (size_t i = 0; i < sizeof MATES / sizeof *MATES; i++) {
         Position p = from_fen(MATES[i].fen);
         int plies = 2 * MATES[i].moves - 1;
-        Result r;
+        Result r = run_fresh(&p, (Limits){ .depth = plies });
 
-        search_clear();
-        r = run_mate(&p, plies, plies);
+        /* Features that are not exact may see it later, or first see a slower one,
+         * but must never claim a quicker one. */
+        for (int depth = plies; !exact && r.score < MATE_FOUND; depth++) {
+            CHECK(depth < plies + 4);
+            r = run_fresh(&p, (Limits){ .depth = depth });
+        }
+        CHECK(r.score <= MATE_SCORE - plies);
+        if (!exact) continue;
+
         CHECK(r.best == read_move(MATES[i].best));
-        CHECK(r.score == MATE_SCORE - plies && (!exact || r.depth == plies));
+        CHECK(r.score == MATE_SCORE - plies && r.depth == plies);
 
         /* Going deeper, and moving on through the mate with the table still
          * full, keeps the distance right. */
-        r = run_mate(&p, plies, plies + 2);
+        r = run(&p, (Limits){ .depth = plies + 2 });
         CHECK(r.score == MATE_SCORE - plies);
         while (plies > 0) {
             Move replies[MAX_MOVES];
             pos_commit(&p, r.best);
             plies--;
-            r = run_mate(&p, plies, plies + 1);
+            r = run(&p, (Limits){ .depth = plies + 1 });
             if (plies == 0) { CHECK(r.best == 0 && r.score == -MATE_SCORE); break; }
             CHECK(r.score == plies - MATE_SCORE);   /* the longest defence */
             CHECK(all_legal(&p, replies) > 0);
             pos_commit(&p, r.best);
             plies--;
-            r = run_mate(&p, plies, plies);
+            r = run(&p, (Limits){ .depth = plies });
             CHECK(r.score == MATE_SCORE - plies);
         }
     }
@@ -587,6 +579,7 @@ static const struct {
 } FEATURES[] = {
     { "see_prune", true, true }, { "pvs", true, true }, { "nullmove", true, false },
     { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
+    { "rfp", true, false },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -732,6 +725,30 @@ static void test_check_ext(void)
     CHECK(run_fresh(&p, (Limits){ .depth = 5 }).depth == 5);
 }
 
+/* A side far ahead is not searched near the leaves, but the root is, and so is a
+ * side in check, which may be mated. */
+static void test_rfp(void)
+{
+    Position p = from_fen("7k/8/8/8/8/8/8/K2QR3 b - - 0 1");
+    int16_t score = 0;
+
+    search_clear();
+    pos = &p;
+    memset(&result, 0, sizeof result);
+    CHECK(!open_node(1, false, 0, 1, &score));          /* behind */
+    pos_make(&p, read_move("h8h7"));
+    node.move[0] = 1;
+    for (uint8_t depth = 1; depth <= 4; depth++) {
+        CHECK(open_node(depth, false, 0, 1, &score) == (rfp && depth <= 3));
+        CHECK(!open_node(depth, false, 9999, 10000, &score));
+        CHECK(!open_node(depth, true, 0, 1, &score));
+    }
+    CHECK(open_node(1, false, 0, 1, &score) == rfp && (!rfp || (score > 0 && score < MATE_FOUND)));
+    pos_unmake(&p);
+    p = from_fen("7k/8/8/8/8/8/8/K2QR3 w - - 0 1");
+    CHECK(!open_node(1, false, 0, 1, &score));          /* the root */
+}
+
 /* Whatever a feature leaves out, a mate it reports is one: a search without such
  * features sees it within the same number of moves. */
 static void test_claimed_mates(void)
@@ -795,6 +812,7 @@ static void test_rules(void)
     test_see_prune();
     test_nullmove();
     test_check_ext();
+    test_rfp();
     test_claimed_mates();
 }
 

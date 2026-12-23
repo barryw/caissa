@@ -25,10 +25,12 @@ static uint8_t nullmove = 1;    /* a side that can afford to pass needs no searc
 static uint8_t killers = 1;     /* quiet moves that refuted a node of the same ply come early */
 static uint8_t history = 1;     /* then those that refuted nodes anywhere */
 static uint8_t check_ext = 1;   /* a move that gives check costs no depth */
+static uint8_t rfp = 1;         /* near the leaves, being far above beta is enough */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "pvs", &pvs }, { "nullmove", &nullmove },
     { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
+    { "rfp", &rfp },
 };
 
 bool search_set_option(const char *name, int value)
@@ -355,6 +357,10 @@ static bool may_pass(uint8_t depth, int16_t beta, bool checked)
         && eval(pos) >= beta && has_piece();
 }
 
+/* How far above beta the evaluation must be to end a node, by depth: about a pawn
+ * (75 with many pieces, 140 with few) for every ply that is not searched. */
+static const int16_t RFP_MARGIN[4] = { 0, 100, 200, 300 };
+
 /* Begins the node for the current position. True when its score is known
  * without trying a move; it is then in *score. */
 static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, int16_t *score)
@@ -398,6 +404,13 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
             }
         }
         if (!ply && result.best) hash_move = result.best;    /* whatever the table kept */
+        if (rfp && ply && !checked && depth <= 3) {
+            int16_t safe = eval(pos) - RFP_MARGIN[depth];
+            if (safe >= beta) {
+                *score = safe;
+                return true;
+            }
+        }
     } else if (!checked) {
         best = eval(pos);
         if (best >= beta) {
