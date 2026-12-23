@@ -27,11 +27,12 @@ static uint8_t history = 1;     /* then those that refuted nodes anywhere */
 static uint8_t check_ext = 1;   /* a move that gives check costs no depth */
 static uint8_t rfp = 1;         /* near the leaves, being far above beta is enough */
 static uint8_t futility = 1;    /* and far below alpha, quiet moves are not worth trying */
+static uint8_t lmp = 1;         /* nor are they after many that did not reach alpha */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "pvs", &pvs }, { "nullmove", &nullmove },
     { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
-    { "rfp", &rfp }, { "futility", &futility },
+    { "rfp", &rfp }, { "futility", &futility }, { "lmp", &lmp },
 };
 
 bool search_set_option(const char *name, int value)
@@ -160,6 +161,7 @@ static struct {
     bool raised[MAX_PLY];            /* alpha was raised here */
     bool narrow[MAX_PLY];            /* the move being searched has a window of 1 */
     bool futile[MAX_PLY];            /* quiet moves are left out unless they check or repeat */
+    uint8_t tried[MAX_PLY];          /* moves searched */
 } node;
 
 /* Move storage, shared by all plies. A node's moves follow its parent's. Moves
@@ -322,7 +324,7 @@ static Move next_move(void)
             break;
 
         case KNOWN_QUIETS:
-            if (node.end[ply] == node.losing[ply] || !find_best_quiet(ply))
+            if (node.futile[ply] || node.end[ply] == node.losing[ply] || !find_best_quiet(ply))
                 node.stage[ply] = QUIETS;
             /* fall through */
         case QUIETS:
@@ -372,6 +374,22 @@ static bool may_leave_out(Move m)
 
     return stage > KILLER_1 && stage <= QUIETS && !quiet_gives_check(pos, m)
         && !pos_would_repeat(pos, m);
+}
+
+/* Moves to search, by depth, before the quiet moves that are left become futile.
+ * A position has about 30 moves, and captures, killers and history put the few that
+ * matter first. */
+static const uint8_t LMP_MOVES[3] = { 0, 8, 12 };
+
+/* Not in a full window, where the score is wanted, and not while every move so far
+ * is mated: the next may not be. */
+static bool enough_tried(uint8_t ply)
+{
+    uint8_t depth = node.depth[ply];
+
+    return lmp && ply && depth && depth <= 2 && node.tried[ply] >= LMP_MOVES[depth]
+        && !node.checked[ply] && node.beta[ply] - node.alpha[ply] == 1
+        && node.best[ply] > -MATE_FOUND && pos->halfmove + depth < 100;
 }
 
 /* Begins the node for the current position. True when its score is known
@@ -447,6 +465,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
     node.futile[ply] = futile;
     node.checked[ply] = checked;
     node.raised[ply] = false;
+    node.tried[ply] = 0;
     return false;
 }
 
@@ -548,6 +567,7 @@ static bool iterate(uint8_t depth)
         }
         if (!scored) {
             Move m = next_move();
+            if (enough_tried(ply)) node.futile[ply] = true;
             if (m && node.futile[ply] && may_leave_out(m)) {
                 /* Not zero moves, which would be stalemate: one no better than alpha. */
                 if (node.best[ply] < node.alpha[ply]) node.best[ply] = node.alpha[ply];
@@ -563,6 +583,7 @@ static bool iterate(uint8_t depth)
                 if (!result.best) result.best = m;      /* better than none */
                 if (!may_search()) return false;
                 node.move[ply] = m;
+                node.tried[ply]++;
                 /* The first move has nothing to compare with yet. */
                 node.narrow[ply] = pvs && node.depth[ply] && node.best[ply] != -INFINITE;
                 pos_make(pos, m);

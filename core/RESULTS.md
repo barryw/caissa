@@ -377,21 +377,33 @@ of futile nodes were still sorted by history; that was wasted work and was dropp
 and rfp matches were played before a fix: both could hide a draw by the 50-move rule inside the
 remaining depth. They were not repeated. The fix left the depths below unchanged on 5,000 positions.
 
-**All together**, against the engine before the first of them, 1,000 fixed games from the same
+**After a fix at the root.** In all matches above from pvs on, a root move that beat the best one in
+a narrow window stayed the result even when searching it again refuted it. Fixed; the fixed engine
+against the one before, 1,000 fixed games, for information: +420 =165 -415, 50.2% (47.2% to 53.3%),
++2 Elo. The fault did more harm to a feature that prunes only in narrow windows: the review
+counted searches that ended with a refuted move at 0.9% without lmp and 6.2% with it. So lmp and then lmr were each played once more, the same
+code on the fixed search, by the same rule. The rows above stay as they were played.
+
+| Replayed | W | D | L | Score | 95% interval | Elo | SPRT [0, 10] | Decision |
+|---|---|---|---|---|---|---|---|---|
+| lmp | 350 | 108 | 254 | 56.7% | 53.1% to 60.3% | +47 | accept | kept |
+
+**All together, before that fix and lmp**, against the engine before the first of them, 1,000 fixed games from the same
 openings, no SPRT: **+819 =77 -104, 85.8% (83.4% to 87.8%), about +312 Elo** (+281 to +342). No
 crash, illegal move or void run. This is self-play at equal nodes; it says nothing yet about other
 opponents, and nothing about equal time.
 
 50,000 positions of self-play, 1,750 nodes each, after the search of the player's previous move:
 
-| | before | after |
-|---|---|---|
-| Median depth finished | 2 | 3 |
-| Mean depth finished (nominal: a check costs no depth now) | 2.42 | 3.36 |
-| Searches that finish no depth | 0.21% | 0.00% |
-| Share of opened nodes in quiescence | 92.2% | 71.2% |
-| Most moves stored, of 576 | 238 | 305 |
+| | before | after futility | with lmp |
+|---|---|---|---|
+| Median depth finished | 2 | 3 | 3 |
+| Mean depth finished (nominal: a check costs no depth now) | 2.42 | 3.36 | 3.51 |
+| Searches that finish no depth | 0.21% | 0.00% | 0.00% |
+| Share of opened nodes in quiescence | 92.2% | 71.2% | 68.2% |
+| Most moves stored, of 576 | 238 | 305 | 320 |
 
-Cost on the 6502, **estimated by counting operations, not measured**: move ordering about 710 cycles
-per node (exchanges 390, history 255, captures 50, killers 15) against a budget of 700, and the
-pruning about 280 more. Working memory: 4,020 of 4,096 bytes, with 1,152 of them move storage.
+Cost on the 6502 with lmp, **estimated by counting operations, not measured**: move ordering about
+800 cycles per node (exchanges 425, history 300, captures 55, killers 20) against a budget of 700, and
+the pruning about 435 more: 1,235 together, 55 over the 1,180 that ordering and the evaluation's
+savings leave. Working memory: 4,052 of 4,096 bytes, with 1,152 of them move storage.
