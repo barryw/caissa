@@ -440,3 +440,33 @@ pieces to move. Games won:
 
 With the term against without it, 1,000 fixed games: +425 =145 -430, 49.8% (46.7% to 52.8%), -2 Elo:
 no harm shown. Matches hardly reach these endings, as a side a rook ahead is given the win.
+
+## 2026-12-23: `net8` trained again, on games of the finished search
+
+Data: 80,000 games by the engine of commit `0739fd7`, `model gen SEED 5000 1000 OUT` for seeds 1701 to
+1716, the settings of the earlier rounds. Positions with a bare king are left out as before. The new
+files come first on the command line, so every set below holds out the same new games. The loss is the
+one of the integers on those 615,061 positions; settings were chosen by it alone, before any match.
+
+| Data | Options | Seed 1 | Seed 2 | Seed 3 |
+|---|---|---|---|---|
+| the weights before | | 0.48224 | | |
+| new | as before | 0.47998 | 0.48021 | 0.48022 |
+| new, 1601-1608 | as before | 0.47994 | 0.47954 | 0.47993 |
+| new, 1601-1608, Task 9 | as before | 0.48037 | 0.48032 | 0.48057 |
+| new, 1601-1608 | 40 epochs, not 20 | 0.47943 | **0.47927** | 0.47980 |
+| new, 1601-1608 | batches of 4,096, rate 0.003 | 0.47991 | 0.47945 | 0.47973 |
+| new, 1601-1608 | rate 0.003 | | 0.47939 | |
+| new, 1601-1608, Task 9 | batches of 4,096, rate 0.003 | 0.48080 | 0.48016 | |
+
+The weights before were not trained on any of these games; the others are the best of 18 fits on the
+positions they are compared on, so their figures flatter them a little. Training on 8,008,464
+positions: loss 0.47364, as integers 0.47368. The scale stays 225, so centipawns mean what they did,
+though 180 now fits the search scores best.
+
+| Match, SPRT [0, 10], offset 0 | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|
+| new weights - old | 356 | 70 | 256 | 57.3% | 53.6% to 61.0% | +51 | accept | kept |
+
+The endings against a bare king with them: queen, rook, queen and pawns, two bishops 100 of 100 each,
+bishop and knight 46.
