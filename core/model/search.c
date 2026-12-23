@@ -24,10 +24,11 @@ static uint8_t pvs = 1;         /* later moves need only prove that they are no 
 static uint8_t nullmove = 1;    /* a side that can afford to pass needs no search */
 static uint8_t killers = 1;     /* quiet moves that refuted a node of the same ply come early */
 static uint8_t history = 1;     /* then those that refuted nodes anywhere */
+static uint8_t check_ext = 1;   /* a move that gives check costs no depth */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "pvs", &pvs }, { "nullmove", &nullmove },
-    { "killers", &killers }, { "history", &history },
+    { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
 };
 
 bool search_set_option(const char *name, int value)
@@ -356,11 +357,10 @@ static bool may_pass(uint8_t depth, int16_t beta, bool checked)
 
 /* Begins the node for the current position. True when its score is known
  * without trying a move; it is then in *score. */
-static bool open_node(uint8_t depth, int16_t alpha, int16_t beta, int16_t *score)
+static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, int16_t *score)
 {
     uint8_t ply = pos->ply;
     uint16_t start = ply ? node.end[ply - 1] : 0;
-    bool checked = in_check(pos);
     Move hash_move = 0;
     int16_t best = -INFINITE;
 
@@ -484,8 +484,11 @@ static bool may_search(void)
 static bool open_child(uint8_t ply, int16_t *score)
 {
     int16_t beta = node.narrow[ply] ? node.alpha[ply] + 1 : node.beta[ply];
+    uint8_t depth = node.depth[ply];
+    bool checked = in_check(pos);
 
-    return open_node(node.depth[ply] ? node.depth[ply] - 1 : 0, -beta, -node.alpha[ply], score);
+    if (depth && !(check_ext && checked)) depth--;
+    return open_node(depth, checked, -beta, -node.alpha[ply], score);
 }
 
 /* Searches the root to this depth. False when a limit cut it short, or there is
@@ -496,7 +499,7 @@ static bool open_child(uint8_t ply, int16_t *score)
 static bool iterate(uint8_t depth)
 {
     int16_t score;
-    bool scored = open_node(depth, -INFINITE, INFINITE, &score);
+    bool scored = open_node(depth, in_check(pos), -INFINITE, INFINITE, &score);
 
     for (;;) {
         uint8_t ply = pos->ply;
@@ -507,7 +510,7 @@ static bool iterate(uint8_t depth)
             node.move[ply] = 0;
             node.narrow[ply] = false;
             pos_make_null(pos);
-            scored = open_node(node.depth[ply] > 3 ? node.depth[ply] - 3 : 0,
+            scored = open_node(node.depth[ply] > 3 ? node.depth[ply] - 3 : 0, false,
                                -node.beta[ply], 1 - node.beta[ply], &score);
             continue;
         }

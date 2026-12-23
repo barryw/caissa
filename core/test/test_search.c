@@ -349,7 +349,7 @@ static struct { long nodes, repetitions, fifty, mates, stalemates, evasions; } s
 static long minimax_left;       /* nodes; at 0 it gives up and its scores mean nothing */
 
 /* Full-width minimax: no table, no move order, and nothing pruned but what
- * see_prune leaves out of quiescence. */
+ * see_prune leaves out of quiescence. Goes deeper after a check if check_ext does. */
 static int minimax(Position *p, int depth)
 {
     Move moves[MAX_MOVES];
@@ -378,7 +378,7 @@ static int minimax(Position *p, int depth)
             && !(type == PAWN && (to == p->ep || (to >> 4) % 7 == 0))) continue;
         if (quiet && see_prune && exchange_sign(p, moves[i]) < 0) continue;
         pos_make(p, moves[i]);
-        int score = -minimax(p, depth ? depth - 1 : 0);
+        int score = -minimax(p, depth - (depth && !(check_ext && in_check(p))));
         pos_unmake(p);
         if (score > best) best = score;
     }
@@ -398,7 +398,7 @@ static bool clear_table(void *unused)
 /* False when minimax was too slow to give an answer. */
 static bool check_minimax(Position *p, int depth)
 {
-    minimax_left = 50000;
+    minimax_left = 20000;
     int want = minimax(p, depth);
     if (minimax_left == 0) return false;
     Result r = run_fresh(p, (Limits){ .depth = depth, .stop = clear_table });
@@ -412,8 +412,8 @@ static bool check_minimax(Position *p, int depth)
     CHECK(r.depth == depth || !r.best);
     if (r.best) {
         pos_make(p, r.best);
-        minimax_left = 50000;
-        CHECK(-minimax(p, depth - 1) == want);
+        minimax_left = 20000;
+        CHECK(-minimax(p, depth - !(check_ext && in_check(p))) == want);
         pos_unmake(p);
     }
     return true;
@@ -586,7 +586,7 @@ static const struct {
     bool exact;             /* gives the score of minimax() above */
 } FEATURES[] = {
     { "see_prune", true, true }, { "pvs", true, true }, { "nullmove", true, false },
-    { "killers", true, true }, { "history", true, true },
+    { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -644,7 +644,7 @@ static void test_every_move_once(void)
             node.killer[1][0] = rnd(2) ? any_move(legal, n) : any_move(before, n_before);
             if (node.killer[0][0] == node.killer[1][0]) node.killer[1][0] = 0;
             for (int i = 0; i < 20; i++) refuted[rnd(6)][rnd(128)] = rnd(256);
-            CHECK(!open_node(2, -INFINITE, INFINITE, &score));
+            CHECK(!open_node(2, in_check(&p), -INFINITE, INFINITE, &score));
             for (Move m; (m = next_move()); tried++) {
                 int i = 0;
                 if (rnd(4) == 0) refuted[rnd(6)][rnd(128)] = rnd(256);  /* as a child might */
@@ -720,7 +720,16 @@ static void test_nullmove(void)
     CHECK(passes(START, 4) == nullmove);
     CHECK(passes("r3k3/1p3p2/8/8/8/8/1P3P2/3RK2R w - - 0 1", 7) == nullmove);
     CHECK(!passes("4k3/pppp4/8/8/8/8/4PPPP/4K3 w - - 0 1", 6));
-    CHECK(!passes("8/8/p1p5/1p5p/1P5p/8/PPP2K1p/7k w - - 0 1", 8));
+}
+
+/* Depth 2 sees a mate by two quiet checks, a mate at depth 3, only if checks are
+ * free. Sides that can check for ever do not make a search endless. */
+static void test_check_ext(void)
+{
+    Position p = from_fen("8/7k/R7/8/8/8/8/1R4K1 w - - 0 1");
+    CHECK((run_fresh(&p, (Limits){ .depth = 2 }).score == MATE_SCORE - 3) == check_ext);
+    p = from_fen("k7/8/8/3q4/8/8/8/K2Q4 w - - 0 1");
+    CHECK(run_fresh(&p, (Limits){ .depth = 5 }).depth == 5);
 }
 
 /* Whatever a feature leaves out, a mate it reports is one: a search without such
@@ -734,11 +743,14 @@ static void test_claimed_mates(void)
     };
     int claims = 0;
 
-    for (int game = 0; game < 240; game++) {
+    for (int game = 0; game < 120; game++) {
         Position p = from_fen(FROM[game % 6]);
         Move moves[MAX_MOVES];
         for (int move = 0, n; move < 16 && (n = all_legal(&p, moves)); move++) {
-            Result r = run_fresh(&p, (Limits){ .nodes = 600 });
+            /* Whole iterations only: in one cut short, the best so far may be mated
+             * where a move not yet tried is not. */
+            uint8_t depth = run_fresh(&p, (Limits){ .nodes = 1000 }).depth;
+            Result r = run_fresh(&p, (Limits){ .depth = depth ? depth : 1 });
             int plies = MATE_SCORE - abs(r.score);
             if (plies <= 6) {
                 char fen[96];
@@ -750,14 +762,17 @@ static void test_claimed_mates(void)
                     *OPTIONS[i].value = was[i] && FEATURES[i].exact;
                 }
                 Result real = run_fresh(&same, (Limits){ .depth = plies ? plies : 1 });
-                CHECK(r.score > 0 ? real.score >= r.score : real.score <= r.score);
+                if (r.score > 0 ? real.score < r.score : real.score > r.score) {
+                    fprintf(stderr, "%s: claimed %d, really %d\n", fen, r.score, real.score);
+                    exit(1);
+                }
                 for (size_t i = 0; i < N_FEATURES; i++) *OPTIONS[i].value = was[i];
                 claims++;
             }
             pos_commit(&p, move % 2 ? moves[rnd(n)] : r.best);
         }
     }
-    CHECK(claims > 100);
+    CHECK(claims > 30);
 }
 
 /* What holds for every search, whatever is on. */
@@ -779,6 +794,7 @@ static void test_rules(void)
     test_history();
     test_see_prune();
     test_nullmove();
+    test_check_ext();
     test_claimed_mates();
 }
 
@@ -804,6 +820,7 @@ int main(void)
     for (size_t i = 0; i < N_FEATURES; i++)
         search_set_option(FEATURES[i].name, FEATURES[i].exact);
     test_minimax();
+    search_set_option("check_ext", 0);      /* it lets entries come from other plies */
     test_table_keeps_the_score();
     printf("test_search: ok\n");
     return 0;

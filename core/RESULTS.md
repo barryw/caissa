@@ -367,3 +367,4 @@ overstates the difference, and all matches share their openings, so they are not
 | killers | 636 | 171 | 527 | 54.1% | 51.4% to 56.7% | +28 | accept | kept |
 | history | 444 | 134 | 344 | 55.4% | 52.2% to 58.6% | +38 | accept | kept |
 | lmr | 1,215 | 378 | 1,263 | 49.2% | 47.3% to 51.0% | -6 | reject | deleted |
+| check_ext | 722 | 222 | 612 | 53.5% | 51.1% to 56.0% | +25 | accept | kept |
