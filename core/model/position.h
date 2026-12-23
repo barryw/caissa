@@ -9,6 +9,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "eval.h"
+
 /* Low byte: from; high byte: to (0x88 squares, a1 = 0x00, h1 = 0x07, a8 = 0x70).
  * Promotion is 0=Q 1=R 2=B 3=N, its low bit in bit 3 of the high byte and its
  * high bit in bit 7. A promotion is any pawn move to the last rank. 0 = none. */
@@ -42,6 +44,8 @@ typedef struct Position {
     uint8_t reversible;          /* newest history entries that could still repeat */
     uint8_t game_history;        /* history entries that came from pos_commit */
     uint8_t ply;                 /* moves made since the last commit */
+
+    EvalState eval;              /* kept up to date by make and unmake */
 
     uint8_t board[128];          /* piece on each square */
     uint8_t slot[128];           /* its list slot; NONE when the square is empty */

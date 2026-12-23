@@ -36,6 +36,9 @@ bool move_legal(const Position *p, Move m);
  * move of a position, so asking once saves an attack test per move. */
 bool move_legal_if(const Position *p, Move m, bool checked);
 
+/* Both move_legal functions briefly write to the board through the const pointer
+ * and restore it, so p must not point to an object defined const. */
+
 bool in_check(const Position *p);   /* side to move */
 
 /* Does a pseudo-legal move win (1), keep (0) or lose (-1) material once all

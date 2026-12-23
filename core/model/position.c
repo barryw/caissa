@@ -150,12 +150,14 @@ void pos_make(Position *p, Move m)
         uint8_t slot = p->slot[cap_sq];
         p->undo_cap_slot[ply] = slot;
         p->hash ^= piece_key(p->board[cap_sq], cap_sq);
+        eval_piece(p, p->board[cap_sq], cap_sq, -1);
         p->list_sq[them][slot] = NONE;
         p->board[cap_sq] = EMPTY;
         p->slot[cap_sq] = NONE;
     }
 
     p->hash ^= piece_key(piece, from);
+    eval_piece(p, piece, from, -1);
     relocate(p, us, from, to);
     if (type == PAWN && ((to & 0x70) == 0x00 || (to & 0x70) == 0x70)) {
         piece = move_promotion(m) | us << 3;
@@ -163,11 +165,14 @@ void pos_make(Position *p, Move m)
         p->list_piece[us][p->slot[to]] = piece;
     }
     p->hash ^= piece_key(piece, to);
+    eval_piece(p, piece, to, 1);
 
     if (is_castling(piece, from, to)) {
         uint8_t rook_from = castle_rook_from(to), rook_to = castle_rook_to(to);
         uint8_t rook = p->board[rook_from];
         p->hash ^= piece_key(rook, rook_from) ^ piece_key(rook, rook_to);
+        eval_piece(p, rook, rook_from, -1);
+        eval_piece(p, rook, rook_to, 1);
         relocate(p, us, rook_from, rook_to);
     }
 
@@ -204,16 +209,24 @@ void pos_unmake(Position *p)
     piece = p->undo_piece[ply];
     cap_sq = p->undo_cap_sq[ply];
 
+    eval_piece(p, p->board[to], to, -1);
+    eval_piece(p, piece, from, 1);
     relocate(p, us, to, from);
     p->board[from] = piece;                       /* undoes a promotion */
     p->list_piece[us][p->slot[from]] = piece;
 
-    if (is_castling(piece, from, to))
-        relocate(p, us, castle_rook_to(to), castle_rook_from(to));
+    if (is_castling(piece, from, to)) {
+        uint8_t rook_from = castle_rook_from(to), rook_to = castle_rook_to(to);
+        uint8_t rook = p->board[rook_to];
+        eval_piece(p, rook, rook_to, -1);
+        eval_piece(p, rook, rook_from, 1);
+        relocate(p, us, rook_to, rook_from);
+    }
 
     if (cap_sq != NONE) {
         uint8_t them = us ^ 1, slot = p->undo_cap_slot[ply];
         p->board[cap_sq] = p->list_piece[them][slot];
+        eval_piece(p, p->board[cap_sq], cap_sq, 1);
         p->slot[cap_sq] = slot;
         p->list_sq[them][slot] = cap_sq;
     }
@@ -438,6 +451,7 @@ bool pos_from_fen(Position *p, const char *fen)
     p->halfmove = halfmove;
     p->fullmove = fullmove ? fullmove : 1;
     p->hash = pos_compute_hash(p);
+    eval_reset(p);
     return true;
 }
 

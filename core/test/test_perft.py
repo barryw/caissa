@@ -54,7 +54,7 @@ def expected():
 
 @pytest.fixture(scope="module")
 def model():
-    subprocess.run(["make", "-s", "-C", str(CORE), "build/model"], check=True)
+    subprocess.run(["make", "-s", "-C", str(CORE), "EVAL=seed", "build/model"], check=True)
     return CORE / "build" / "model"
 
 

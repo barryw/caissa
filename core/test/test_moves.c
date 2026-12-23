@@ -257,7 +257,7 @@ static void test_special_positions(void)
         "4k3/8/8/8/1b6/8/3Q4/4K3 w - - 0 1",           /* pinned piece moves on the line */
         "3rk3/3r4/8/8/3p4/2p1p3/3Q4/3RK3 w - - 0 1",
     };
-    int seen[3];
+    int seen[3] = { 0 };
     for (size_t i = 0; i < sizeof FENS / sizeof *FENS; i++) {
         Position p = from_fen(FENS[i]);
         check_position(&p, seen);

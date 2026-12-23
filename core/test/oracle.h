@@ -111,8 +111,8 @@ static inline void check_consistent(const Position *p)
     CHECK(on_board == listed);
 }
 
-/* Live state is every byte before the undo arrays, plus undo and history
- * entries below the current ply. */
+/* Live state is every byte before the undo arrays (eval state included), plus
+ * undo and history entries below the current ply. */
 static inline void check_same(const Position *a, const Position *b)
 {
     CHECK(!memcmp(a, b, offsetof(Position, undo_from)));
