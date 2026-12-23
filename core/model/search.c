@@ -8,7 +8,11 @@
 
 #include <string.h>
 
-#define INFINITE 30001                       /* beyond every score */
+/* Beyond every score. In 16 bits the difference of two scores or bounds can overflow:
+ * beta - alpha reaches 60,002, and beta less a static evaluation over 40,000. C computes
+ * them in int. A test for equality survives the wraparound; a signed compare on the 6502
+ * must take the overflow flag into account. */
+#define INFINITE 30001
 /* Scores from here on are mates: no evaluation reaches it. A mate read from the
  * table can end more than MAX_PLY half-moves from the root, so MAX_PLY gives no
  * tighter bound. */
@@ -37,6 +41,7 @@ static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
 
 bool search_set_option(const char *name, int value)
 {
+    if (value != 0 && value != 1) return false;
     for (size_t i = 0; i < sizeof OPTIONS / sizeof *OPTIONS; i++)
         if (!strcmp(name, OPTIONS[i].name)) {
             *OPTIONS[i].value = value;

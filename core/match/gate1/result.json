@@ -1,0 +1,1558 @@
+{
+ "a": "model:core/build/task12c/bin/gate1:1750",
+ "b": "colossus",
+ "w": 140,
+ "d": 19,
+ "l": 41,
+ "score": 0.7475,
+ "lo95": 0.6830136071796178,
+ "hi95": 0.8026579561192456,
+ "elo": 188.53992581671483,
+ "sprt": null,
+ "void": false,
+ "void_reason": null,
+ "openings_used": [
+  100,
+  101,
+  102,
+  103,
+  104,
+  105,
+  106,
+  107,
+  108,
+  109,
+  110,
+  111,
+  112,
+  113,
+  114,
+  115,
+  116,
+  117,
+  118,
+  119,
+  120,
+  121,
+  122,
+  123,
+  124,
+  125,
+  126,
+  127,
+  128,
+  129,
+  130,
+  131,
+  132,
+  133,
+  134,
+  135,
+  136,
+  137,
+  138,
+  139,
+  140,
+  141,
+  142,
+  143,
+  144,
+  145,
+  146,
+  147,
+  148,
+  149,
+  150,
+  151,
+  152,
+  153,
+  154,
+  155,
+  156,
+  157,
+  158,
+  159,
+  160,
+  161,
+  162,
+  163,
+  164,
+  165,
+  166,
+  167,
+  168,
+  169,
+  170,
+  171,
+  172,
+  173,
+  174,
+  175,
+  176,
+  177,
+  178,
+  179,
+  180,
+  181,
+  182,
+  183,
+  184,
+  185,
+  186,
+  187,
+  188,
+  189,
+  190,
+  191,
+  192,
+  193,
+  194,
+  195,
+  196,
+  197,
+  198,
+  199
+ ],
+ "replaced": [],
+ "retypes": 0,
+ "best_line": 0,
+ "forfeits": {
+  "a": {
+   "illegal": 0,
+   "crash": 0
+  },
+  "b": {
+   "illegal": 0,
+   "crash": 0
+  }
+ },
+ "end_reasons": {
+  "material": 131,
+  "checkmate": 50,
+  "fifty moves": 6,
+  "threefold": 9,
+  "insufficient_material": 3,
+  "300 half-moves": 1
+ },
+ "a_cost": {
+  "moves": 9826,
+  "total": 17192972,
+  "median": 1750.0,
+  "mean": 1750,
+  "max": 1750
+ },
+ "b_cost": {
+  "moves": 9843,
+  "total": 148271000000,
+  "median": 13000000,
+  "mean": 15063598,
+  "max": 164000000
+ },
+ "seconds": 141.1,
+ "games": [
+  {
+   "opening": 100,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 108,
+   "a_white": true
+  },
+  {
+   "opening": 100,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 92,
+   "a_white": false
+  },
+  {
+   "opening": 101,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 67,
+   "a_white": true
+  },
+  {
+   "opening": 101,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 90,
+   "a_white": false
+  },
+  {
+   "opening": 102,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 93,
+   "a_white": true
+  },
+  {
+   "opening": 102,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 69,
+   "a_white": false
+  },
+  {
+   "opening": 103,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 167,
+   "a_white": true
+  },
+  {
+   "opening": 103,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 105,
+   "a_white": false
+  },
+  {
+   "opening": 104,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 99,
+   "a_white": true
+  },
+  {
+   "opening": 104,
+   "result": "1/2-1/2",
+   "reason": "fifty moves",
+   "plies": 227,
+   "a_white": false
+  },
+  {
+   "opening": 105,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 87,
+   "a_white": true
+  },
+  {
+   "opening": 105,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 135,
+   "a_white": false
+  },
+  {
+   "opening": 106,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 124,
+   "a_white": true
+  },
+  {
+   "opening": 106,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 117,
+   "a_white": false
+  },
+  {
+   "opening": 107,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 152,
+   "a_white": true
+  },
+  {
+   "opening": 107,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 105,
+   "a_white": false
+  },
+  {
+   "opening": 108,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 57,
+   "a_white": true
+  },
+  {
+   "opening": 108,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 125,
+   "a_white": false
+  },
+  {
+   "opening": 109,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 115,
+   "a_white": true
+  },
+  {
+   "opening": 109,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 92,
+   "a_white": false
+  },
+  {
+   "opening": 110,
+   "result": "1/2-1/2",
+   "reason": "threefold",
+   "plies": 115,
+   "a_white": true
+  },
+  {
+   "opening": 110,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 73,
+   "a_white": false
+  },
+  {
+   "opening": 111,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 79,
+   "a_white": true
+  },
+  {
+   "opening": 111,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 68,
+   "a_white": false
+  },
+  {
+   "opening": 112,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 128,
+   "a_white": true
+  },
+  {
+   "opening": 112,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 116,
+   "a_white": false
+  },
+  {
+   "opening": 113,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 57,
+   "a_white": true
+  },
+  {
+   "opening": 113,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 110,
+   "a_white": false
+  },
+  {
+   "opening": 114,
+   "result": "1/2-1/2",
+   "reason": "fifty moves",
+   "plies": 234,
+   "a_white": true
+  },
+  {
+   "opening": 114,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 155,
+   "a_white": false
+  },
+  {
+   "opening": 115,
+   "result": "1/2-1/2",
+   "reason": "insufficient_material",
+   "plies": 162,
+   "a_white": true
+  },
+  {
+   "opening": 115,
+   "result": "1/2-1/2",
+   "reason": "threefold",
+   "plies": 55,
+   "a_white": false
+  },
+  {
+   "opening": 116,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 63,
+   "a_white": true
+  },
+  {
+   "opening": 116,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 127,
+   "a_white": false
+  },
+  {
+   "opening": 117,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 85,
+   "a_white": true
+  },
+  {
+   "opening": 117,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 62,
+   "a_white": false
+  },
+  {
+   "opening": 118,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 89,
+   "a_white": true
+  },
+  {
+   "opening": 118,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 131,
+   "a_white": false
+  },
+  {
+   "opening": 119,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 103,
+   "a_white": true
+  },
+  {
+   "opening": 119,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 133,
+   "a_white": false
+  },
+  {
+   "opening": 120,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 86,
+   "a_white": true
+  },
+  {
+   "opening": 120,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 155,
+   "a_white": false
+  },
+  {
+   "opening": 121,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 88,
+   "a_white": true
+  },
+  {
+   "opening": 121,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 170,
+   "a_white": false
+  },
+  {
+   "opening": 122,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 98,
+   "a_white": true
+  },
+  {
+   "opening": 122,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 88,
+   "a_white": false
+  },
+  {
+   "opening": 123,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 226,
+   "a_white": true
+  },
+  {
+   "opening": 123,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 83,
+   "a_white": false
+  },
+  {
+   "opening": 124,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 111,
+   "a_white": true
+  },
+  {
+   "opening": 124,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 108,
+   "a_white": false
+  },
+  {
+   "opening": 125,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 110,
+   "a_white": true
+  },
+  {
+   "opening": 125,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 85,
+   "a_white": false
+  },
+  {
+   "opening": 126,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 54,
+   "a_white": true
+  },
+  {
+   "opening": 126,
+   "result": "1/2-1/2",
+   "reason": "fifty moves",
+   "plies": 215,
+   "a_white": false
+  },
+  {
+   "opening": 127,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 71,
+   "a_white": true
+  },
+  {
+   "opening": 127,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 73,
+   "a_white": false
+  },
+  {
+   "opening": 128,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 104,
+   "a_white": true
+  },
+  {
+   "opening": 128,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 92,
+   "a_white": false
+  },
+  {
+   "opening": 129,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 82,
+   "a_white": true
+  },
+  {
+   "opening": 129,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 73,
+   "a_white": false
+  },
+  {
+   "opening": 130,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 68,
+   "a_white": true
+  },
+  {
+   "opening": 130,
+   "result": "1/2-1/2",
+   "reason": "insufficient_material",
+   "plies": 140,
+   "a_white": false
+  },
+  {
+   "opening": 131,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 77,
+   "a_white": true
+  },
+  {
+   "opening": 131,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 64,
+   "a_white": false
+  },
+  {
+   "opening": 132,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 183,
+   "a_white": true
+  },
+  {
+   "opening": 132,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 100,
+   "a_white": false
+  },
+  {
+   "opening": 133,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 128,
+   "a_white": true
+  },
+  {
+   "opening": 133,
+   "result": "1/2-1/2",
+   "reason": "threefold",
+   "plies": 114,
+   "a_white": false
+  },
+  {
+   "opening": 134,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 42,
+   "a_white": true
+  },
+  {
+   "opening": 134,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 55,
+   "a_white": false
+  },
+  {
+   "opening": 135,
+   "result": "1/2-1/2",
+   "reason": "threefold",
+   "plies": 186,
+   "a_white": true
+  },
+  {
+   "opening": 135,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 86,
+   "a_white": false
+  },
+  {
+   "opening": 136,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 128,
+   "a_white": true
+  },
+  {
+   "opening": 136,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 55,
+   "a_white": false
+  },
+  {
+   "opening": 137,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 112,
+   "a_white": true
+  },
+  {
+   "opening": 137,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 75,
+   "a_white": false
+  },
+  {
+   "opening": 138,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 74,
+   "a_white": true
+  },
+  {
+   "opening": 138,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 50,
+   "a_white": false
+  },
+  {
+   "opening": 139,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 154,
+   "a_white": true
+  },
+  {
+   "opening": 139,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 54,
+   "a_white": false
+  },
+  {
+   "opening": 140,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 76,
+   "a_white": true
+  },
+  {
+   "opening": 140,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 55,
+   "a_white": false
+  },
+  {
+   "opening": 141,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 121,
+   "a_white": true
+  },
+  {
+   "opening": 141,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 63,
+   "a_white": false
+  },
+  {
+   "opening": 142,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 96,
+   "a_white": true
+  },
+  {
+   "opening": 142,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 171,
+   "a_white": false
+  },
+  {
+   "opening": 143,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 68,
+   "a_white": true
+  },
+  {
+   "opening": 143,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 88,
+   "a_white": false
+  },
+  {
+   "opening": 144,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 97,
+   "a_white": true
+  },
+  {
+   "opening": 144,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 123,
+   "a_white": false
+  },
+  {
+   "opening": 145,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 161,
+   "a_white": true
+  },
+  {
+   "opening": 145,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 143,
+   "a_white": false
+  },
+  {
+   "opening": 146,
+   "result": "1/2-1/2",
+   "reason": "fifty moves",
+   "plies": 266,
+   "a_white": true
+  },
+  {
+   "opening": 146,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 103,
+   "a_white": false
+  },
+  {
+   "opening": 147,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 92,
+   "a_white": true
+  },
+  {
+   "opening": 147,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 67,
+   "a_white": false
+  },
+  {
+   "opening": 148,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 155,
+   "a_white": true
+  },
+  {
+   "opening": 148,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 81,
+   "a_white": false
+  },
+  {
+   "opening": 149,
+   "result": "1/2-1/2",
+   "reason": "fifty moves",
+   "plies": 232,
+   "a_white": true
+  },
+  {
+   "opening": 149,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 155,
+   "a_white": false
+  },
+  {
+   "opening": 150,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 71,
+   "a_white": true
+  },
+  {
+   "opening": 150,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 172,
+   "a_white": false
+  },
+  {
+   "opening": 151,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 78,
+   "a_white": true
+  },
+  {
+   "opening": 151,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 31,
+   "a_white": false
+  },
+  {
+   "opening": 152,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 154,
+   "a_white": true
+  },
+  {
+   "opening": 152,
+   "result": "1/2-1/2",
+   "reason": "threefold",
+   "plies": 158,
+   "a_white": false
+  },
+  {
+   "opening": 153,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 88,
+   "a_white": true
+  },
+  {
+   "opening": 153,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 68,
+   "a_white": false
+  },
+  {
+   "opening": 154,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 77,
+   "a_white": true
+  },
+  {
+   "opening": 154,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 60,
+   "a_white": false
+  },
+  {
+   "opening": 155,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 101,
+   "a_white": true
+  },
+  {
+   "opening": 155,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 44,
+   "a_white": false
+  },
+  {
+   "opening": 156,
+   "result": "1/2-1/2",
+   "reason": "threefold",
+   "plies": 74,
+   "a_white": true
+  },
+  {
+   "opening": 156,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 38,
+   "a_white": false
+  },
+  {
+   "opening": 157,
+   "result": "1/2-1/2",
+   "reason": "300 half-moves",
+   "plies": 300,
+   "a_white": true
+  },
+  {
+   "opening": 157,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 131,
+   "a_white": false
+  },
+  {
+   "opening": 158,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 53,
+   "a_white": true
+  },
+  {
+   "opening": 158,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 88,
+   "a_white": false
+  },
+  {
+   "opening": 159,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 64,
+   "a_white": true
+  },
+  {
+   "opening": 159,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 151,
+   "a_white": false
+  },
+  {
+   "opening": 160,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 93,
+   "a_white": true
+  },
+  {
+   "opening": 160,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 77,
+   "a_white": false
+  },
+  {
+   "opening": 161,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 98,
+   "a_white": true
+  },
+  {
+   "opening": 161,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 85,
+   "a_white": false
+  },
+  {
+   "opening": 162,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 288,
+   "a_white": true
+  },
+  {
+   "opening": 162,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 89,
+   "a_white": false
+  },
+  {
+   "opening": 163,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 73,
+   "a_white": true
+  },
+  {
+   "opening": 163,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 58,
+   "a_white": false
+  },
+  {
+   "opening": 164,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 78,
+   "a_white": true
+  },
+  {
+   "opening": 164,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 50,
+   "a_white": false
+  },
+  {
+   "opening": 165,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 61,
+   "a_white": true
+  },
+  {
+   "opening": 165,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 30,
+   "a_white": false
+  },
+  {
+   "opening": 166,
+   "result": "1/2-1/2",
+   "reason": "fifty moves",
+   "plies": 240,
+   "a_white": true
+  },
+  {
+   "opening": 166,
+   "result": "1/2-1/2",
+   "reason": "threefold",
+   "plies": 108,
+   "a_white": false
+  },
+  {
+   "opening": 167,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 134,
+   "a_white": true
+  },
+  {
+   "opening": 167,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 96,
+   "a_white": false
+  },
+  {
+   "opening": 168,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 46,
+   "a_white": true
+  },
+  {
+   "opening": 168,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 135,
+   "a_white": false
+  },
+  {
+   "opening": 169,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 158,
+   "a_white": true
+  },
+  {
+   "opening": 169,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 99,
+   "a_white": false
+  },
+  {
+   "opening": 170,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 98,
+   "a_white": true
+  },
+  {
+   "opening": 170,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 64,
+   "a_white": false
+  },
+  {
+   "opening": 171,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 145,
+   "a_white": true
+  },
+  {
+   "opening": 171,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 87,
+   "a_white": false
+  },
+  {
+   "opening": 172,
+   "result": "1/2-1/2",
+   "reason": "threefold",
+   "plies": 106,
+   "a_white": true
+  },
+  {
+   "opening": 172,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 151,
+   "a_white": false
+  },
+  {
+   "opening": 173,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 130,
+   "a_white": true
+  },
+  {
+   "opening": 173,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 62,
+   "a_white": false
+  },
+  {
+   "opening": 174,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 152,
+   "a_white": true
+  },
+  {
+   "opening": 174,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 96,
+   "a_white": false
+  },
+  {
+   "opening": 175,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 132,
+   "a_white": true
+  },
+  {
+   "opening": 175,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 99,
+   "a_white": false
+  },
+  {
+   "opening": 176,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 117,
+   "a_white": true
+  },
+  {
+   "opening": 176,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 87,
+   "a_white": false
+  },
+  {
+   "opening": 177,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 130,
+   "a_white": true
+  },
+  {
+   "opening": 177,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 92,
+   "a_white": false
+  },
+  {
+   "opening": 178,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 66,
+   "a_white": true
+  },
+  {
+   "opening": 178,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 68,
+   "a_white": false
+  },
+  {
+   "opening": 179,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 96,
+   "a_white": true
+  },
+  {
+   "opening": 179,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 75,
+   "a_white": false
+  },
+  {
+   "opening": 180,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 35,
+   "a_white": true
+  },
+  {
+   "opening": 180,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 92,
+   "a_white": false
+  },
+  {
+   "opening": 181,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 120,
+   "a_white": true
+  },
+  {
+   "opening": 181,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 139,
+   "a_white": false
+  },
+  {
+   "opening": 182,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 95,
+   "a_white": true
+  },
+  {
+   "opening": 182,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 85,
+   "a_white": false
+  },
+  {
+   "opening": 183,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 100,
+   "a_white": true
+  },
+  {
+   "opening": 183,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 98,
+   "a_white": false
+  },
+  {
+   "opening": 184,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 51,
+   "a_white": true
+  },
+  {
+   "opening": 184,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 77,
+   "a_white": false
+  },
+  {
+   "opening": 185,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 108,
+   "a_white": true
+  },
+  {
+   "opening": 185,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 45,
+   "a_white": false
+  },
+  {
+   "opening": 186,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 93,
+   "a_white": true
+  },
+  {
+   "opening": 186,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 96,
+   "a_white": false
+  },
+  {
+   "opening": 187,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 104,
+   "a_white": true
+  },
+  {
+   "opening": 187,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 46,
+   "a_white": false
+  },
+  {
+   "opening": 188,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 47,
+   "a_white": true
+  },
+  {
+   "opening": 188,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 127,
+   "a_white": false
+  },
+  {
+   "opening": 189,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 84,
+   "a_white": true
+  },
+  {
+   "opening": 189,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 130,
+   "a_white": false
+  },
+  {
+   "opening": 190,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 108,
+   "a_white": true
+  },
+  {
+   "opening": 190,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 76,
+   "a_white": false
+  },
+  {
+   "opening": 191,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 57,
+   "a_white": true
+  },
+  {
+   "opening": 191,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 91,
+   "a_white": false
+  },
+  {
+   "opening": 192,
+   "result": "1/2-1/2",
+   "reason": "insufficient_material",
+   "plies": 117,
+   "a_white": true
+  },
+  {
+   "opening": 192,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 65,
+   "a_white": false
+  },
+  {
+   "opening": 193,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 122,
+   "a_white": true
+  },
+  {
+   "opening": 193,
+   "result": "1-0",
+   "reason": "checkmate",
+   "plies": 181,
+   "a_white": false
+  },
+  {
+   "opening": 194,
+   "result": "1/2-1/2",
+   "reason": "threefold",
+   "plies": 92,
+   "a_white": true
+  },
+  {
+   "opening": 194,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 91,
+   "a_white": false
+  },
+  {
+   "opening": 195,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 66,
+   "a_white": true
+  },
+  {
+   "opening": 195,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 35,
+   "a_white": false
+  },
+  {
+   "opening": 196,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 197,
+   "a_white": true
+  },
+  {
+   "opening": 196,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 36,
+   "a_white": false
+  },
+  {
+   "opening": 197,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 92,
+   "a_white": true
+  },
+  {
+   "opening": 197,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 105,
+   "a_white": false
+  },
+  {
+   "opening": 198,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 108,
+   "a_white": true
+  },
+  {
+   "opening": 198,
+   "result": "0-1",
+   "reason": "checkmate",
+   "plies": 80,
+   "a_white": false
+  },
+  {
+   "opening": 199,
+   "result": "1-0",
+   "reason": "material",
+   "plies": 122,
+   "a_white": true
+  },
+  {
+   "opening": 199,
+   "result": "0-1",
+   "reason": "material",
+   "plies": 143,
+   "a_white": false
+  }
+ ],
+ "beyond": {
+  "games": [],
+  "replaced": []
+ }
+}

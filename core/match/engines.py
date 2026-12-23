@@ -18,7 +18,7 @@ from colossus import ColossusGame, ColossusStall, require_files
 CORE = Path(__file__).resolve().parents[1]
 SRC = CORE.parent / "src"
 BUILD = CORE / "build"
-OLD_DEPTH = 6           # the maximum in the C64 build
+OLD_DEPTH = 6           # no effect: cref searches to depth 64 when given a node budget
 MOVE_TIMEOUT = 600      # seconds; a hung engine counts as crashed
 # $B468..$B46F time control for colossus:long. The default level has 10 in
 # $B469/$B46E (about 14M cycles a move); 45 gives a median of about 54M.
@@ -31,6 +31,7 @@ class Engine:
 
     void_errors: tuple[type[Exception], ...] = ()  # voids the game, no loss
     unit = "nodes"
+    binary: str | Path | None = None    # the file that plays, if it is one
 
     def new_game(self, opening: list[str], fen: str | None = None) -> None:
         self.fen = fen

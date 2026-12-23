@@ -30,6 +30,8 @@ Limits of this measurement:
   not re-measured here.
 - Its opening book was off, as Colossus's is. It gets a FEN only, so no game history:
   it cannot see repetitions.
+- It had its endgame tables for three pieces: `apps/cli/cref.c` loads `build/egtb_tables.bin`,
+  which a C64 does not have. This favours old Caissa.
 - Colossus ran at its default level with book and pondering off. Its cycles are
   counted in 0.5M steps and include listing our move (about 1M cycles).
 - The interval is a Wilson interval that treats the 200 games as independent, though
@@ -428,9 +430,9 @@ off: +900 =310 -790, 52.8% (50.6% to 54.9%), +19 Elo. It stays.
 64 for every step the bare king is from the centre and 32 for every step the kings are nearer to each
 other (at most 768 together), and gives 0 when the pieces cannot force mate. These two weights were
 the largest of four settings tried on the endings below. A fixed value per piece instead of the
-network's evaluation did better where it differed, but was not needed: with 32 and 16, or 16 and 8,
-bishop and knight won 57 and 59 games against 47 of 100, and the longest win with two bishops took
-29 and 32 moves against 43.
+network's evaluation won at least as many in every ending, but was not needed: with 32 and 16, or 16
+and 8, bishop and knight won 57 and 59 games against 47 of 100, and the longest win with two bishops
+took 29 and 32 moves against 43. It was slower in K+R v K: a median of 12 moves against 11.
 
 Each ending: the engine against itself from 100 random legal positions, 1,750 nodes, the side with the
 pieces to move. Games won:
@@ -566,12 +568,14 @@ is available, not 55.
 
 ## 2026-12-23: the gate against Colossus, passed
 
-Code: commit `b8727d5`, `EVAL=net8`; the binary is byte-identical to `core/build/net8/model` of that
-commit. Run from the repo root:
+Code: commit `b8727d5`. The binary is made there with `make -C core EVAL=net8 build/net8/model` and
+copied to `core/build/task12c/bin/gate1`. Run from the repo root:
 
     python3 core/match/run_match.py model:core/build/task12c/bin/gate1:1750 colossus \
         --openings core/match/openings_tune.txt --offset 100 --count 100 \
         --workers 8 --out core/build/task12c/gate1
+
+The files it wrote, unchanged: `core/match/gate1/result.json` and `core/match/gate1/games.pgn`.
 
 The first gate attempt, on openings 100 to 199 of `openings_tune.txt`, each with both colours. No
 earlier gate attempt had used them; openings 100 to 104 had been played against `colossus:long`,
@@ -596,7 +600,8 @@ checkmates (43 won, 7 lost), 9 threefold repetitions, 6 by the 50-move rule, 3 i
 | Model, nodes (moves made, main and quiescence) | 9,826 | 1,750 | 1,750 | 1,750 | 17.2M |
 
 Against the earlier reading: `net8` scored 26.0% on openings 0 to 99 before the search features, at
-1,863 nodes. The openings differ, so the two are not a paired comparison.
+1,863 nodes. The gain since includes training `net8` again, not only the search features. The openings
+differ too, so the two are not a paired comparison.
 
 Limits of this result:
 

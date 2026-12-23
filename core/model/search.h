@@ -36,7 +36,7 @@ void search(Position *p, const Limits *limits, Result *result);
 void search_clear(void);
 
 /* Turns a feature on (1) or off (0); search.c lists them. Returns false for a
- * name it does not know. */
+ * name it does not know and for any other value. */
 bool search_set_option(const char *name, int value);
 
 /* Host only, for measurement: nodes that found the move storage full. */

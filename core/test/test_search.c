@@ -772,6 +772,7 @@ static void test_options(void)
     }
     CHECK(!search_set_option("no such feature", 1));
     CHECK(!search_set_option("", 0));
+    CHECK(!search_set_option("pvs", 256) && !search_set_option("pvs", -1) && pvs == 1);
 }
 
 /* Quiescence leaves out losing captures, but not when they are the only way out of

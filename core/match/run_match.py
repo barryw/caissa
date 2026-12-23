@@ -18,6 +18,7 @@ finished, are in games.pgn and under "beyond", and count for nothing but forfeit
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import statistics
@@ -223,9 +224,13 @@ def _say(text: str) -> None:
         pass
 
 
+def _sha256(path: str | Path | None) -> str | None:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest() if path else None
+
+
 def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int,
               workers: int = 8, sprt_bounds=None, out: Path | None = None,
-              make=make_engine) -> dict:
+              make=make_engine, openings_file: Path | None = None) -> dict:
     if count < 1 or offset + count > len(openings):
         raise ValueError(f"need openings {offset}..{offset + count - 1}, "
                          f"file has {len(openings)}")
@@ -234,8 +239,12 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     for name in ("games.pgn", "result.json"):
         if (out / name).exists():
             raise FileExistsError(f"{out / name} exists; choose another --out")
+    hashes = []                 # taken before play: a rebuild may replace a file
     for spec in (a, b):
-        make(spec).close()      # bad spec or failed build: stop before playing
+        engine = make(spec)     # bad spec or failed build: stop before playing
+        engine.close()
+        hashes.append(_sha256(engine.binary))
+    openings_hash = _sha256(openings_file)
     started = time.time()
     # Stalled openings are replaced by the next ones in the file, so the openings
     # scored are the first `count` that did not stall, however the timing falls.
@@ -350,7 +359,10 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
             b_costs += black if game["a_white"] else white
             games.append({"opening": pair["index"], **game})
     result = {
-        "a": a, "b": b, "w": wdl[0], "d": wdl[1], "l": wdl[2],
+        "a": a, "b": b, "a_sha256": hashes[0], "b_sha256": hashes[1],
+        "openings_file": str(openings_file) if openings_file else None,
+        "openings_sha256": openings_hash,
+        "w": wdl[0], "d": wdl[1], "l": wdl[2],
         **score_stats(*wdl),
         "sprt": ("invalid" if spoiled else verdict or "continue") if sprt_bounds else None,
         "void": void is not None, "void_reason": void,
@@ -385,7 +397,8 @@ def main() -> None:
     p.add_argument("--out", type=Path)
     args = p.parse_args()
     r = run_match(args.a, args.b, load_openings(args.openings), args.offset,
-                  args.count, args.workers, args.sprt, args.out)
+                  args.count, args.workers, args.sprt, args.out,
+                  openings_file=args.openings)
     print(summary(r))
     forfeited = any(n for side in r["forfeits"].values() for n in side.values())
     sys.exit(2 if r["void"] or forfeited else 0)

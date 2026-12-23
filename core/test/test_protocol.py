@@ -84,6 +84,7 @@ def test_long_game_through_the_match_engine(model):  # noqa: F811
 
 @pytest.mark.parametrize("line", [
     "", "hello", "new game", "quit now", "option", "option pvs", "option nonsense 1", "option pvs x",
+    "option pvs 256", "option pvs 2", "option pvs -1",
     "position", "position start", "position startposmoves", "position startpos e2e4",
     "position fen", "position fen 8/8/8/8/8/8/8/8 w - - 0 1",
     "position fen k7/8/8/8/8/8/8/K7 w - - 0 1 e2e4",

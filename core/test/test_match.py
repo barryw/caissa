@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import time
@@ -429,6 +430,29 @@ def test_an_unexpected_error_keeps_the_results_so_far(tmp_path, workers):
     assert result["w"] + result["d"] + result["l"] == 6 == len(result["games"])
     pgn = (tmp_path / str(workers) / "games.pgn").read_text()
     assert pgn.count("[Event ") == 6 + len(result["beyond"]["games"])
+
+
+def test_the_result_tells_what_was_played(tmp_path):
+    lines = tmp_path / "lines.txt"
+    lines.write_text("e2e4 e7e5\n")
+    binary = tmp_path / "engine"
+    binary.write_bytes(b"as checked")
+
+    class Rebuilt(Random):              # the file changes during the match
+        def new_game(self, *args):
+            binary.write_bytes(b"later")
+            super().new_game(*args)
+
+    made = {"a": Rebuilt(), "b": Random()}
+    made["a"].binary = binary
+    result = run_match.run_match("a", "b", [["e2e4", "e7e5"]], 0, 1, workers=1,
+                                 out=tmp_path / "out", make=made.__getitem__,
+                                 openings_file=lines)
+    assert result["openings_file"] == str(lines)
+    assert result["openings_sha256"] == hashlib.sha256(lines.read_bytes()).hexdigest()
+    assert result["a_sha256"] == hashlib.sha256(b"as checked").hexdigest()
+    assert result["b_sha256"] is None               # not a file
+    assert json.loads((tmp_path / "out" / "result.json").read_text()) == result
 
 
 def test_an_interrupt_keeps_the_results_so_far(tmp_path, monkeypatch):
