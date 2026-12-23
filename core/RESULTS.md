@@ -563,3 +563,46 @@ No crash, illegal move or void run in any match of these entries. This is self-p
 Working memory is still 4,052 of 4,096 bytes. The test for a bare king, the count of pieces it needs and
 a few more futility tests cost about 30 cycles a node, an estimate like the one above: about 85 over what
 is available, not 55.
+
+## 2026-12-23: the gate against Colossus, passed
+
+Code: commit `b8727d5`, `EVAL=net8`; the binary is byte-identical to `core/build/net8/model` of that
+commit. Run from the repo root:
+
+    python3 core/match/run_match.py model:core/build/task12c/bin/gate1:1750 colossus \
+        --openings core/match/openings_tune.txt --offset 100 --count 100 \
+        --workers 8 --out core/build/task12c/gate1
+
+The first gate attempt, on openings 100 to 199 of `openings_tune.txt`, each with both colours. No
+earlier gate attempt had used them; openings 100 to 104 had been played against `colossus:long`,
+by the old Caissa, to calibrate it. The gate asks for 60%.
+
+**Model (1,750 nodes, `net8`): +140 =19 -41, score 74.75%, 95% interval 68.3% to 80.3%, about
++189 Elo** (+133 to +244). Passed: the whole interval is above 60%.
+
+| Model plays | W | D | L | Score |
+|---|---|---|---|---|
+| White | 71 | 12 | 17 | 77.0% |
+| Black | 69 | 7 | 24 | 72.5% |
+
+No openings replaced (no stalls), no dropped keys retyped, no replies taken from the best line, no
+illegal moves or crashes by either side. Endings: 131 material adjudications (97 won, 34 lost), 50
+checkmates (43 won, 7 lost), 9 threefold repetitions, 6 by the 50-move rule, 3 insufficient material,
+1 at 300 half-moves.
+
+| Cost per move | Moves | Median | Mean | Max | Total |
+|---|---|---|---|---|---|
+| Colossus, cycles (measured) | 9,843 | 13.0M | 15.1M | 164M | 148.3G |
+| Model, nodes (moves made, main and quiescence) | 9,826 | 1,750 | 1,750 | 1,750 | 17.2M |
+
+Against the earlier reading: `net8` scored 26.0% on openings 0 to 99 before the search features, at
+1,863 nodes. The openings differ, so the two are not a paired comparison.
+
+Limits of this result:
+
+- This is the C prototype at a fixed 1,750 nodes, not measured 6502 time. The cost of a node is
+  partly the design's target and partly estimated, and the current estimate is about 85 cycles over
+  the 8,000 a node may take.
+- 200 games, treated as independent though they are played in pairs; 131 of them ended by
+  adjudication, not on the board.
+- `openings_final.txt` remains unplayed.
