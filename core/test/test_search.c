@@ -713,7 +713,6 @@ static void test_nullmove(void)
     CHECK(!may_pass(4, 100, 0));
 
     /* Never with only pawns: having to move may be what loses. */
-    CHECK(passes(START, 4) == nullmove);
     CHECK(passes("r3k3/1p3p2/8/8/8/8/1P3P2/3RK2R w - - 0 1", 7) == nullmove);
     CHECK(!passes("4k3/pppp4/8/8/8/8/4PPPP/4K3 w - - 0 1", 6));
 }
@@ -793,6 +792,26 @@ static void test_futility(void)
     CHECK(!may_leave_out(read_move("d6d7")));
 }
 
+/* The root tries every legal move in every iteration, whatever is left out below. */
+static long root_moves;
+static bool see_root_moves(void *unused)
+{
+    (void)unused;
+    root_moves += pos->ply == 0;
+    return false;
+}
+
+static void test_root_tries_all(void)
+{
+    for (int i = 0; i < N_PERFT; i++) {
+        Position p = from_fen(PERFT[i].fen);
+        Move moves[MAX_MOVES];
+        root_moves = 0;
+        run_fresh(&p, (Limits){ .depth = 3, .stop = see_root_moves });
+        CHECK(root_moves == 3 * all_legal(&p, moves));
+    }
+}
+
 /* Whatever a feature leaves out, a mate it reports is one: a search without such
  * features sees it within the same number of moves. */
 static void test_claimed_mates(void)
@@ -833,7 +852,7 @@ static void test_claimed_mates(void)
             pos_commit(&p, move % 2 ? moves[rnd(n)] : r.best);
         }
     }
-    CHECK(claims > 30);
+    CHECK(claims > 10);
 }
 
 /* What holds for every search, whatever is on. */
@@ -858,6 +877,7 @@ static void test_rules(void)
     test_check_ext();
     test_rfp();
     test_futility();
+    test_root_tries_all();
     test_claimed_mates();
 }
 

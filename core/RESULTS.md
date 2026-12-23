@@ -371,3 +371,27 @@ overstates the difference, and all matches share their openings, so they are not
 | rfp | 947 | 295 | 828 | 52.9% | 50.7% to 55.0% | +20 | accept | kept |
 | futility | 241 | 72 | 151 | 59.7% | 55.2% to 64.1% | +68 | accept | kept |
 | lmp | 1,170 | 390 | 1,218 | 49.1% | 47.3% to 51.0% | -6 | reject | deleted |
+
+The futility row is a second match. In a first one (+254 =72 -162, also accepted) the quiet moves
+of futile nodes were still sorted by history; that was wasted work and was dropped. The nullmove
+and rfp matches were played before a fix: both could hide a draw by the 50-move rule inside the
+remaining depth. They were not repeated. The fix left the depths below unchanged on 5,000 positions.
+
+**All together**, against the engine before the first of them, 1,000 fixed games from the same
+openings, no SPRT: **+819 =77 -104, 85.8% (83.4% to 87.8%), about +312 Elo** (+281 to +342). No
+crash, illegal move or void run. This is self-play at equal nodes; it says nothing yet about other
+opponents, and nothing about equal time.
+
+50,000 positions of self-play, 1,750 nodes each, after the search of the player's previous move:
+
+| | before | after |
+|---|---|---|
+| Median depth finished | 2 | 3 |
+| Mean depth finished (nominal: a check costs no depth now) | 2.42 | 3.36 |
+| Searches that finish no depth | 0.21% | 0.00% |
+| Share of opened nodes in quiescence | 92.2% | 71.2% |
+| Most moves stored, of 576 | 238 | 305 |
+
+Cost on the 6502, **estimated by counting operations, not measured**: move ordering about 710 cycles
+per node (exchanges 390, history 255, captures 50, killers 15) against a budget of 700, and the
+pruning about 280 more. Working memory: 4,020 of 4,096 bytes, with 1,152 of them move storage.
