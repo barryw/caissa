@@ -14,6 +14,9 @@ from test_perft import model  # noqa: F401
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "train"))
 import dataset  # noqa: E402
 
+NODES = 25      # per move of the games in played
+
+
 def gen(model, *args, **options):  # noqa: F811
     return subprocess.run([model, "gen", *map(str, args)], capture_output=True, text=True,
                           timeout=60, **options)
@@ -62,7 +65,8 @@ def end_of(board):
 
 @pytest.fixture(scope="module")
 def played(model, tmp_path_factory):  # noqa: F811
-    out, games = make(model, tmp_path_factory.mktemp("gen"), "played", 8, 1000, 100)     # enough for every ending below
+    # So few nodes that every ending below comes up often: the rarest 18 times or more.
+    out, games = make(model, tmp_path_factory.mktemp("gen"), "played", 8, 1000, NODES)
     return dataset.load([out]), games
 
 
@@ -92,7 +96,7 @@ def test_exactly_the_quiet_searched_positions_are_recorded(model, played):  # no
     for _, _, moves in games:
         lines.append("new")
         for i in range(8, len(moves)):
-            lines += [f"position startpos moves {' '.join(moves[:i])}", "go nodes 100"]
+            lines += [f"position startpos moves {' '.join(moves[:i])}", f"go nodes {NODES}"]
     output = subprocess.run([model], input="\n".join(lines), capture_output=True, text=True,
                             timeout=60, check=True).stdout
     found = iter(line.split() for line in output.splitlines())

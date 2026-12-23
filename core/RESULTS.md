@@ -373,9 +373,10 @@ overstates the difference, and all matches share their openings, so they are not
 | lmp | 1,170 | 390 | 1,218 | 49.1% | 47.3% to 51.0% | -6 | reject | deleted |
 
 The futility row is a second match. In a first one (+254 =72 -162, also accepted) the quiet moves
-of futile nodes were still sorted by history; that was wasted work and was dropped. The nullmove
-and rfp matches were played before a fix: both could hide a draw by the 50-move rule inside the
-remaining depth. They were not repeated. The fix left the depths below unchanged on 5,000 positions.
+of futile nodes were still sorted by history; that was wasted work and was dropped. The matches of
+nullmove, killers, history, lmr, check_ext and rfp were played before a fix: nullmove and rfp could
+hide a draw by the 50-move rule inside the remaining depth. They were not repeated for it. The fix
+left the depths below unchanged on 5,000 positions.
 
 **After a fix at the root.** In all matches above from pvs on, a root move that beat the best one in
 a narrow window stayed the result even when searching it again refuted it. Fixed; the fixed engine

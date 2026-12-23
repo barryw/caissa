@@ -184,6 +184,42 @@ static void test_limits(void)
     }
 }
 
+/* Counts how often the best score at the root rises. */
+static int rises;
+static int16_t risen_to;
+static bool see_rise(void *unused)
+{
+    (void)unused;
+    if (pos->ply == 0 && node.best[0] > risen_to) {
+        risen_to = node.best[0];
+        rises++;
+    }
+    return false;
+}
+
+/* A root move that beats the best one in a narrow window is searched again, and that
+ * is a node too. At depth 1, with nothing to capture, those are all the nodes. */
+static void test_repeated_searches_are_nodes(void)
+{
+    static const char *const FENS[] = {
+        "4k3/8/8/8/8/8/PP6/4K3 w - - 0 1", "4k3/1p4pp/8/8/8/8/8/4K3 b - - 0 1",
+        "k7/8/8/8/8/8/3P4/K7 w - - 0 1",
+    };
+    int again = 0;
+
+    for (size_t i = 0; i < sizeof FENS / sizeof *FENS; i++) {
+        Position p = from_fen(FENS[i]);
+        Move moves[MAX_MOVES];
+        rises = 0;
+        risen_to = -INFINITE;
+        Result r = run_fresh(&p, (Limits){ .depth = 1, .stop = see_rise });
+        see_rise(NULL);                 /* after the last move */
+        CHECK(r.nodes == (uint32_t)(all_legal(&p, moves) + (pvs ? rises - 1 : 0)));
+        again += rises - 1;
+    }
+    CHECK(again > 0);
+}
+
 /* An interrupted iteration counts only from its first root move's end on. */
 static void test_interrupted_iteration(void)
 {
@@ -308,6 +344,9 @@ static void test_fifty_moves(void)
     /* Taking the knight loses; any other move draws, however far ahead White is. */
     p = from_fen("8/8/8/3k4/4N3/8/8/R3K2R b - - 98 90");
     CHECK(run_fresh(&p, (Limits){ .depth = 2 }).score == 0);
+    /* The same where checks, which cost no depth, reach the limit. */
+    p = from_fen("3R4/8/3Qr3/3K4/8/8/8/5k2 b - - 96 90");
+    CHECK(!check_ext || run_fresh(&p, (Limits){ .depth = 3 }).score == 0);
 
     /* Mate on the hundredth half-move counts; a mere check does not. */
     p = from_fen("6k1/5ppp/8/8/8/8/8/R3K3 w - - 99 90");
@@ -343,9 +382,10 @@ static void test_fifty_moves(void)
 static struct { long nodes, repetitions, fifty, mates, stalemates, evasions; } seen;
 static long minimax_left;       /* nodes; at 0 it gives up and its scores mean nothing */
 
-/* Full-width minimax: no table, no move order, and nothing pruned but what
- * see_prune leaves out of quiescence. Goes deeper after a check if check_ext does. */
-static int minimax(Position *p, int depth)
+/* Minimax: no table, no move order, and nothing left out but what see_prune leaves
+ * out of quiescence and, to save time, the moves after one that reaches beta: they
+ * cannot change the score at the root. Goes deeper after a check if check_ext does. */
+static int minimax(Position *p, int depth, int alpha, int beta)
 {
     Move moves[MAX_MOVES];
     bool checked = in_check(p), quiet = depth == 0 && !checked;
@@ -367,13 +407,14 @@ static int minimax(Position *p, int depth)
         return 0;
     }
     seen.evasions += depth == 0 && checked;
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && best < beta; i++) {
         uint8_t type = PIECE_TYPE(p->board[move_from(moves[i])]), to = move_to(moves[i]);
         if (quiet && p->board[to] == EMPTY
             && !(type == PAWN && (to == p->ep || (to >> 4) % 7 == 0))) continue;
         if (quiet && see_prune && exchange_sign(p, moves[i]) < 0) continue;
         pos_make(p, moves[i]);
-        int score = -minimax(p, depth - (depth && !(check_ext && in_check(p))));
+        int score = -minimax(p, depth - (depth && !(check_ext && in_check(p))), -beta,
+                             -(best > alpha ? best : alpha));
         pos_unmake(p);
         if (score > best) best = score;
     }
@@ -393,8 +434,8 @@ static bool clear_table(void *unused)
 /* False when minimax was too slow to give an answer. */
 static bool check_minimax(Position *p, int depth)
 {
-    minimax_left = 20000;
-    int want = minimax(p, depth);
+    minimax_left = 100000;
+    int want = minimax(p, depth, -INFINITE, INFINITE);
     if (minimax_left == 0) return false;
     Result r = run_fresh(p, (Limits){ .depth = depth, .stop = clear_table });
 
@@ -407,8 +448,8 @@ static bool check_minimax(Position *p, int depth)
     CHECK(r.depth == depth || !r.best);
     if (r.best) {
         pos_make(p, r.best);
-        minimax_left = 20000;
-        CHECK(-minimax(p, depth - !(check_ext && in_check(p))) == want);
+        minimax_left = 100000;
+        CHECK(-minimax(p, depth - !(check_ext && in_check(p)), -INFINITE, INFINITE) == want);
         pos_unmake(p);
     }
     return true;
@@ -486,6 +527,37 @@ static void test_table_keeps_the_score(void)
             positions++;
         }
     }
+}
+
+/* With check_ext a position can come up with more or less depth left, depending on
+ * the checks before it. At depth 2 the table still changes nothing. At depth 3 it now
+ * and then knows more than was asked (0.2% of these searches with net8), so a few
+ * scores may differ. */
+static void test_table_with_checks(void)
+{
+    enum { N = 500 };
+    int positions = 0, differ = 0;
+
+    CHECK(check_ext);
+    for (int game = 0; positions < N; game++) {
+        Position p = from_fen(PERFT[game % N_PERFT].fen);
+        Move moves[MAX_MOVES];
+        for (int move = 0, n; move < 60 && (n = all_legal(&p, moves)); move++) {
+            pos_commit(&p, moves[rnd(n)]);
+            if (!all_legal(&p, moves) || move % 6 || p.halfmove > 60) continue;
+            for (uint8_t depth = 2; depth <= 3; depth++) {
+                Result plain = run_fresh(&p, (Limits){ .depth = depth, .nodes = 20000,
+                                                       .stop = clear_table });
+                if (plain.depth < depth) break;
+                bool same = run_fresh(&p, (Limits){ .depth = depth }).score == plain.score;
+                CHECK(same || depth == 3);
+                differ += !same;
+                positions += depth == 3;
+            }
+        }
+    }
+    printf("table with checks: %d of %d scores differ\n", differ, positions);
+    CHECK(differ <= N / 50);
 }
 
 /* ---- storage and state ---- */
@@ -700,6 +772,33 @@ static bool passes(const char *fen, uint8_t depth)
     return passed;
 }
 
+/* Follows the last pass. When its node ends before any move was made there, the pass
+ * ended it: with beta, not with the score of the pass, which no move has earned. */
+static struct { uint8_t ply; uint32_t hash; int16_t beta; } last_pass;
+static int ended_by_pass;
+static bool see_pass_score(void *unused)
+{
+    uint8_t ply = pos->ply;
+
+    (void)unused;
+    if (ply && !node.move[ply - 1]) {
+        last_pass.ply = ply - 1;
+        last_pass.hash = pos->history[pos->game_history + ply - 1];
+        last_pass.beta = node.beta[ply - 1];
+    } else if (last_pass.ply && ply <= last_pass.ply) {
+        uint8_t lock[3];
+        bool found;
+        const TableEntry *e = table_entry(last_pass.hash, lock, &found);
+        /* A mate is stored with another distance. */
+        if (ply < last_pass.ply && found && abs(last_pass.beta) < MATE_FOUND) {
+            CHECK((e->bound_depth & BOUND_EXACT) == BOUND_LOWER && e->score == last_pass.beta);
+            ended_by_pass++;
+        }
+        last_pass.ply = 0;
+    }
+    return false;
+}
+
 static void test_nullmove(void)
 {
     /* Twice in a row hardly ever comes up, so the rule is asked directly. */
@@ -715,6 +814,13 @@ static void test_nullmove(void)
     /* Never with only pawns: having to move may be what loses. */
     CHECK(passes("r3k3/1p3p2/8/8/8/8/1P3P2/3RK2R w - - 0 1", 7) == nullmove);
     CHECK(!passes("4k3/pppp4/8/8/8/8/4PPPP/4K3 w - - 0 1", 6));
+
+    ended_by_pass = 0;
+    for (int i = 0; i < N_PERFT; i++) {
+        p = from_fen(PERFT[i].fen);
+        last_pass.ply = 0;
+        run_fresh(&p, (Limits){ .nodes = 20000, .stop = see_pass_score });
+    }
 }
 
 /* Depth 2 sees a mate by two quiet checks, a mate at depth 3, only if checks are
@@ -960,6 +1066,7 @@ static void test_rules(void)
     test_long_mate_in_the_table();
     test_no_legal_moves();
     test_limits();
+    test_repeated_searches_are_nodes();
     test_interrupted_iteration();
     test_best_move_goes_first();
     test_deep();
@@ -1002,6 +1109,7 @@ int main(void)
     for (size_t i = 0; i < N_FEATURES; i++)
         search_set_option(FEATURES[i].name, FEATURES[i].exact);
     test_minimax();
+    test_table_with_checks();
     search_set_option("check_ext", 0);      /* it lets entries come from other plies */
     test_table_keeps_the_score();
     printf("test_search: ok\n");

@@ -354,6 +354,13 @@ static bool has_piece(void)
     return false;
 }
 
+/* Can no line from here come to 100 half-moves? The evaluation decides nothing where
+ * one can. Checks cost no depth, so only MAX_PLY bounds a line. */
+static bool fifty_out_of_reach(void)
+{
+    return pos->halfmove + MAX_PLY - pos->ply < 100;
+}
+
 /* May the side to move try to pass? A pass that keeps the score at beta stands for
  * a good move, but with only pawns left having to move may be what loses. */
 static bool may_pass(uint8_t depth, int16_t beta, int16_t static_eval)
@@ -381,15 +388,15 @@ static bool may_leave_out(Move m)
  * matter first. */
 static const uint8_t LMP_MOVES[3] = { 0, 8, 12 };
 
-/* Not in a full window, where the score is wanted, and not while every move so far
- * is mated: the next may not be. */
+/* Not while the node's window, as it is now, is wider than 1: its score is wanted.
+ * Not while every move so far is mated: the next may not be. */
 static bool enough_tried(uint8_t ply)
 {
     uint8_t depth = node.depth[ply];
 
     return lmp && ply && depth && depth <= 2 && node.tried[ply] >= LMP_MOVES[depth]
         && !node.checked[ply] && node.beta[ply] - node.alpha[ply] == 1
-        && node.best[ply] > -MATE_FOUND && pos->halfmove + depth < 100;
+        && node.best[ply] > -MATE_FOUND && fifty_out_of_reach();
 }
 
 /* Begins the node for the current position. True when its score is known
@@ -436,8 +443,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
             }
         }
         if (!ply && result.best) hash_move = result.best;    /* whatever the table kept */
-        /* The evaluation decides nothing where the search can reach the 50-move limit. */
-        if (ply && !checked && pos->halfmove + depth < 100) {
+        if (ply && !checked && fifty_out_of_reach()) {
             int16_t static_eval = eval(pos);
             if (rfp && depth <= 3 && static_eval - MARGIN[depth] >= beta) {
                 *score = static_eval - MARGIN[depth];
