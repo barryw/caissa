@@ -366,3 +366,4 @@ overstates the difference, and all matches share their openings, so they are not
 | nullmove | 901 | 208 | 783 | 53.1% | 50.9% to 55.4% | +22 | accept | kept |
 | killers | 636 | 171 | 527 | 54.1% | 51.4% to 56.7% | +28 | accept | kept |
 | history | 444 | 134 | 344 | 55.4% | 52.2% to 58.6% | +38 | accept | kept |
+| lmr | 1,215 | 378 | 1,263 | 49.2% | 47.3% to 51.0% | -6 | reject | deleted |
