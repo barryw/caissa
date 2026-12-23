@@ -62,14 +62,14 @@ def end_of(board):
 
 @pytest.fixture(scope="module")
 def played(model, tmp_path_factory):  # noqa: F811
-    out, games = make(model, tmp_path_factory.mktemp("gen"), "played", 8, 80, 1000)     # a seed with every ending below
+    out, games = make(model, tmp_path_factory.mktemp("gen"), "played", 8, 400, 200)     # enough for every ending below
     return dataset.load([out]), games
 
 
 def test_games_end_by_the_rules(played):
     data, games = played
     results = {"1-0": 2, "1/2-1/2": 1, "0-1": 0}
-    assert len(games) == 80
+    assert len(games) == 400
     for (result, reason, moves), records in zip(games, games_of(data), strict=True):
         board = chess.Board()
         for i, uci in enumerate(moves):
@@ -80,7 +80,7 @@ def test_games_end_by_the_rules(played):
         assert result == (winner if reason == "checkmate" else "1/2-1/2")
         assert all(records["result"] == results[result])
     assert {reason for _, reason, _ in games} >= {"checkmate", "insufficient", "fifty", "threefold", "length"}
-    assert len({tuple(moves[:8]) for _, _, moves in games}) == 80
+    assert len({tuple(moves[:8]) for _, _, moves in games}) == 400
 
 
 def test_exactly_the_quiet_searched_positions_are_recorded(model, played):  # noqa: F811
@@ -92,7 +92,7 @@ def test_exactly_the_quiet_searched_positions_are_recorded(model, played):  # no
     for _, _, moves in games:
         lines.append("new")
         for i in range(8, len(moves)):
-            lines += [f"position startpos moves {' '.join(moves[:i])}", "go nodes 1000"]
+            lines += [f"position startpos moves {' '.join(moves[:i])}", "go nodes 200"]
     output = subprocess.run([model], input="\n".join(lines), capture_output=True, text=True,
                             timeout=60, check=True).stdout
     found = iter(line.split() for line in output.splitlines())

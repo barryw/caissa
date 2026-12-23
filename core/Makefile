@@ -110,11 +110,12 @@ eval-test-san-of-%:
 	@$(MAKE) --no-print-directory EVAL=$* build/$*/san_test_eval
 	@build/$*/san_test_eval
 
-c-test: build
-	@for t in $(C_TESTS); do $$t || exit 1; done
+c-test: build $(C_TESTS:$(B)/%=run-%)
 
 test-san: $(SHARED)
 	@$(MAKE) --no-print-directory -j4 c-test-san-of-default $(OTHERS:%=eval-test-san-of-%)
 
-c-test-san: $(C_TESTS:$(B)/%=$(B)/san_%)
-	@for t in $^; do $$t || exit 1; done
+c-test-san: $(C_TESTS:$(B)/%=run-san_%)
+
+run-%: $(B)/%
+	@$<

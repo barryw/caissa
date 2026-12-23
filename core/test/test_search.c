@@ -319,7 +319,8 @@ static void test_fifty_moves(void)
 static struct { long nodes, repetitions, fifty, mates, stalemates, evasions; } seen;
 static long minimax_left;       /* nodes; at 0 it gives up and its scores mean nothing */
 
-/* Full-width minimax: no pruning, no table, no move order. */
+/* Full-width minimax: no table, no move order, and nothing pruned but what
+ * see_prune leaves out of quiescence. */
 static int minimax(Position *p, int depth)
 {
     Move moves[MAX_MOVES];
@@ -346,6 +347,7 @@ static int minimax(Position *p, int depth)
         uint8_t type = PIECE_TYPE(p->board[move_from(moves[i])]), to = move_to(moves[i]);
         if (quiet && p->board[to] == EMPTY
             && !(type == PAWN && (to == p->ep || (to >> 4) % 7 == 0))) continue;
+        if (quiet && see_prune && exchange_sign(p, moves[i]) < 0) continue;
         pos_make(p, moves[i]);
         int score = -minimax(p, depth ? depth - 1 : 0);
         pos_unmake(p);
@@ -398,6 +400,10 @@ static void test_minimax(void)
         { "k7/8/2K5/8/8/7p/P7/1R6 w - - 90 60", 4, 10 },
         { "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", 2, 10 },
         { START, 2, 5 },
+        /* A capture that see_prune leaves out would change the score. */
+        { "8/8/3K3B/1k6/p7/1np5/3N4/8 b - - 0 51", 1, 1 },
+        { "2r5/6p1/4p3/4Pk1P/5P2/1pK5/8/2B5 w - - 3 48", 1, 1 },
+        { "3k4/2p5/5P2/4K2n/8/8/8/8 w - - 1 56", 1, 1 },
         { "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1", 1, 1 },
     };
     uint32_t no_room = search_no_room;
@@ -543,13 +549,43 @@ static void test_reproducible(void)
     CHECK(warm.nodes < fresh.nodes);            /* the table does something */
 }
 
+/* ---- features ---- */
+
+static const struct { const char *name; bool on; } FEATURES[] = {     /* and the default */
+    { "see_prune", true },
+};
+#define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
+
 static void test_options(void)
 {
-    CHECK(!search_set_option("pvs", 1));
+    CHECK(sizeof OPTIONS / sizeof *OPTIONS == N_FEATURES);
+    for (size_t i = 0; i < N_FEATURES; i++) {
+        CHECK(!strcmp(OPTIONS[i].name, FEATURES[i].name) && *OPTIONS[i].value == FEATURES[i].on);
+        CHECK(search_set_option(FEATURES[i].name, !FEATURES[i].on));
+        CHECK(*OPTIONS[i].value == !FEATURES[i].on);
+        search_set_option(FEATURES[i].name, FEATURES[i].on);
+    }
+    CHECK(!search_set_option("no such feature", 1));
     CHECK(!search_set_option("", 0));
 }
 
-int main(void)
+/* Quiescence leaves out losing captures, but not when they are the only way out of
+ * check: that would be a false mate. Here the queen must take a protected rook. */
+static void test_see_prune(void)
+{
+    Position p = from_fen("3q2k1/5ppp/8/1B6/8/8/8/K3R3 w - - 0 1");
+    Move check = read_move("e1e8");
+
+    pos_make(&p, check);
+    CHECK(exchange_sign(&p, read_move("d8e8")) < 0);
+    pos_unmake(&p);
+    CHECK(run_fresh(&p, (Limits){ .depth = 1 }).score < MATE_FOUND);
+    pos_commit(&p, check);
+    CHECK(run_fresh(&p, (Limits){ .depth = 1 }).best == read_move("d8e8"));
+}
+
+/* What holds for every search, whatever is on. */
+static void test_rules(void)
 {
     test_mates();
     test_mates_from_the_table();
@@ -561,12 +597,28 @@ int main(void)
     test_deep();
     test_repetition();
     test_fifty_moves();
-    test_minimax();
-    test_table_keeps_the_score();
-    test_move_bounds();
     test_move_storage();
     test_reproducible();
+    test_see_prune();
+}
+
+/* Turns on the one feature, or all for N_FEATURES. */
+static void set_features(size_t only)
+{
+    for (size_t i = 0; i < N_FEATURES; i++)
+        search_set_option(FEATURES[i].name, i == only || only == N_FEATURES);
+}
+
+int main(void)
+{
     test_options();
+    test_move_bounds();
+    for (size_t only = 0; only <= N_FEATURES; only++) {
+        set_features(only);
+        test_rules();
+    }
+    test_minimax();
+    test_table_keeps_the_score();
     printf("test_search: ok\n");
     return 0;
 }

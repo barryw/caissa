@@ -16,6 +16,25 @@
 
 uint32_t search_no_room;
 
+/* ---- features ---- */
+
+/* Each can be turned off, to measure what it is worth. */
+static uint8_t see_prune = 1;   /* quiescence leaves out losing captures */
+
+static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
+    { "see_prune", &see_prune },
+};
+
+bool search_set_option(const char *name, int value)
+{
+    for (size_t i = 0; i < sizeof OPTIONS / sizeof *OPTIONS; i++)
+        if (!strcmp(name, OPTIONS[i].name)) {
+            *OPTIONS[i].value = value;
+            return true;
+        }
+    return false;
+}
+
 /* ---- transposition table ---- */
 
 /* 512 entries of 8 bytes, 4 KB. Bits 0 to 8 of the hash choose the entry.
@@ -79,13 +98,6 @@ void search_clear(void)
 {
     memset(table, 0, sizeof table);
     eval_clear();
-}
-
-bool search_set_option(const char *name, int value)
-{
-    (void)name;
-    (void)value;
-    return false;
 }
 
 /* ---- search state ---- */
@@ -189,7 +201,8 @@ static Move take_best_capture(uint8_t ply)
 
 /* The next legal move to try, or 0 after the last: hash move, captures that
  * lose nothing, quiet moves from the last generated to the first, losing
- * captures. Quiescence leaves out the quiet moves unless in check. */
+ * captures. Unless in check, quiescence leaves out the quiet moves, and with
+ * see_prune the losing captures. */
 static Move next_move(void)
 {
     uint8_t ply = pos->ply;
@@ -222,6 +235,7 @@ static Move next_move(void)
             m = take_best_capture(ply);
             if (m == node.hash_move[ply] || !move_legal_if(pos, m, checked)) break;
             if (exchange_sign(pos, m) >= 0) return m;
+            if (see_prune && !node.depth[ply] && !checked) break;
             storage[node.end[ply]++] = storage[node.losing[ply]];
             storage[node.losing[ply]++] = m;
             break;

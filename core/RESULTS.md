@@ -343,3 +343,21 @@ The two with the best total in the contest (net16 51.1%, net8 50.9%, hand 48.0%)
   limit: `net8` did not mate with king and queen in 50 moves (`7k/8/8/8/8/8/8/K2Q4 w`), but did with
   king and rook; `net16` failed with king and rook; `hand` won all four tried. In
   `7k/P7/8/8/8/8/8/K7 w` `net8` first promoted on its second move.
+
+## 2026-12-23: search features, one at a time
+
+Code: each feature is in the commit that turned it on by default. A candidate plays the best
+engine so far (every feature accepted before it) from the start of `openings_selfplay.txt`, at
+1,750 nodes per move, for at most 8,000 games:
+
+    python3 core/match/run_match.py model:NEW:1750:FEATURE=1 model:BEST:1750 \
+        --openings core/match/openings_selfplay.txt --offset 0 --count 4000 \
+        --workers 8 --sprt 0 10 --out core/build/task12/FEATURE
+
+Accepted: on by default. Rejected, or undecided after 8,000 games: the code is deleted. Each has
+one implementation, with margins fixed before its match. A match that stops at the SPRT bound
+overstates the difference, and all matches share their openings, so they are not independent.
+
+| Feature | W | D | L | Score | 95% interval | Elo | SPRT [0, 10] | Decision |
+|---|---|---|---|---|---|---|---|---|
+| see_prune | 200 | 31 | 109 | 63.4% | 58.1% to 68.3% | +95 | accept | kept |
