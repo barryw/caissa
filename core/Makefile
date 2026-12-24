@@ -89,7 +89,7 @@ STORAGE_MOVES := 576
 ASM := 6502
 IMAGE := build/6502
 CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
-CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack tables)
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves tables)
 
 .PHONY: core-image FORCE
 core-image: $(IMAGE)/core.bin

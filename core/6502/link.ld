@@ -41,3 +41,5 @@ ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= 0xA000 || (TT >= 0xC000 && TT + TT_KB 
 /* A taken branch to another page costs a cycle, and the hottest code has none. */
 ASSERT(move_legal / 256 == legality_end / 256, "move_legal crosses a page: slower, move it")
 ASSERT(in_check_after / 256 == check_end / 256, "in_check_after crosses a page: slower, move it")
+ASSERT(piece_w / 256 == (loop_end_w - 1) / 256, "gen_captures crosses a page: slower, move it")
+ASSERT(piece_b / 256 == (loop_end_b - 1) / 256, "gen_captures crosses a page: slower, move it")

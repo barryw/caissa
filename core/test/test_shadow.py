@@ -8,11 +8,13 @@ from concurrent.futures import ThreadPoolExecutor
 import chess
 import pytest
 
+from test_perft import POSITIONS as PERFT
 from test_timing import CORE
 
 BUILD = CORE / "build/6502"
 POSITIONS = (CORE / "6502/timing/positions.txt").read_text().splitlines()
-ROUTINES = ("move_legal", "in_check_after", "in_check", "square_attacked")
+ROUTINES = ("move_legal", "in_check_after", "in_check", "square_attacked", "gen_captures",
+            "gen_quiets")
 
 
 # What games seldom show; each is also searched with the colours exchanged.
@@ -29,6 +31,7 @@ RARE = [
     "b5k1/8/8/3pP3/8/8/6K1/8 w - d6 0 1",           # check from behind the pawn's path
     "r3k2r/8/8/8/2b5/8/8/R3K2R w KQkq - 0 1",       # castling through check, and out of none
     "r3k2r/8/8/8/8/8/4r3/R3K2R w KQkq - 0 1",       # castling out of check
+    "rn2k2r/8/8/8/8/8/8/RN2K2R w KQkq - 0 1",       # only the rook's way is blocked
     "5k2/8/8/8/8/8/8/4K2R w K - 0 1",               # castling gives check
     "n1n1k3/1P6/8/8/8/8/3p4/3NK2R w K - 0 1",      # promotions
     "8/P7/8/k7/8/8/8/7K w - - 0 1",                 # a pawn checks along its own file
@@ -40,8 +43,24 @@ RARE = [
     "8/8/8/8/8/8/7k/KB5r w - - 0 1",
     "8/8/8/8/8/8/k7/r5BK w - - 0 1",
     "r7/8/8/8/8/8/N7/K3k3 w - - 0 1",
-    "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+    "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1",      # 218 moves
+    # The last piece in the list, queen and pawn; a queen in the middle takes every way.
+    "k7/8/8/8/8/8/6K1/1N1BQ2Q w - - 0 1",
+    "4k3/8/8/8/8/8/PPPPPPPP/RNBQKBNR w KQ - 0 1",
+    "k7/8/1n1p1p2/8/1p1Q1p2/8/1p1n1p2/7K w - - 0 1",
+    "k7/8/2p1p3/1p3p2/3N4/1p3p2/2p1p3/7K w - - 0 1",            # and a knight every jump
+    "k7/8/8/2ppp3/2pKp3/2ppp3/8/8 w - - 0 1",
+    "n3k2n/8/8/8/8/8/2K5/Q6Q w - - 0 1",            # captures seven squares away
+    "R6n/n6R/8/8/2K1k3/8/8/8 w - - 0 1",
+    # Captures down to the first rank from the corner of the second.
+    "7k/8/8/8/8/8/R2N3K/n4n2 w - - 0 1",
+    "7k/8/8/8/8/8/B7/1n5K w - - 0 1",
+    "7k/8/8/8/8/8/K7/n7 w - - 0 1",
+    "7k/8/8/4K3/3n4/8/8/8 w - - 0 1",
+    *(fen for fen, _ in PERFT),
 ]
+RARE_LINES = [f"fen {b.fen(en_passant='fen')}" for fen in RARE
+              for b in (chess.Board(fen), chess.Board(fen).mirror())]
 
 
 def make(*arguments):
@@ -76,12 +95,10 @@ def altered(image, where, address, change):
 
 
 def test_every_routine_does_what_the_model_does(image, tmp_path):
-    rare = [f"fen {b.fen(en_passant='fen')}" for fen in RARE
-            for b in (chess.Board(fen), chess.Board(fen).mirror())]
-    (tmp_path / "positions").write_text("\n".join(POSITIONS[::5] + rare) + "\n")
+    (tmp_path / "positions").write_text("\n".join(POSITIONS[::5] + RARE_LINES) + "\n")
     result = shadow(image, tmp_path / "positions", 200)
     assert result.returncode == 0, result.stderr
-    assert f"{40 + len(rare)} positions" in result.stdout
+    assert f"{40 + len(RARE_LINES)} positions" in result.stdout
     for name in ROUTINES:
         calls = re.search(rf"^{name} +([\d.]+)", result.stdout, re.M)
         assert calls and float(calls[1]) > 0, name
@@ -136,24 +153,30 @@ FAULTS = [
 ]
 
 
-def test_a_routine_that_breaks_its_contract_is_noticed(image, tmp_path):
-    (tmp_path / "positions").write_text("\n".join(POSITIONS[:3]) + "\n")
+def with_faults(image, where, positions, nodes, file, changes):
+    """What shadow says of the core with each of these changes, old and new text, to a file."""
+    (where / "positions").write_text("\n".join(positions) + "\n")
 
     def run(i):
-        label, code, routine, _ = FAULTS[i]
-        source, built = tmp_path / f"source{i}", tmp_path / f"built{i}"
+        old, new = changes[i]
+        source, built = where / f"source{i}", where / f"built{i}"
         shutil.copytree(CORE / "6502", source)
         built.mkdir()
         for name in ("gen_tables", "tables.s"):
             shutil.copy2(image.parent / name, built)
-        text = (source / "attack.s").read_text()
-        assert text.count(f"\n{label}:") == 1
-        (source / "attack.s").write_text(text.replace(f"\n{label}:", f"\n{label}:\n{code}\n"))
+        text = (source / file).read_text()
+        assert text.count(old) == 1, old
+        (source / file).write_text(text.replace(old, new))
         made = make("core-image", f"ASM={source}", f"IMAGE={built}")
         assert made.returncode == 0, made.stdout + made.stderr
-        return shadow(built / "core", tmp_path / "positions", 200)
+        return shadow(built / "core", where / "positions", nodes)
     with ThreadPoolExecutor(8) as pool:
-        results = list(pool.map(run, range(len(FAULTS))))
+        return list(pool.map(run, range(len(changes))))
+
+
+def test_a_routine_that_breaks_its_contract_is_noticed(image, tmp_path):
+    results = with_faults(image, tmp_path, POSITIONS[:3], 200, "attack.s",
+                          [(f"\n{label}:", f"\n{label}:\n{code}\n") for label, code, *_ in FAULTS])
     for (label, code, routine, what), result in zip(FAULTS, results):
         assert result.returncode == 1, code
         assert f"{routine} is wrong in " in result.stderr and what in result.stderr, \
@@ -162,6 +185,34 @@ def test_a_routine_that_breaks_its_contract_is_noticed(image, tmp_path):
             fen, move = re.search(r" in (.*?): (\w+): ", result.stderr).groups()
             board = chess.Board(fen)
             assert board.piece_type_at(chess.parse_square(move[:2])) == chess.KING, result.stderr
+
+
+# Old and new text in moves.s, the generator it spoils, and what is said of it.
+GENERATOR_FAULTS = [
+    ("clc, 0x01, -0x01,", "clc, -0x01, 0x01,", "gen_captures", "move "),            # order
+    (", , 0x21, 0x1F,", ", , 0x1F, 0x21,", "gen_captures", "move "),
+    ("d, 0x0E, 0x12,", "d, 0x12, 0x0E,", "gen_quiets", "move "),
+    ("        ora #0x80\n        jsr put_known\n", "", "gen_captures", "move "),   # no bishop
+    ("        bpl with_ep\n", "", "gen_captures", "move "),
+    ("        lda #0x60\n", "        lda #0x50\n", "gen_captures", "in last_rank_w+1"),
+    ("        inc put_to+2\n", "", "gen_captures", ""),
+    ("        ora board-3,x\n", "", "gen_quiets", "move "),
+    ("        cpx #\\home\n", "        cpx #0x40\n", "gen_quiets", " moves, not "),
+    ("\ndone_\\c:\n", "\ndone_\\c:\n        ldx end\n        sta storage_to,x\n", "gen_captures",
+     "outside its moves"),
+    ("\nquiets_done:\n", "\nquiets_done:\n        sta (end),y\n", "gen_quiets", "outside its moves"),
+    ("\nquiets_done:\n", "\nquiets_done:\n        dey\n", "gen_quiets", " moves, not "),
+    ("\ngen_quiets:\n", "\ngen_quiets:\n        stx nodes\n", "gen_quiets", "in nodes+0"),
+]
+
+
+def test_a_wrong_generator_is_noticed(image, tmp_path):
+    results = with_faults(image, tmp_path, RARE_LINES, 50, "moves.s",
+                          [change[:2] for change in GENERATOR_FAULTS])
+    for (*change, routine, what), result in zip(GENERATOR_FAULTS, results):
+        assert result.returncode == 1, change
+        assert f"{routine} is wrong in " in result.stderr and what in result.stderr, \
+            (change, result.stderr)
 
 
 def builds(where, image, cases):

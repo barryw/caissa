@@ -31,9 +31,13 @@
 
 #define in_check      model_in_check
 #define move_legal_if model_move_legal_if
+#define gen_captures  model_gen_captures
+#define gen_quiets    model_gen_quiets
 #include "moves.c"
 #undef in_check
 #undef move_legal_if
+#undef gen_captures
+#undef gen_quiets
 
 #include "search.c"
 #define main     model_main
@@ -128,8 +132,9 @@ static struct {
     uint16_t others, king_w, king_b, checker, mv_from, mv_to, mv_code;
     uint16_t fullmove, edge_below, board, slots, edge_above, list_sq, list_piece;
     uint16_t undo_from, undo_to, undo_piece, undo_cap_sq, undo_cap_slot, undo_castle, undo_ep;
-    uint16_t undo_halfmove, undo_reversible, past_hash;
+    uint16_t undo_halfmove, undo_reversible, past_hash, end, storage_from, storage_to;
 } at;
+static int storage_size;            /* moves that the image has room for */
 
 static void find_layout(void)
 {
@@ -145,8 +150,9 @@ static void find_layout(void)
     FIND(list_sq); FIND(list_piece);
     FIND(undo_from); FIND(undo_to); FIND(undo_piece); FIND(undo_cap_sq); FIND(undo_cap_slot);
     FIND(undo_castle); FIND(undo_ep); FIND(undo_halfmove); FIND(undo_reversible);
-    FIND(past_hash);
+    FIND(past_hash); FIND(end); FIND(storage_from); FIND(storage_to);
 #undef FIND
+    storage_size = at.storage_to - at.storage_from;
 }
 
 static const char *wrong_name;      /* the first byte that differs, if any */
@@ -166,7 +172,10 @@ static void state_byte(bool load, const char *name, int address, int index, uint
     }
 }
 
-static uint8_t slot_code(int side, uint8_t slot) { return slot == NONE ? NONE : 0x80 | side << 4 | slot; }
+static uint8_t slot_code(int side, uint8_t slot)
+{
+    return slot == NONE ? 0x80 : (side ? 0xC2 : 0xA0) + slot;
+}
 
 /* Goes over all the model has. What it leaves behind as old data is left out: undo entries
  * from ply on, those a null move does not write, and history past the last position. */
@@ -202,15 +211,19 @@ static void visit_state(bool load, const Position *p)
     BYTE(fullmove, 0, p->fullmove);
     BYTE(fullmove, 1, p->fullmove >> 8);
 
-    for (int i = at.edge_below; i < at.board; i++) BYTE(edge_below, i - at.edge_below, NONE);
-    for (int i = at.edge_above; i & 0xFF; i++) BYTE(edge_above, i - at.edge_above, NONE);
+    for (int i = at.edge_below; i < at.board; i++) BYTE(edge_below, i - at.edge_below, 0x80);
+    for (int i = at.edge_above; i & 0xFF; i++) BYTE(edge_above, i - at.edge_above, 0x80);
     for (int sq = 0; sq < 128; sq = (sq + 9) & ~8) {
         BYTE(board, sq, p->board[sq]);
         BYTE(slots, sq, slot_code(PIECE_SIDE(p->board[sq]), p->slot[sq]));
     }
-    for (int i = 0; i < 32; i++) {
-        BYTE(list_sq, i, p->list_sq[i >> 4][i & 15]);
-        BYTE(list_piece, i, p->list_piece[i >> 4][i & 15]);
+    for (int side = 0; side < 2; side++) {
+        for (int i = 0; i < 16; i++) {
+            BYTE(list_sq, 34 * side + i, p->list_sq[side][i]);
+            BYTE(list_piece, 34 * side + i, p->list_piece[side][i]);
+        }
+        BYTE(list_sq, 34 * side + 16, 0x78);
+        BYTE(list_piece, 34 * side + 16, 0);
     }
 
     for (int i = 0; i < p->ply; i++) {
@@ -244,7 +257,7 @@ static bool check_state(const Position *p)
 
 /* ---- calls ---- */
 
-enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, SQUARE_ATTACKED, ROUTINES };
+enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, SQUARE_ATTACKED, GEN_CAPTURES, GEN_QUIETS, ROUTINES };
 
 static struct {
     const char *name;
@@ -255,10 +268,13 @@ static struct {
     [IN_CHECK_AFTER] = { .name = "in_check_after" },
     [IN_CHECK] = { .name = "in_check" },
     [SQUARE_ATTACKED] = { .name = "square_attacked" },
+    [GEN_CAPTURES] = { .name = "gen_captures" },
+    [GEN_QUIETS] = { .name = "gen_quiets" },
 };
 
 /* What a routine may leave changed, by symbol + offset. */
 enum { STATE, JUNK };               /* junk is overwritten before every call */
+enum { STORAGE = -1 };              /* a size: both halves of the move storage */
 
 static const struct { int routine; const char *name; int offset, size, kind; } may_change[] = {
     { MOVE_LEGAL, "scratch", 0, 16, JUNK },
@@ -271,6 +287,14 @@ static const struct { int routine; const char *name; int offset, size, kind; } m
     { IN_CHECK_AFTER, "walk_step", 1, 1, JUNK },
     { IN_CHECK, "scratch", 0, 16, JUNK },
     { IN_CHECK, "walk_step", 1, 1, JUNK },
+    { GEN_CAPTURES, "end", 0, 2, STATE },
+    { GEN_CAPTURES, "scratch", 0, 4, JUNK },
+    { GEN_CAPTURES, "put_from", 2, 1, JUNK },
+    { GEN_CAPTURES, "put_to", 2, 1, JUNK },
+    { GEN_CAPTURES, "storage_from", 0, STORAGE, STATE },
+    { GEN_QUIETS, "end", 0, 2, STATE },
+    { GEN_QUIETS, "scratch", 0, 5, JUNK },
+    { GEN_QUIETS, "storage_from", 0, STORAGE, STATE },
 };
 
 static uint32_t allowed[65536];     /* a bit for each routine that may change the byte */
@@ -285,8 +309,9 @@ static void find_routines(void)
     }
     for (size_t i = 0; i < sizeof may_change / sizeof *may_change; i++) {
         int routine = may_change[i].routine;
+        int size = may_change[i].size == STORAGE ? 2 * storage_size : may_change[i].size;
         if (routines[routine].address < 0) continue;
-        for (int k = 0; k < may_change[i].size; k++) {
+        for (int k = 0; k < size; k++) {
             uint16_t address = symbol(may_change[i].name) + may_change[i].offset + k;
             allowed[address] |= 1u << routine;
             if (may_change[i].kind != JUNK) continue;
@@ -426,6 +451,66 @@ static uint8_t find_checker(const Position *p)
     return checker;
 }
 
+/* A generator appends at end. In a search that is where the model has its own end; other
+ * lists are put anywhere, up to the very end of the storage. */
+static void check_generator(int routine, const Position *p, const Move *out, int n)
+{
+    uintptr_t offset = ((uintptr_t)out - (uintptr_t)storage) / sizeof *out;
+    int start = offset + n <= (uintptr_t)storage_size ? (int)offset
+                                                      : (int)(random_bits() % (storage_size - n + 1));
+    uint16_t from = at.storage_from + start, to = at.storage_to + start;
+    char what[64], got[8], right[8];
+    int end;
+
+    if (!present(routine)) return;
+    load_state(p);
+    cpu.mem[at.end] = from;
+    cpu.mem[at.end + 1] = from >> 8;
+    for (int i = 0; i < n; i++) {           /* what is not written then shows */
+        cpu.mem[from + i] = ~move_from(out[i]);
+        cpu.mem[to + i] = ~(out[i] >> 8);
+    }
+    *asked = '\0';
+    run(routine, p, ANY, ANY, ANY);
+    check_memory(routine, p);
+    for (int i = 0; i < n; i++) {
+        Move m = cpu.mem[from + i] | cpu.mem[to + i] << 8;
+        if (m == out[i]) continue;
+        move_text(p, out[i], right);
+        move_text(p, m & 0xFF77, got);
+        snprintf(what, sizeof what, "move %d is %04x %s, not %04x %s", i, m, got, out[i], right);
+        wrong(routine, p, what);
+    }
+    end = (cpu.mem[at.end] | cpu.mem[at.end + 1] << 8) - at.storage_from;
+    if (end != start + n) {
+        snprintf(what, sizeof what, "%d moves, not %d", end - start, n);
+        wrong(routine, p, what);
+    }
+    for (int i = 0; i < written_count; i++) {
+        int k = written[i].address - at.storage_from;
+        if (k < 0 || k >= 2 * storage_size) continue;
+        if (k % storage_size >= start && k % storage_size < end) continue;
+        snprintf(what, sizeof what, "it wrote to %s, outside its moves", place(written[i].address));
+        wrong(routine, p, what);
+    }
+}
+
+int gen_captures(const Position *p, Move *out)
+{
+    int n = model_gen_captures(p, out);
+
+    check_generator(GEN_CAPTURES, p, out, n);
+    return n;
+}
+
+int gen_quiets(const Position *p, Move *out)
+{
+    int n = model_gen_quiets(p, out);
+
+    check_generator(GEN_QUIETS, p, out, n);
+    return n;
+}
+
 static void set_move(Move m)
 {
     cpu.mem[at.mv_from] = move_from(m);
@@ -467,6 +552,7 @@ static void check_all_moves(const Position *p, bool checked, uint8_t checker)
 
     n += gen_quiets(p, moves + n);
     /* Before the state is loaded: these answers run square_attacked with a move on the board. */
+    if (!present(MOVE_LEGAL)) return;
     for (int i = 0; i < n; i++) legal[i] = model_move_legal_if(p, moves[i], checked);
     load_state(p);
     cpu.mem[at.checker] = checker;
@@ -510,7 +596,7 @@ bool in_check(const Position *p)
     }
     if (++nodes % 3 == 0) {         /* odd, so both sides get their turn */
         nesting++;
-        if (present(MOVE_LEGAL)) check_all_moves(p, checked, checker);
+        check_all_moves(p, checked, checker);
         square_attacked(p, checks & 0x77, WHITE);
         square_attacked(p, checks & 0x77, BLACK);
         nesting--;

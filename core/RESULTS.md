@@ -684,3 +684,47 @@ The simulator that counts these cycles was compared with VICE, opcode by opcode:
 57 undocumented opcodes, 6,144 tries each, none wrong. A try's registers, flags, memory and cycles
 go into three 8-bit sums per opcode, and those are what is compared. Decimal mode was not compared;
 the core does not use it.
+
+## 2026-12-23: move generation in 6502 code
+
+Code: the commit that added this entry. Measured as the entry before, every list equal to the
+model's, byte by byte and in order:
+
+| Routine | Calls per node | Cycles per call | Cycles per node |
+|---|---|---|---|
+| `gen_captures` | 0.537 | 833.0 | 447.4 |
+| `gen_quiets` | 0.088 | 1,304.9 | 115.3 |
+| both | | | 562.7 |
+| with legality and `in_check` (budget 2,200) | | | 848.7 |
+
+`moves.s` is 2,340 bytes; 900 were planned. What a call meets on average, counted in the model
+over the same searches: 9.2 living pieces (4.8 pawns) and 6.8 dead slots; for captures 12.6 rays
+with 13.8 empty squares, and 2.0 moves found; for quiet moves 24.5 moves.
+
+The slots, the edge bytes and the lists changed for it: an enemy's slot has a bit that nothing else
+has, so one OR over the targets of a piece finds any capture, and the lists end by themselves. The
+board moved down 8 bytes. That costs the routines of the entry before 0.1 cycles a node.
+
+Cycles a node of both generators. The first group was taken out of the final code, one at a time;
+the second was measured as it was added, so the rows do not add up.
+
+| Trick | Without | With | Bytes |
+|---|---|---|---|
+| lists that end by themselves, against counting slots | 582.1 | 562.7 | -18 |
+| one OR for the king's 8 targets | 579.5 | 562.7 | -134 |
+| one OR for each 4 targets of a knight (about 4 of the 11 are detours of the test build) | 573.8 | 562.7 | -62 |
+| one OR for a pawn's 2 targets | 572.5 | 562.7 | -8 |
+| no rays off the own first rank | 569.2 | 562.7 | 16 |
+| an overflow tells enemy from own and edge, White | 565.5 | 562.7 | -32 |
+| no king's targets off the own first rank | 564.1 | 562.7 | 8 |
+| no knight's targets off the own first rank | 563.5 | 562.7 | 8 |
+| `TAX` and `INC` when a move is stored | 563.7 | 562.7 | -4 |
+| `SBX` right after `TXA`, quiet rays up | 562.9 | 562.7 | 8 |
+| capture code for each side, against one with the side in zero page | 621.3 | 585.6 | 411 |
+| a loop for each side in `gen_quiets`, pieces read from the board; the king's captures for each side | 585.6 | 575.9 | 26 |
+| walking to a capture by code for each direction, against a patched step | 569.1 | 564.9 | 62 |
+
+Rejected on estimates from the counts above: rook lines of the queen's own (8 cycles for 330 bytes),
+a way out for each distance of a ray instead of walking it again (16 for 1,000), an unrolled loop
+over the slots (22 for 900). A longer unrolled run over dead slots (under 1 cycle) did not fit the
+reach of its branches.

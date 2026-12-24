@@ -204,7 +204,7 @@ not_passing_\c:
 ; stepping between.
 reach_\c:
         ldx mv_from
-        cpx list_sq+2*\own
+        cpx list_sq+\own/8*BLACK_LIST
         beq king_out_\c
         cpy checker                     ; the carry, mv_to >= checker, is used below
         beq unpinned_\c
@@ -303,12 +303,11 @@ en_passant:
         sta scratch
         ldy #0
         jsr put_pawns
+        ldx list_sq
         lda side
-        asl
-        tay
-        ldx list_sq,y
-        lda side
-        eor #BLACK
+        beq 1f
+        ldx list_sq+BLACK_LIST
+1:      eor #BLACK
         jsr square_attacked
         ldy scratch
         jsr put_pawns                   ; keeps the carry
@@ -372,7 +371,7 @@ joined_\c:
         bcc 4f
         cmp mv_to                       ; a pawn that promoted may be that piece itself
         beq 5f
-        lda list_sq+2*\own              ; two
+        lda list_sq+\own/8*BLACK_LIST    ; two
         sec
         rts
 4:      lda mv_to
@@ -488,11 +487,14 @@ from_king:
 in_check:
         lda #NONE
         sta scratch+1
+        ldx #0                          ; the enemy's first slot
         lda side
-        eor #BLACK
-        asl
-        sta scratch                     ; the enemy's first slot
-        ora #15
+        bne 7f
+        ldx #BLACK_LIST
+7:      stx scratch
+        txa
+        clc
+        adc #15
         tax
 1:      stx scratch+2
         ldy list_sq,x
@@ -524,9 +526,10 @@ in_check:
         rts
 6:      clc
         rts
-4:      lda side
-        asl
-        tax
-        lda list_sq,x
+4:      ldx list_sq
+        lda side
+        beq 7f
+        ldx list_sq+BLACK_LIST
+7:      txa
         sec
         rts
