@@ -25,6 +25,7 @@ uint32_t search_no_room;
 /* Each can be turned off, to measure what it is worth. */
 static uint8_t see_prune = 1;   /* quiescence leaves out losing captures */
 static uint8_t delta = 1;       /* and those that win too little to reach alpha */
+static uint8_t qtable = 1;      /* and it uses the table too */
 static uint8_t pvs = 1;         /* later moves need only prove that they are no better */
 static uint8_t nullmove = 1;    /* a side that can afford to pass needs no search */
 static uint8_t killers = 1;     /* quiet moves that refuted a node of the same ply come early */
@@ -35,8 +36,8 @@ static uint8_t futility = 1;    /* and far below alpha, quiet moves are not wort
 static uint8_t lmr = 1;         /* late quiet moves must beat alpha with a ply less first */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
-    { "see_prune", &see_prune }, { "delta", &delta }, { "pvs", &pvs }, { "nullmove", &nullmove },
-    { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
+    { "see_prune", &see_prune }, { "delta", &delta }, { "qtable", &qtable }, { "pvs", &pvs },
+    { "nullmove", &nullmove }, { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
     { "rfp", &rfp }, { "futility", &futility }, { "lmr", &lmr },
 };
 
@@ -57,18 +58,20 @@ bool search_set_option(const char *name, int value)
  * low bits of the hash choose the entry.
  *
  *   0-2  hash bits 8 to 31
- *   3    bound in bits 6-7 (0 = empty), depth in bits 0-5
+ *   3    bound in bits 6-7 (0 = empty), in bit 5 whether the search that stored it was an
+ *        odd or an even one, depth in bits 0-4: 0 in quiescence, 31 for more
  *   4-5  move: the last to raise alpha, else the hash move the node began with
  *        (an upper bound keeps the old one), 0 when there was neither
  *   6-7  score; a mate counts from this node, not from the root
  *
- * Replacement: always. Only nodes with depth left read or write the table, and
- * a search of 1,750 nodes stores about 160 of them, so it is never crowded.
+ * Replacement: always, but for entries of this search that are deeper: they give way
+ * neither to quiescence, which stores most, nor to the same position. An entry counts as
+ * this search's again two searches later, if nothing has replaced it.
  *
  * False matches: index and stored bits cover the whole hash, so two positions
  * are confused only when all 32 bits agree. For an entry left by another
- * position the chance is at most 1 in 2^23 per look; even at one look per node of a
- * 1,750-node search, once in 4,800 searches. The score is then wrong, but the
+ * position the chance is at most 1 in 2^23 per look; at one look per node of a
+ * 3,300-node search, once in 2,500 searches. The score is then wrong, but the
  * move is always checked before it is played. */
 #ifndef TT_ENTRIES
 #define TT_ENTRIES 512
@@ -77,7 +80,10 @@ bool search_set_option(const char *name, int value)
 #error "TT_ENTRIES must be 0, 256 or 512"
 #endif
 
-enum { BOUND_UPPER = 0x40, BOUND_LOWER = 0x80, BOUND_EXACT = 0xC0, BOUND_DEPTH = 0x3F };
+enum { BOUND_UPPER = 0x40, BOUND_LOWER = 0x80, BOUND_EXACT = 0xC0, BOUND_DEPTH = 0x1F };
+
+#define THIS_SEARCH 0x20
+static uint8_t search_bit;          /* 0 or THIS_SEARCH, in turn */
 
 typedef struct {
     uint8_t lock[3];
@@ -111,6 +117,16 @@ static TableEntry *table_entry(uint32_t hash, uint8_t lock[3], bool *found)
 #endif
 }
 
+/* What an entry is worth keeping for: nothing when empty, and more from this search than
+ * from the one before, then more the deeper it is. */
+static uint8_t worth(const TableEntry *e)
+{
+    uint8_t depth = e->bound_depth & BOUND_DEPTH;
+
+    if (!e->bound_depth) return 0;
+    return 1 + depth + ((e->bound_depth & THIS_SEARCH) == search_bit ? THIS_SEARCH : 0);
+}
+
 static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound, Move move,
                         int16_t score)
 {
@@ -119,10 +135,12 @@ static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound
     TableEntry *e = table_entry(hash, lock, &found);
 
     if (!e) return;
+    if (depth > BOUND_DEPTH) depth = BOUND_DEPTH;
+    if ((found || !depth) && worth(e) > 1 + THIS_SEARCH + depth) return;
     if (score >= MATE_FOUND) score += ply;
     else if (score <= -MATE_FOUND) score -= ply;
     memcpy(e->lock, lock, 3);
-    e->bound_depth = bound | depth;
+    e->bound_depth = bound | search_bit | depth;
     e->move = move;
     e->score = score;
 }
@@ -161,6 +179,7 @@ void search_clear(void)
     memset(table, 0, sizeof table);
 #endif
     memset(refuted, 0, sizeof refuted);
+    search_bit = 0;
     eval_clear();
 }
 
@@ -540,12 +559,13 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
         }
     }
 
-    if (depth) {
+    if (depth || qtable) {
         bool found;
         uint8_t lock[3];
         const TableEntry *e = table_entry(pos->hash, lock, &found);
         if (found) {
             hash_move = e->move;
+            if (!depth && !checked && is_quiet(hash_move)) hash_move = 0;
             /* At 100 half-moves only mate or a draw is left; iterate() decides. */
             if (ply && pos->halfmove < 100 && (e->bound_depth & BOUND_DEPTH) >= depth) {
                 uint8_t bound = e->bound_depth & BOUND_EXACT;
@@ -558,6 +578,8 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
                 }
             }
         }
+    }
+    if (depth) {
         if (!ply && result.best) hash_move = result.best;    /* whatever the table kept */
         if (ply && !checked && fifty_out_of_reach()) {
             int16_t static_eval = evaluate();
@@ -599,7 +621,7 @@ static int16_t close_node(void)
     int16_t best = node.best[ply];
 
     if (best == -INFINITE) return node.checked[ply] ? ply - MATE_SCORE : 0;   /* no legal move */
-    if (node.depth[ply]) {
+    if (node.depth[ply] || qtable) {
         if (best >= node.beta[ply]) bound = BOUND_LOWER;
         else if (node.raised[ply]) bound = BOUND_EXACT;
         table_store(pos->hash, ply, node.depth[ply], bound, node.best_move[ply], best);
@@ -759,6 +781,7 @@ void search(Position *p, const Limits *l, Result *r)
     limits = *l;
     memset(&result, 0, sizeof result);
     memset(node.killer, 0, sizeof node.killer);
+    search_bit ^= THIS_SEARCH;
     halve_history();        /* what the search before learned counts, but less */
     result.score = evaluate();
     for (uint8_t depth = 1; depth <= last && iterate(depth); depth++) result.depth = depth;

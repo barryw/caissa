@@ -508,7 +508,7 @@ static void test_minimax(void)
     CHECK(search_no_room == no_room);       /* or the two would differ */
 }
 
-/* The table changes nothing either, up to depth 3 and far from move 50. A node
+/* Without qtable the table changes nothing either, up to depth 3 and far from move 50. A node
  * that asks it is then one or two moves from the root, so by the side to move an
  * entry of enough depth comes from the same ply, and stands for the same
  * subtree. Moving on to a later position keeps that true one depth lower, and
@@ -538,9 +538,8 @@ static void test_table_keeps_the_score(void)
 }
 
 /* With check_ext a position can come up with more or less depth left, depending on
- * the checks before it. At depth 2 the table still changes nothing. At depth 3 it now
- * and then knows more than was asked (0.2% of these searches with net8), so a few
- * scores may differ. */
+ * the checks before it, so the table now and then knows more than was asked, and a few
+ * scores may differ: without qtable only at depth 3. */
 static void test_table_with_checks(void)
 {
     enum { N = 500 };
@@ -558,14 +557,14 @@ static void test_table_with_checks(void)
                                                        .stop = clear_table });
                 if (plain.depth < depth) break;
                 bool same = run_fresh(&p, (Limits){ .depth = depth }).score == plain.score;
-                CHECK(same || depth == 3);
+                CHECK(same || depth == 3 || qtable);
                 differ += !same;
                 positions += depth == 3;
             }
         }
     }
-    printf("table with checks: %d of %d scores differ\n", differ, positions);
-    CHECK(differ <= N / 100);
+    printf("table with checks: %d of %d scores differ\n", differ, 2 * positions);
+    CHECK(differ <= 2 * N / 100);
 }
 
 /* ---- storage and state ---- */
@@ -592,6 +591,66 @@ static void test_table_size(void)
         table_entry(hash, lock, &found);
         CHECK(!found);
     }
+}
+
+/* The score stored for a hash, 0 for none. */
+static int16_t stored(uint32_t hash)
+{
+    uint8_t lock[3];
+    bool found;
+    const TableEntry *e = table_entry(hash, lock, &found);
+
+    return found ? e->score : 0;
+}
+
+/* A deeper entry of the same search stays when quiescence, or the same position, comes
+ * with less depth. Nothing else keeps an entry. */
+static void test_replacement(void)
+{
+    const uint32_t here = 0x12345678, other = here ^ 0x10000000;
+
+    if (!TT_ENTRIES) return;
+    search_clear();
+    table_store(here, 0, 3, BOUND_EXACT, 0, 1);
+    table_store(here, 0, 2, BOUND_EXACT, 0, 2);
+    CHECK(stored(here) == 1);
+    table_store(here, 0, 3, BOUND_EXACT, 0, 3);
+    CHECK(stored(here) == 3);
+    table_store(other, 0, 0, BOUND_EXACT, 0, 4);
+    CHECK(stored(here) == 3 && stored(other) == 0);
+    table_store(other, 0, 1, BOUND_EXACT, 0, 5);
+    CHECK(stored(here) == 0 && stored(other) == 5);
+    search_bit ^= THIS_SEARCH;
+    table_store(here, 0, 0, BOUND_EXACT, 0, 6);
+    CHECK(stored(here) == 6 && stored(other) == 0);
+    table_store(other, 0, 0, BOUND_EXACT, 0, 7);
+    CHECK(stored(other) == 7);
+    table_store(here, 0, MAX_PLY, BOUND_LOWER, 0, 8);       /* more depth than an entry holds */
+    CHECK(stored(here) == 8);
+    search_clear();
+}
+
+/* Quiescence takes a score from the table, and of its moves only captures. */
+static void test_qtable(void)
+{
+    Position p = from_fen("k7/8/8/3p4/4P3/8/8/K7 w - - 0 1");
+    Move moves[2] = { read_move("e4d5"), read_move("e4e5") };
+    int16_t score;
+
+    if (!TT_ENTRIES) return;
+    pos = &p;
+    pos_make_null(&p);
+    p.side ^= 1;
+    node.end[0] = 0;
+    for (int quiet = 0; quiet < 2; quiet++) {
+        search_clear();
+        table_store(p.hash, 1, 0, BOUND_LOWER, moves[quiet], 100);
+        bool known = open_node(0, false, 98, 99, &score);
+        CHECK(!qtable || (known && score == 100));
+        CHECK(!open_node(0, false, 5000, 5001, &score));
+        CHECK(node.hash_move[1] == (qtable && !quiet ? moves[0] : 0));
+    }
+    search_clear();
 }
 
 /* Crowds of queens fill the shared move storage. The sanitizer build catches a
@@ -779,8 +838,8 @@ static const struct {
     bool on;                /* by default */
     bool exact;             /* gives the score of minimax() above */
 } FEATURES[] = {
-    { "see_prune", true, true }, { "delta", true, false }, { "pvs", true, true }, { "nullmove", true, false },
-    { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
+    { "see_prune", true, true }, { "delta", true, false }, { "qtable", true, true },
+    { "pvs", true, true }, { "nullmove", true, false }, { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
     { "rfp", true, false }, { "futility", true, false }, { "lmr", true, false },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
@@ -1254,6 +1313,7 @@ static void test_rules(void)
     test_history();
     test_see_prune();
     test_delta();
+    test_qtable();
     test_nullmove();
     test_check_ext();
     test_rfp();
@@ -1295,6 +1355,7 @@ int main(void)
         return 0;
     }
     test_table_size();
+    test_replacement();
     test_options();
     test_move_bounds();
     test_bare_king();
@@ -1307,7 +1368,9 @@ int main(void)
         search_set_option(FEATURES[i].name, FEATURES[i].exact);
     test_minimax();
     test_table_with_checks();
-    search_set_option("check_ext", 0);      /* it lets entries come from other plies */
+    search_set_option("qtable", 0);
+    test_table_with_checks();
+    search_set_option("check_ext", 0);      /* like qtable it lets entries come from other plies */
     test_table_keeps_the_score();
     printf("test_search: ok\n");
     return 0;
