@@ -1,12 +1,13 @@
 """Write a match opening set: seeded random legal play, filtered for balance.
 
-    make_openings.py NAME COUNT
+    make_openings.py NAME COUNT [SEED]
 
 The sets were made in this order: openings_tune.txt 400, openings_final.txt 600,
 openings_selfplay.txt 4000, openings_asm.txt 400, openings_strength.txt 2000. Each continues the same
 random stream, leaving out every position that ends an opening of a set already
-in this directory. A set that exists is never written again: results refer to
-its lines by number.
+in this directory. After them came openings_long.txt 100 20261224, with its own seed
+and leaving out the same positions. A set that exists is never written again:
+results refer to its lines by number.
 
 Stockfish only rejects lopsided positions; no book or database is used. Output
 depends on the seed, the node budget and the Stockfish version (built with 19),
@@ -47,9 +48,9 @@ def known_positions() -> set[str]:
     return known
 
 
-def candidates(known: set[str]):
+def candidates(known: set[str], seed: int = SEED):
     """Endless open positions reached by random play, distinct and not in known."""
-    rng = random.Random(SEED)
+    rng = random.Random(seed)
     seen = set(known)
     while True:
         board = chess.Board()
@@ -65,11 +66,11 @@ def candidates(known: set[str]):
                 yield board
 
 
-def make(name: str, count: int) -> None:
+def make(name: str, count: int, seed: int = SEED) -> None:
     path = HERE / name
     if path.exists():
         raise FileExistsError(f"{path} exists")
-    source = candidates(known_positions())
+    source = candidates(known_positions(), seed)
     engines: Queue = Queue()
     for _ in range(WORKERS):
         engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH)
@@ -110,8 +111,9 @@ def main() -> None:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("name")
     parser.add_argument("count", type=int)
+    parser.add_argument("seed", type=int, nargs="?", default=SEED)
     args = parser.parse_args()
-    make(args.name, args.count)
+    make(args.name, args.count, args.seed)
 
 
 if __name__ == "__main__":

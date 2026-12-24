@@ -11,7 +11,7 @@ import make_openings  # noqa: E402
 from make_openings import load_openings  # noqa: E402
 
 SETS = {"openings_tune.txt": 400, "openings_final.txt": 600, "openings_selfplay.txt": 4000,
-        "openings_asm.txt": 400, "openings_strength.txt": 2000}
+        "openings_asm.txt": 400, "openings_strength.txt": 2000, "openings_long.txt": 100}
 
 
 @cache
@@ -50,7 +50,11 @@ def test_final_positions_are_distinct_within_and_between_sets():
 def test_both_sides_to_move(name):
     boards = finals(name)
     white = sum(b.turn == chess.WHITE for b in boards)
-    assert 0.4 <= white / len(boards) <= 0.6
+    # White is to move in about 59%, as 3 of the 5 lengths are even. In 100 openings that
+    # scatters by 5 points, so a small set gets three times that: no test of the generator.
+    # A match plays both colours of every opening, so the share favours nobody.
+    slack = 0 if len(boards) >= 400 else 0.15
+    assert 0.4 - slack <= white / len(boards) <= 0.6 + slack
 
 
 def test_an_existing_file_is_never_written(tmp_path, monkeypatch):
@@ -71,3 +75,10 @@ def test_positions_of_every_other_set_are_left_out(tmp_path, monkeypatch):
     (tmp_path / "openings_a.txt").write_text(" ".join(m.uci() for m in board.move_stack) + "\n")
     assert make_openings.known_positions() == set(first)
     assert next(make_openings.candidates(make_openings.known_positions())).epd() != first[0]
+
+
+def test_another_seed_is_another_stream():
+    first = [[next(source).epd() for _ in range(20)] for source in (
+        make_openings.candidates(set()), make_openings.candidates(set(), make_openings.SEED),
+        make_openings.candidates(set(), 1))]
+    assert first[0] == first[1] and not set(first[0]) & set(first[2])
