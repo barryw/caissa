@@ -38,8 +38,9 @@ static uint8_t lmr = 1;         /* late quiet moves must beat alpha with a ply l
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "delta", &delta }, { "qtable", &qtable }, { "pvs", &pvs },
-    { "aspiration", &aspiration }, { "nullmove", &nullmove }, { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
-    { "rfp", &rfp }, { "futility", &futility }, { "lmr", &lmr },
+    { "aspiration", &aspiration }, { "nullmove", &nullmove }, { "killers", &killers },
+    { "history", &history }, { "check_ext", &check_ext }, { "rfp", &rfp },
+    { "futility", &futility }, { "lmr", &lmr },
 };
 
 bool search_set_option(const char *name, int value)
@@ -699,8 +700,8 @@ static bool open_child(uint8_t ply, int16_t *score)
     return open_node(depth, checked, -beta, -node.alpha[ply], score);
 }
 
-/* Searches the root to this depth in this window. False when a limit cut it short, or there is
- * nothing to search.
+/* Searches the root to this depth in this window. False when a limit cut it short, or
+ * there is nothing to search.
  *
  * The first root move is the best of the iteration before. Until its new score
  * is in, result keeps that iteration's; from then on result is the best so far.

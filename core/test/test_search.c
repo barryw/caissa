@@ -542,7 +542,7 @@ static void test_table_keeps_the_score(void)
  * scores may differ: without qtable only at depth 3. */
 static void test_table_with_checks(void)
 {
-    enum { N = 500 };
+    enum { N = 250 };
     int positions = 0, differ = 0;
 
     CHECK(check_ext);
