@@ -1822,3 +1822,77 @@ Stockfish, 300,000 nodes a position, on the 12 lost games, the three largest dro
 - 9 of the 12 were lost as Black. Whether that is more than chance and the first move is open.
 
 Files, not in the repository, under `core/build/task10/`: `gate/games.pgn`, `gate/result.json` (with every answer of the core), `trial/`, `stats.py`, `replay.py`, `replay.txt`, and in `tools/` the instrumented simulator and what it printed.
+
+## 2026-12-24: the long-time match against Colossus, over Colossus's time: not passed
+
+Code: the image of `55a9311`, whose core is that of `517c4d0`. `core.bin` `c3615ad85c58...`, `core.sym` `d7e29a648e39...`, `core_sim` `ab4a882958aa...`, copied once to `core/build/task11/image`. On it `make -C core build test` gave 254 passed and
+`test-exact` no difference in 1,200 positions with both fills.
+
+The first of the three final checks: with about four times the time the core has to score at least 50% **and use no more cycles than Colossus**.
+
+    python3 core/match/run_match.py asm:core/build/task11/image/core:52000000 colossus:long \
+        --openings core/match/openings_asm.txt --offset 200 --count 100 --workers 6 --out core/build/task11/long
+
+First and only run on openings 200 to 299 of `openings_asm.txt`, each with both colours. Before it 4 games on openings 0 and 1 of `openings_tune.txt` (`core/build/task11/trial-long`), and 4 there against `old:400` (`trial-old`), to look for technical faults. There were none; all 8 were won.
+
+**The score is 94.25%, but the core used 513.5G cycles and Colossus 501.5G, 2.4% more. The time rule is broken, so this match is not evidence and the check is not passed.** The runner says so too: `NOT AT EQUAL TIME`, exit code 2.
+The two checks that were to follow, against the old Caissa (openings 300 to 399 of `openings_asm.txt`) and the finish line (`openings_final.txt`), **were not played**; their openings are unused.
+
++185 =7 -8; 95% interval by pairs of games 91.2% to 97.3%, about +486 Elo (+407 to +621); by single games (Wilson) 90.1% to 96.7%. Of 100 pairs 86 were won 2-0, 6 gave 1.5 points, 7 gave 1 and 1 gave half a point.
+
+| The core plays | W | D | L | Score |
+|---|---|---|---|---|
+| White | 92 | 3 | 5 | 93.5% |
+| Black | 93 | 4 | 3 | 95.0% |
+
+**Colossus did not stall in any opening**, so its long level is usable and the replacement check does not apply. No illegal move, crash, time over the limit, retyped key or reply taken from the best line. Endings: 133 material adjudications (126 won, 7 lost), 60 checkmates (59 won,
+1 lost), 3 threefold repetitions, 2 at 300 half-moves, 1 by the 50-move rule, 1 insufficient material.
+
+| Cycles per move | Moves | Median | Mean | Largest | Total |
+|---|---|---|---|---|---|
+| the core, limit 52,000,000 | 9,895 | 51,904,307 | 51,899,364 | 51,921,176 | 513.54G |
+| Colossus, `colossus:long` | 9,925 | 44,000,000 | 50,526,196 | 680,000,000 | 501.47G |
+
+| The core, per move | Mean | Median | 5% | 95% | Most |
+|---|---|---|---|---|---|
+| nodes | 14,128 | 13,956 | 11,531 | 17,389 | 21,835 |
+| depth completed | 6.0 | 6 | 4 | 8 | 32 |
+| cycles from the order to end to the return | 4,519 | 4,306 | 2,960 | 6,632 | 21,175 |
+
+### Why 52,000,000 was too much
+
+The figure came from a calibration of 240 Colossus moves in 10 games, with a median of 51.8M and a mean of 59.8M. Those games, against the old Caissa, were over after 24 moves of Colossus on average; these took 50. **Colossus spends less the longer a game lasts:**
+
+| Colossus's move in the game (after the opening) | Moves | Mean | Median |
+|---|---|---|---|
+| 1 to 10 | 2,000 | 63.2M | 54.5M |
+| 11 to 20 | 2,000 | 69.0M | 59.0M |
+| 21 to 30 | 1,919 | 50.7M | 42.5M |
+| 31 to 40 | 1,533 | 46.8M | 39.0M |
+| 41 to 60 | 1,616 | 34.2M | 29.5M |
+| 61 to 100 | 706 | 15.3M | 13.5M |
+| later | 151 | 13.6M | 12.5M |
+
+The core takes its whole limit at every move. Colossus used 50.7M for each move of the core, 95% interval 49.0M to 52.3M (openings drawn again 10,000 times). So a limit just under 50.8M would have met the rule here with nothing to spare.
+
+Adjusted as in the entry before, the gap is wider. Colossus's side was played again on the instrumented simulator, all 9,925 replies with the recorded moves and cycles: 14.18G of its cycles are the entry of our moves, and rounding up is about 2.48G (estimated). Without both it has 484.8G,
+or 49.0M for each move of the core, and the core used 5.9% more. **A limit of 47,000,000 would lie below the interval in both counts** (47.4M is its lower end after the adjustment), if Colossus's moves take as long again.
+
+### The games
+
+All 9,895 searches were played again beside the model: every answer was the recorded one, cycles included, and everything compared was the model's (at most step 3 after the last node).
+
+Stockfish at 1,000,000 nodes gives the declared winner an expected score of at least 0.99 in 131 of the 133 adjudicated games. **Two are draws**, also at 15,000,000 nodes: 294, won by the core as Black, is a perpetual check; 299, lost by the core as Black, is a queen against a pawn on the seventh.
+They cancel out: the score would be 94.25% again.
+
+The 8 lost games (Stockfish, 300,000 nodes a position): in 6 the core was ahead by more than 200 at some move (216, 218, 247, 288, 296, 299). Three of the 8 were let go in endings with 7 to 11 men (218, 232, 299), the others with 20 to 32 men on the board, at completed depths of 5 to 7.
+In 3 of the 7 draws, 222, 256 and 271, it had been ahead by 400 or more.
+
+### Limits of this result
+
+- It is no evidence of strength at equal time. How much the 2.4% are worth was not measured.
+- One reply of Colossus took 680M cycles, near the 700M at which the runner gives up and calls it a stall.
+- The limits of the match before hold here too: adjudication, no book, no thinking on our time, no badlines.
+
+Files, not in the repository, under `core/build/task11/`: `long/games.pgn` and `long/result.json` (with every answer of the core and the cycles of every move of both sides), `long.sh`, `long.out`, `trial-long/`, `trial-old/`, `stats.py`, `replay.py`, `replay-long.txt`, and in `tools/` `colside.py`,
+`adjudication.py`, `lost.py` and what they printed; each takes the directory of a match.
