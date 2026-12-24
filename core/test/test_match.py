@@ -1,7 +1,9 @@
 import hashlib
 import json
+import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import chess
@@ -12,7 +14,10 @@ import engines  # noqa: E402
 import run_match  # noqa: E402
 from colossus import ColossusMissing  # noqa: E402
 from run_match import play_game, score_stats, sprt  # noqa: E402
+from exact import ask  # noqa: E402
+from test_shadow import BUILD, CORE, POSITIONS, altered, make, symbols  # noqa: E402
 
+JIFFY, IRQ = 16421, 219     # an interrupt comes every so many cycles and takes so many
 SHUFFLE = "g1f3 g8f6 f3g1 f6g8".split()
 
 
@@ -212,6 +217,114 @@ def test_colossus_long_pokes_the_time_control(monkeypatch):
                         lambda opening, pokes: seen.setdefault("pokes", dict(pokes)))
     engines.make_engine("colossus:long").new_game([])
     assert seen["pokes"] == {0xB468: 0, 0xB469: 45, 0xB46A: 0, 0xB46E: 45, 0xB46F: 0}
+
+
+# ---- the 6502 core at equal time ----
+
+IMAGE = CORE / "build/6502/core"
+LINE = "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6"
+
+
+@pytest.fixture(scope="module")
+def core():
+    made = make("core-image", "build/6502/core_sim")
+    assert made.returncode == 0, made.stdout + made.stderr
+    return [BUILD / "core_sim", IMAGE]
+
+
+def numbers(answer):
+    """An answer to go as {word: number}, without the move."""
+    words = answer.split()
+    return {k: int(v) for k, v in zip(words[2::2], words[3::2])}
+
+
+def test_the_cycles_of_a_move_are_all_of_them(core):
+    """Both moves since the last search, the search from JSR to RTS, and the interrupts."""
+    before, after = (f"position startpos moves {line}" for line in (LINE, LINE + " b5a4 g8f6"))
+    middle = f"position startpos moves {LINE} b5a4"
+    go = "go cycles 14000000 nodes 300"
+    alone, plain, both, again = map(numbers, ask(core, [
+        "new", after, go, "new", after, "go nodes 300", "new", before, middle, after, go, go]))
+    assert alone["making"] == 0                         # an opening is set up, not played
+    assert 40_000 < both["making"] < 60_000 and again["making"] == 0
+    moves = sum(numbers(a)["making"] for a in ask(core, [
+        "new", before, middle, go, "new", middle, after, go]))
+    assert both["making"] == moves                      # one and one
+    for a in (alone, both):
+        search = a["cycles"] - a["making"] - a["interrupts"] * IRQ
+        assert search == plain["cycles"] and a["nodes"] == 300
+        assert a["interrupts"] == (a["cycles"] - 1) // JIFFY + 1    # the first at once
+
+
+def test_no_move_takes_longer_than_the_limit(core):
+    """The last search of 20 games. A match looks at every move: more than the limit is a crash."""
+    limit, lines = 14_000_000, [line.split() for line in POSITIONS[5::len(POSITIONS) // 20][:20]]
+
+    def run(part):
+        return ask(core, [text for line in part for text in (
+            "new", f"position {' '.join(line[:-2])}", f"position {' '.join(line)}", f"go cycles {limit}")])
+    with ThreadPoolExecutor(5) as pool:
+        answers = [numbers(a) for part in pool.map(run, (lines[i::5] for i in range(5))) for a in part]
+    assert len(answers) == 20
+    for a in answers:
+        assert limit - 100_000 <= a["cycles"] <= limit and a["making"] > 20_000, a
+        assert a["cycles"] - a["after"] - (limit - 100_000) < 300, a    # the order comes on time
+
+
+def asm_game(limit, opening):
+    engine, other = engines.make_engine(f"asm:{IMAGE}:{limit}"), Random()
+    try:
+        return [play_game(*pair, opening) for pair in ((engine, other), (other, engine), (engine, other))]
+    finally:
+        engine.close()
+
+
+def test_the_same_game_takes_the_same_cycles(core):
+    first, black, again = asm_game(400_000, LINE.split())
+    assert first["board"] == again["board"] and first["white_costs"] == again["white_costs"]
+    assert "forfeit" not in first and max(first["white_costs"] + black["black_costs"]) <= 400_000
+    assert first["white_answers"] == again["white_answers"] and not first["black_answers"]
+    assert [numbers(a)["cycles"] for a in first["white_answers"]] == first["white_costs"]
+    # and they are the model's moves: core_sim has it search as far and compares all it leaves
+    lines, moves = ["new", f"position startpos moves {LINE}"], [m.uci() for m in first["board"].move_stack]
+    for n in range(len(LINE.split()), len(moves), 2):
+        lines += [f"position startpos moves {' '.join(moves[:n])}", "go cycles 400000"]
+    assert ask([*core, "--beside"], lines) == first["white_answers"]
+
+
+def test_a_move_over_the_limit_is_a_crash(core):
+    game, *_ = asm_game(20_000, LINE.split())           # less than a search takes before its first move
+    assert game["result"] == "0-1" and game["forfeit"] == "crash"
+    result = subprocess.run(core, input="new\nposition startpos\ngo cycles 20000\n", capture_output=True, text=True)
+    assert result.returncode == 1 and "over the limit of 20000" in result.stderr and not result.stdout
+
+
+def test_a_core_that_plays_otherwise_is_noticed_beside_the_model(core, tmp_path):
+    copy = altered(IMAGE, tmp_path, symbols(IMAGE)["MARGIN_LOW"], 4)
+    lines = [text for position in POSITIONS[:8] for text in ("new", f"position {position}", "go cycles 5000000")]
+    run = [subprocess.run([core[0], image, "--beside"], input="\n".join(lines) + "\n", capture_output=True, text=True)
+           for image in (IMAGE, copy)]
+    assert run[0].returncode == 0 and "8 searches agree" in run[0].stderr
+    assert run[1].returncode == 1 and "the core differs from the model" in run[1].stderr
+
+
+class Costly(Random):
+    unit = "cycles"
+
+    def __init__(self, cost):
+        super().__init__()
+        self.cost = cost
+
+    def go(self):
+        return super().go()[0], self.cost
+
+
+@pytest.mark.parametrize("a, b, equal", [(Costly(11), Costly(10), False), (Costly(10), Costly(10), True),
+                                         (Costly(11), Random(), None)])
+def test_more_cycles_than_the_opponent_is_not_equal_time(tmp_path, a, b, equal):
+    result = run_match.run_match("a", "b", OPENINGS, 0, 1, workers=1, out=tmp_path, make={"a": a, "b": b}.__getitem__)
+    assert result["equal_time"] is equal
+    assert ("NOT AT EQUAL TIME" in run_match.summary(result)) == (equal is False)
 
 
 def test_model_engine_speaks_the_protocol(tmp_path):

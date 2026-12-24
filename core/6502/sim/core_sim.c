@@ -6,6 +6,8 @@
  *                                           N may be 0, no limit, if one of the others is given. An
  *                                           interrupt calls stop after C cycles; the callback ends the
  *                                           search when it is called for the Kth time
+ *       go cycles C [nodes N] [depth D]     a move of a match: see below
+ *   core_sim IMAGE --beside                 the same, and the model has to agree with every search: see check_beside
  *   core_sim IMAGE --compare FILE NODES[,NODES...]
  *                                           searches each position of FILE with both; the lines
  *                                           take the limits in turn
@@ -18,6 +20,12 @@
  * moves; any other begins a new game, as set_fen does, where the model would keep its table. FILE of
  * --compare has a line for each position, as shadow's: startpos|fen FEN [moves MOVE...]; the position two
  * moves earlier is searched first, as in a game.
+ *
+ * With the word cycles first, C is all that a move may take: the search, the moves made since the last search in
+ * position lines that went on from another, and interrupts, IRQ cycles for every JIFFY, the first at once. stop is
+ * called RESERVE cycles early. More than C is an error. The answer has the sum as its cycles, and ends with
+ * "making M interrupts I", the cycles of the moves and the number of interrupts. What begins a game is not
+ * counted: the first position line after new, or one that does not go on from the last.
  *
  * --compare ends at the first difference in move, score, nodes, depth, killers, history, table or
  * position. It prints for every line the nodes, the cycles and those before the first move, then
@@ -38,9 +46,17 @@
  * alone are the two operands that gen_captures puts back before it returns (see moves.s); they are
  * compared with the image instead. A write outside the core's own memory or to what the host sets in the
  * parameter block is an error, and so is a read from $D000 on or behind the end of a text. */
+#include <setjmp.h>
+
 #include "position.c"               /* state.h and the comparison see what is static in the model */
 #include "moves.c"
+/* search.c defines next_move(void) and calls next_move() before every step of a node: at_step comes first. */
+#define next_move(nothing) NEXT_MOVE_##nothing
+#define NEXT_MOVE_void     model_next_move(void)
+#define NEXT_MOVE_         (at_step(), model_next_move())
+static void at_step(void);
 #include "search.c"
+#undef next_move
 #define main     model_main
 #define is_quiet main_is_quiet      /* search.c has another one */
 #include "main.c"
@@ -63,7 +79,10 @@ enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT, NO
 #define HOST_CALL 0x0340
 #define TEXT_END  0x0800
 
-#define JIFFY 16421                 /* cycles */
+#define JIFFY   16421               /* cycles */
+#define IRQ     219                 /* what the KERNAL's interrupt takes, entry and RTI included: measured with
+                                     * Colossus, see RESULTS.md */
+#define RESERVE 100000              /* cycles from the order to end to the end of the time of a move */
 
 static struct {
     uint16_t make, run, end, exchange, cleared, table;
@@ -98,6 +117,14 @@ static struct {
     uint64_t known;                 /* and of the first legal move the search knows */
     bool seen;                      /* the search has looked at the flag after both */
 } during;
+static struct {
+    bool on;                        /* interrupts are counted */
+    uint64_t making;                /* cycles of the moves made since the last search */
+    uint64_t next;                  /* when the next interrupt comes, from the start of the moves */
+    uint32_t interrupts;
+} match;
+static bool beside;                 /* the model searches too: so many times, */
+static int searches_beside, searches_ended, latest_step;    /* up to its limit or an end, or left at a step */
 static uint64_t steps;              /* instructions of the last call */
 static uint16_t at_pc;              /* the instruction under way */
 static uint64_t last_look;          /* the one that last read the stop flag */
@@ -243,6 +270,11 @@ static int call(int entry, Answer *answer)
         }
         if (pc == the.make && during.seen) fail("a move is played after the order to end was seen");
         if (pc == the.make && !answer->before_first) answer->before_first = cpu.cycles;
+        while (match.on && match.making + cpu.cycles >= match.next) {
+            cpu.cycles += IRQ;
+            match.next += JIFFY;
+            match.interrupts++;
+        }
         if (before == 0xFF) step_of[pc] = ++steps;
         if (before == 0xFF && ((during.cycle && cpu.cycles >= during.cycle) || during.step == steps)) {
             before = cpu.sp;
@@ -347,10 +379,13 @@ static int set_text(const char *text)
 
 static int make_in_core(Move m)
 {
-    Answer ignored;
+    Answer answer;
+    int status;
 
     put(image_start + MOVE, m, 2);
-    return call(MAKE_MOVE, &ignored);
+    status = call(MAKE_MOVE, &answer);
+    match.making += answer.cycles;
+    return status;
 }
 
 /* The core plays it too, and has then the same position. */
@@ -374,12 +409,14 @@ static void set_position(Position *p, char *args)
 {
     size_t length = strlen(last_line);
     char *rest = args + length, *moves;
+    bool begins = false;
 
     if (strlen(args) >= sizeof last_line) fail("a line is too long");
     if (length && !strncmp(args, last_line, length) && (!*rest || *rest == ' ')) {
         strcpy(last_line, args);
         if (!strncmp(rest, " moves ", 7)) rest += 7;
     } else {
+        begins = true;
         strcpy(last_line, args);
         moves = strstr(args, " moves ");
         rest = moves ? moves + 7 : args + strlen(args);
@@ -396,6 +433,7 @@ static void set_position(Position *p, char *args)
         if (!m) fail("illegal move: %s", text);
         play_move(p, m);
     }
+    if (begins) match.making = 0;
 }
 
 /* Junk everywhere but in the game p, in history and what the table needs, and in the parameter block. */
@@ -437,8 +475,12 @@ static void search_core(const Position *p, uint32_t nodes, int depth, int jiffie
 
 /* ---- line protocol ---- */
 
+static void check_beside(const Position *p, int depth, const Result *got);
+
 static void core_go(const Position *p, char *args)
 {
+    bool whole = !strncmp(args, "cycles ", 7);
+    uint64_t limit = 0, cycles;
     uint32_t nodes = 0;
     int depth = 0, jiffies = 0, call_cycles = during.call_cycles;
     char best[6] = "0000", *word = strtok(args, " ");
@@ -451,7 +493,14 @@ static void core_go(const Position *p, char *args)
         else if (!strcmp(word, "jiffies")) jiffies = read_integer(text, 1, UINT16_MAX);
         else if (!strcmp(word, "cycles")) during.cycle = read_integer(text, 1, INT64_MAX);
         else if (!strcmp(word, "calls")) during.cancel = read_integer(text, 1, UINT32_MAX);
-        else fail("usage: go nodes N [depth D] [jiffies J] [cycles C] [calls K]");
+        else fail("usage: go nodes N [depth D] [jiffies J] [cycles C] [calls K], or go cycles C [nodes N] [depth D]");
+    }
+    if (whole) {
+        if (jiffies || during.cancel) fail("a match has no callback");
+        limit = during.cycle;
+        during.cycle = limit > RESERVE + match.making ? limit - RESERVE - match.making : 1;
+        match.on = true;
+        match.next = match.interrupts = 0;
     }
     if (!nodes && !depth && !jiffies && !during.cycle && !during.cancel) fail("go needs a limit");
     if ((jiffies || during.cancel) && !call_cycles) during.call_cycles = 16;
@@ -459,11 +508,25 @@ static void core_go(const Position *p, char *args)
     search_core(p, nodes, depth, jiffies, &answer);
     during.call_cycles = call_cycles;
     during.cancel = 0;
+    match.on = false;
+    cycles = answer.cycles + (whole ? match.making : 0);
+    if (whole && cycles > limit)
+        fail("a move of %llu cycles is over the limit of %llu", (unsigned long long)cycles, (unsigned long long)limit);
+    if (beside) check_beside(p, depth, &answer.result);
     if (answer.result.best) move_text(p, answer.result.best, best);
-    printf("move %s score %d nodes %lu depth %d cycles %llu after %llu\n", best, answer.result.score,
-           (unsigned long)answer.result.nodes, answer.result.depth, (unsigned long long)answer.cycles,
+    printf("move %s score %d nodes %lu depth %d cycles %llu after %llu", best, answer.result.score,
+           (unsigned long)answer.result.nodes, answer.result.depth, (unsigned long long)cycles,
            (unsigned long long)answer.after_order);
+    if (whole) printf(" making %llu interrupts %u", (unsigned long long)match.making, match.interrupts);
+    putchar('\n');
+    match.making = 0;
     if (fflush(stdout)) fail("cannot write the answer");
+}
+
+static void new_game(void)
+{
+    search_clear();
+    *last_line = '\0';              /* so that the next position begins with set_fen */
 }
 
 static void run_core_protocol(void)
@@ -479,8 +542,11 @@ static void run_core_protocol(void)
         if (length && line[length - 1] == '\n') line[--length] = '\0';
         if (!strcmp(line, "quit")) break;
         if (!strcmp(line, "new")) {
-            *last_line = '\0';
+            new_game();
+            /* As loaded: init leaves old bytes in the table, and what a look at them takes depends on them. */
+            if (TT_ENTRIES) memset(&cpu.mem[at.table_first], fill, 8 * TT_ENTRIES);
             set_position(&p, start);
+            *last_line = '\0';      /* the next position begins the game, whatever it is */
         }
         else if (!strncmp(line, "position ", 9)) set_position(&p, line + 9);
         else if (!strncmp(line, "go ", 3)) core_go(&p, line + 3);
@@ -488,20 +554,15 @@ static void run_core_protocol(void)
     }
     if (ferror(stdin)) fail("cannot read the input");
     free(line);
+    if (beside) fprintf(stderr, "%d searches agree with the model, %d of them left early, at step %d at most\n",
+                        searches_beside, searches_beside - searches_ended, latest_step);
 }
 
 /* ---- comparison ---- */
 
-static void new_game(void)
+/* Notes the first difference in what a search answers and leaves. */
+static void compare_search(const Position *p, const Result *right, const Result *got)
 {
-    search_clear();
-    *last_line = '\0';              /* so that the next position begins with set_fen */
-}
-
-static void check_search(const Position *p, const Result *right, const Result *got)
-{
-    char fen[96];
-
     wrong_name = NULL;
     note("move", 0, got->best, right->best);
     note("score", 0, (uint16_t)got->score, (uint16_t)right->score);
@@ -520,10 +581,69 @@ static void check_search(const Position *p, const Result *right, const Result *g
     visit_state(false, p);
     check_sums(p);
     exchange();
+}
+
+static void check_search(const Position *p, const Result *right, const Result *got)
+{
+    char fen[96];
+
+    compare_search(p, right, got);
     if (!wrong_name) return;
     pos_to_fen(p, fen);
     fail("the core differs from the model in %s after %lu nodes: %s+%d is %04x, not %04x", fen,
          (unsigned long)right->nodes, wrong_name, wrong_index, wrong_value, right_value);
+}
+
+/* The step of a node at which the model's search is left, counted after so many nodes; -1: at none. */
+static struct { uint32_t nodes; int step; jmp_buf out; } leave_at = { .step = -1 };
+
+static void at_step(void)
+{
+    if (leave_at.step >= 0 && result.nodes == leave_at.nodes && !leave_at.step--) longjmp(leave_at.out, 1);
+}
+
+/* The core has searched p until a stop. A stop falls on a step of a node, and the model knows only a node limit,
+ * which lets it go on closing nodes until it needs another. So the model searches as many nodes and is left at the
+ * first step after them, then at the second and so on, last by the limit itself. One of these has to give the
+ * core's answer and leave the same table, history and killers. */
+static void check_beside(const Position *p, int depth, const Result *got)
+{
+    static struct { uint8_t table[8 * TT_ENTRIES + 1], refuted[sizeof refuted], bit; } kept;
+    static Position copy;
+    static Result right;
+    static int step;
+    static bool ended;
+    Limits all = { .nodes = got->nodes, .depth = depth };
+
+#if TT_ENTRIES
+    memcpy(kept.table, table, sizeof table);
+#endif
+    memcpy(kept.refuted, refuted, sizeof refuted);
+    kept.bit = search_bit;
+    for (step = 0, ended = false; ; step++) {
+#if TT_ENTRIES
+        memcpy(table, kept.table, sizeof table);
+#endif
+        memcpy(refuted, kept.refuted, sizeof refuted);
+        search_bit = kept.bit;
+        copy = *p;
+        leave_at.nodes = got->nodes;
+        leave_at.step = step;
+        if (!setjmp(leave_at.out)) {
+            search(&copy, &all, &right);
+            ended = true;
+        } else {
+            while (pos->ply) unmake();
+            right = result;
+        }
+        leave_at.step = -1;
+        if (ended) check_search(p, &right, got);
+        else compare_search(p, &right, got);
+        if (ended || !wrong_name) break;
+    }
+    searches_beside++;
+    if (ended) searches_ended++;
+    else if (step > latest_step) latest_step = step;
 }
 
 static void search_here(Position *p, uint32_t nodes, bool counted)
@@ -1013,9 +1133,9 @@ int main(int argc, char **argv)
     const char *text = getenv("FILL"), *call_text = getenv("CALL");
     const char *mode = argc > 2 ? argv[2] : "";
 
-    if (argc != 2 && !(argc == 3 && !strcmp(mode, "--host"))
+    if (argc != 2 && !(argc == 3 && (!strcmp(mode, "--host") || !strcmp(mode, "--beside")))
         && !(argc == 5 && (!strcmp(mode, "--compare") || !strcmp(mode, "--fen")))) {
-        fprintf(stderr, "usage: core_sim IMAGE [--host | --fen FILE COUNT | --compare FILE NODES[,NODES...]]\n");
+        fprintf(stderr, "usage: core_sim IMAGE [--beside | --host | --fen FILE COUNT | --compare FILE NODES[,NODES...]]\n");
         return 2;
     }
     fill = text ? strtol(text, NULL, 0) : 0xAA;
@@ -1029,7 +1149,8 @@ int main(int argc, char **argv)
     cpu.write_hook = write_byte;
     cpu.read_hook = read_byte;
     during.call_cycles = call_text ? read_integer(call_text, 0, 1000000) : 0;
-    if (argc == 2) run_core_protocol();
+    beside = !strcmp(mode, "--beside");
+    if (argc == 2 || beside) run_core_protocol();
     else if (!strcmp(mode, "--host")) check_host();
     else if (!strcmp(mode, "--fen")) try_texts(argv[3], read_integer(argv[4], 0, 1000000));
     else compare(argv[3], argv[4]);

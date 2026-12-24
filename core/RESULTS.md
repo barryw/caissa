@@ -1713,3 +1713,91 @@ from the later of the two and gives the whole time separately. Matches are not a
 **Size: 13,790 bytes of 14,336, 546 left**, 11 more than before: one table with the keys of castling, en passant and side for one routine (7); four times a byte for values that
 registers held already or a `BIT` (4). The call of `eval_reset` in `make` (3 bytes) was left out for one commit and is back. Without it `log_top` says after a load where events are written, whatever it is, and that can be over
 `undo_ep`: wrong hash. Mean cycles a node over the 1,000 searches: 3,537 without a callback, 3,779 with one of 16 cycles and a time.
+
+## 2026-12-24: the 6502 core against Colossus at equal time, passed
+
+Code: the commit that added this entry; the core is that of `517c4d0`, 13,790 bytes. Both sides ran on a simulated 6502. The gate asks for 50% and for no more cycles than Colossus.
+
+    make -C core core-image build/6502/core_sim
+    mkdir -p core/build/task10/bin && cp core/build/6502/core.bin core/build/6502/core.sym core/build/6502/core_sim core/build/task10/bin/
+    python3 core/match/run_match.py asm:core/build/task10/bin/core:14000000 colossus \
+        --openings core/match/openings_tune.txt --offset 300 --count 100 --workers 6 --out core/build/task10/gate
+
+First and only run on openings 300 to 399 of `openings_tune.txt`, each with both colours. Before it 4 games on openings 0 and 1 (`core/build/task10/trial`: 3 won, 1 lost) to look for technical faults; there were none.
+
+**+184 =4 -12, score 93.0%, 95% interval by pairs of games 89.7% to 96.3%, about +449 Elo** (+376 to +565). By single games (Wilson) 88.6% to 95.8%. Of 100 pairs 84 were won 2-0, 4 gave 1.5
+points and 12 gave 1. No pair was lost.
+
+| The core plays | W | D | L | Score |
+|---|---|---|---|---|
+| White | 96 | 1 | 3 | 96.5% |
+| Black | 88 | 3 | 9 | 89.5% |
+
+No illegal move, crash, time over the limit, replaced opening, retyped key or reply taken from the best line. Endings: 123 material adjudications (113 won, 10 lost), 73 checkmates (71 won, 2 lost), 3 threefold
+repetitions, 1 by the 50-move rule.
+
+| Cycles per move | Moves | Median | Mean | Largest | Total |
+|---|---|---|---|---|---|
+| the core, limit 14,000,000 | 8,130 | 13,904,069 | 13,902,663 | 13,920,391 | 113.03G |
+| Colossus | 8,148 | 13,500,000 | 15,773,687 | 187,500,000 | 128.52G |
+
+The core used 87.9% of Colossus's cycles.
+
+| The core, per move | Mean | Median | 5% | 95% | Most |
+|---|---|---|---|---|---|
+| nodes | 3,800 | 3,766 | 3,129 | 4,587 | 5,716 |
+| depth completed | 4.5 | 4 | 3 | 6 | 32 |
+| cycles of `make` for the two moves before | 39,486 | 40,952 | 25,054 | 51,058 | 53,439 |
+| cycles from the order to end to the return | 4,260 | 4,067 | 2,786 | 6,371 | 20,390 |
+
+**Against the expectation.** 88 to 91% was expected, from 90.9% (88.7% to 92.7%) of the model at 3,212 nodes. The interval holds that. The openings differ, so 93.0% does not show that more nodes made it better.
+The nodes are 4.4% fewer than the 3,975 of `core-speed`. Interrupts take 1.3% and `make` 0.3%, which `core-speed` does not count. The rest is the positions: a node costs 3,599 cycles here, without those two, and 3,497 there. With 17 to 32 men on the board
+it is about 3,690, with 16 or fewer about 3,350.
+
+**The games are the model's.** `core_sim IMAGE --beside` has the C model search beside the core. All 8,130 searches of the 200 games were played again that way: every answer was the recorded one, cycles included, and move, score, nodes, depth, table,
+history and killers were the model's. A stop falls on a step of a node, and the model knows only a node limit, which lets it go on closing nodes until it needs another. So the model is left at the first step after the same number of nodes, or the second and so on, until all agrees; the fifth was the latest needed
+(step 4, counted from 0). A core with one changed constant is refused, which is tested.
+
+### What the cycles contain
+
+**Ours**, all under the hard limit; one cycle more would be a crash:
+
+- `make` for our last move and the reply, 39,486 on average. Each call resets the evaluation, which is most of it.
+- `search` from the host's JSR to the RTS, with the exchange of the zero page. `stop` is called by an interrupt at 13,900,000 less what `make` took. The largest overrun leaves 79,609 of the 100,000 cycles in reserve.
+- 219 cycles for every 16,421, the first at once: the KERNAL's interrupt, 847 a move, 185,000 cycles.
+
+**Colossus's**, from the moment our move is typed until its reply is in the list on the screen, in steps of 500,000: reading and listing our move, its search, its display.
+
+**The interrupt** was measured on a copy of `fastcolossus.c` that notes the cycles from each interrupt to its RTI. The mean is **219.0** cycles, the 7 of the entry and the RTI included, at most 230. **But Colossus searches with interrupts off**, for more than 99.99% of the cycles it
+is charged. In the 200 games of the gate, played again with the same moves and exactly the same cycles, 200 interrupts came in 117G cycles of search. The 219 are from when it waits for a key. No undocumented opcode was run.
+
+What is counted for one side only:
+
+| | Favours | Size |
+|---|---|---|
+| Colossus reads and lists our move; our host's input and display are not counted | us | 1.45M a move, 9.1% of Colossus's total; up to 0.5M of that is rounding, in which it already thinks |
+| Colossus's cycles are rounded up to 500,000 | us | about 0.25M a move, 1.6%, estimated |
+| Interrupts, charged to us, off in Colossus's search | Colossus | 0.185M a move, 1.3% of ours |
+| Our host fills in the parameters and compares the time in its interrupt | us | under 0.02M a move, estimated |
+
+Without the first two Colossus's total is about 114.8G, still more than our 113.0G with the interrupts. Moves of the opening are counted for neither side, nor are the cycles that the screen takes from the processor (badlines), which slow both down on a real C64.
+
+### Limits of this result
+
+- 123 of 200 games were adjudicated: a side ahead by at least a rook (500 with 100, 300, 300, 500, 900) for 10 half-moves in a row wins, and 300 half-moves are a draw. These rules are the same in all matches in this file.
+- Colossus's book and its thinking on our time are off, as in all matches.
+- One set of 100 openings. `openings_asm.txt` and `openings_final.txt` remain unplayed.
+
+### The lost games
+
+Stockfish, 300,000 nodes a position, on the 12 lost games, the three largest drops of each (`core/build/task10/tools/lost.txt`; it scores in its own unit, 100 about a pawn):
+
+- **In 8 of the 12 the core was ahead by more than 200 before one of these moves** (openings 309, 337, 339, 344, 348, 355, 381, 384). In all of them but 355, which slipped in steps, one move of 430 to 879 threw it
+  away. In 361 it was at +152. Only 336, 350 and 378 were never good.
+- Those seven moves came at completed depths of 3 and 4, five of them with queens on the board, and are tactics the search did not see: `Rde8` instead of `Qxf3` (339, 557 to -173, depth 3), `Bf6` instead of
+  `Rad8` (348, 557 to -11, depth 4).
+- The core often did not know how good its position was: 72 where Stockfish has 405 (337), 57 for 557 (339). In 381 it said 2 with -377 on the board.
+- 309 and the draw in 373 are endings with few men: a won one let go, and one with a rook against a queen that Colossus did not win.
+- 9 of the 12 were lost as Black. Whether that is more than chance and the first move is open.
+
+Files, not in the repository, under `core/build/task10/`: `gate/games.pgn`, `gate/result.json` (with every answer of the core), `trial/`, `stats.py`, `replay.py`, `replay.txt`, and in `tools/` the instrumented simulator and what it printed.

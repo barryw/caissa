@@ -7,7 +7,8 @@
 Scores are from A's side. Engine specs: see engines.py. Writes games.pgn and
 result.json into DIR, which must not hold any yet. A crash (timeouts included) or
 illegal move by either side is scored as a loss but makes the run invalid as
-evidence. Exits 2 if the run is void or invalid. On an unexpected error it still
+evidence. If both sides count cycles and A used more than B over the match, the run is not at equal
+time. Exits 2 if the run is void, invalid or not at equal time. On an unexpected error it still
 writes the results so far, marked void, and then fails.
 
 Pairs are scored in opening order, leaving out replaced openings, whatever order
@@ -80,7 +81,8 @@ def play_game(white, black, opening: list[str], fen: str | None = None) -> dict:
     def done(result, reason, **forfeited):
         return {**forfeited, "result": result, "reason": reason, "plies": len(board.move_stack),
                 "board": board, "white_costs": costs[chess.WHITE],
-                "black_costs": costs[chess.BLACK]}
+                "black_costs": costs[chess.BLACK],
+                "white_answers": white.answers, "black_answers": black.answers}
 
     def call(colour, method, *args):
         engine = sides[colour]
@@ -210,6 +212,9 @@ def summary(r: dict) -> str:
     if any(n for side in r["forfeits"].values() for n in side.values()):
         lines.append(f"INVALID: crashes or illegal moves {json.dumps(r['forfeits'])}; "
                      "this result is not evidence of strength. Fix them and rerun.")
+    if r["equal_time"] is False:
+        lines.append(f"NOT AT EQUAL TIME: {r['a_cost']['total']} cycles against {r['b_cost']['total']}; "
+                     "this result is not evidence. Lower the limit of A.")
     short = {k: v for k, v in r.items() if k not in ("games", "openings_used")}
     short["beyond"] = {k: len(v) for k, v in r["beyond"].items()}
     lines.append(json.dumps(short, indent=1))
@@ -239,11 +244,12 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     for name in ("games.pgn", "result.json"):
         if (out / name).exists():
             raise FileExistsError(f"{out / name} exists; choose another --out")
-    hashes = []                 # taken before play: a rebuild may replace a file
+    hashes, units = [], []      # taken before play: a rebuild may replace a file
     for spec in (a, b):
         engine = make(spec)     # bad spec or failed build: stop before playing
         engine.close()
         hashes.append(_sha256(engine.binary))
+        units.append(engine.unit)
     openings_hash = _sha256(openings_file)
     started = time.time()
     # Stalled openings are replaced by the next ones in the file, so the openings
@@ -372,6 +378,7 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
         "forfeits": forfeits,
         "end_reasons": dict(Counter(g.get("forfeit", g["reason"]) for g in games)),
         "a_cost": _cost(a_costs), "b_cost": _cost(b_costs),
+        "equal_time": sum(a_costs) <= sum(b_costs) if units == ["cycles"] * 2 else None,
         "seconds": round(time.time() - started, 1), "games": games, "beyond": beyond,
     }
     try:
@@ -401,7 +408,7 @@ def main() -> None:
                   openings_file=args.openings)
     print(summary(r))
     forfeited = any(n for side in r["forfeits"].values() for n in side.values())
-    sys.exit(2 if r["void"] or forfeited else 0)
+    sys.exit(2 if r["void"] or forfeited or r["equal_time"] is False else 0)
 
 
 if __name__ == "__main__":

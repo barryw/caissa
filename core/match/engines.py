@@ -1,7 +1,7 @@
 """Engines the match runner can pit against each other.
 
 Specs: colossus | colossus:long | old:NODES | oldfull:DEPTH |
-model:BINARY:NODES[:option=value,...]
+model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES
 """
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ class Engine:
     void_errors: tuple[type[Exception], ...] = ()  # voids the game, no loss
     unit = "nodes"
     binary: str | Path | None = None    # the file that plays, if it is one
+    answers: list[str] = []     # what it said to each go of this game, if that is worth keeping
 
     def new_game(self, opening: list[str], fen: str | None = None) -> None:
         self.fen = fen
@@ -145,7 +146,8 @@ class ModelEngine(Engine):
             raise ValueError(f"not an executable: {binary}")
         self.binary = binary
         self.depth = options.pop("depth", None)   # part of "go", not an option
-        self.nodes, self.options = nodes, options
+        self.limit = f"nodes {nodes}" + (f" depth {self.depth}" if self.depth else "")
+        self.options, self.command = options, [binary]
         self.proc = None
 
     def _send(self, line: str) -> None:
@@ -156,18 +158,20 @@ class ModelEngine(Engine):
         super().new_game(opening, fen)
         if self.proc is None or self.proc.poll() is not None:
             self.close()                        # reap a dead one
-            self.proc = subprocess.Popen([self.binary], stdin=subprocess.PIPE,
+            self.proc = subprocess.Popen(self.command, stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, text=True)
             for name, value in self.options.items():
                 self._send(f"option {name} {value}")
         self._send("new")
 
-    def _search(self):
+    def _position(self):
         start = f"fen {self.fen}" if self.fen else "startpos"
         moves = " ".join(m.uci() for m in self.board.move_stack)
         self._send(f"position {start}" + (f" moves {moves}" if moves else ""))
-        self._send(f"go nodes {self.nodes}"
-                   + (f" depth {self.depth}" if self.depth else ""))
+
+    def _search(self):
+        self._position()
+        self._send(f"go {self.limit}")
         timer = threading.Timer(MOVE_TIMEOUT, self.proc.kill)
         timer.start()
         try:
@@ -178,7 +182,11 @@ class ModelEngine(Engine):
             self.proc.kill()                      # out of step: restart next game
             self.proc.wait()
             raise RuntimeError(f"bad reply from {self.binary}: {reply}")
-        return reply[1], int(reply[reply.index("nodes") + 1])
+        self._answered(reply)
+        return reply[1], int(reply[reply.index(self.unit) + 1])
+
+    def _answered(self, reply):
+        pass
 
     def close(self):
         if self.proc:
@@ -188,6 +196,28 @@ class ModelEngine(Engine):
                 self.proc.kill()
                 self.proc.communicate()
             self.proc = None
+
+
+class AsmEngine(ModelEngine):
+    """The 6502 core: IMAGE.bin and IMAGE.sym, run by the core_sim beside them. CYCLES is all
+    that a move may take, see core_sim.c; core_sim ends with an error at one that takes
+    more, which is a crash. The opening is set up and not counted, as for Colossus."""
+
+    unit = "cycles"
+
+    def __init__(self, image: str, cycles: int) -> None:
+        super().__init__(str(Path(image).with_name("core_sim")), 0, {})
+        self.command = [self.binary, image]
+        self.binary = image + ".bin"
+        self.limit = f"cycles {cycles}"
+
+    def new_game(self, opening, fen=None):
+        super().new_game(opening, fen)
+        self.answers = []
+        self._position()
+
+    def _answered(self, reply):
+        self.answers.append(" ".join(reply))
 
 
 def make_engine(spec: str) -> Engine:
@@ -202,4 +232,7 @@ def make_engine(spec: str) -> Engine:
         binary, nodes, *options = rest.split(":")
         pairs = options[0].split(",") if options else []
         return ModelEngine(binary, int(nodes), dict(p.split("=", 1) for p in pairs))
+    if kind == "asm":
+        image, cycles = rest.rsplit(":", 1)
+        return AsmEngine(image, int(cycles))
     raise ValueError(f"unknown engine spec {spec!r}")
