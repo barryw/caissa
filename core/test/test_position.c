@@ -59,6 +59,15 @@ static void test_moves_encoding(void)
 
 static void test_hash_keys(void)
 {
+    /* The piece keys overlap: each starts one byte after the one before. */
+    CHECK(sizeof HASH_BYTES == 771);
+    for (int t = 0; t < 6; t++)
+        for (int i = 0; i < 128; i++) {
+            const uint8_t *b = HASH_BYTES + 128 * t + i;
+            CHECK(HASH_PIECE[t][i] == (b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16
+                                       | (uint32_t)b[3] << 24));
+        }
+
     uint32_t k[6 * 128 + 16 + 8 + 1];
     int n = sizeof k / sizeof *k;
     memcpy(k, HASH_PIECE, sizeof HASH_PIECE);
@@ -343,6 +352,56 @@ static void test_would_repeat(void)
     CHECK(repeats > 100);
 }
 
+/* What a position is, apart from its hash. 64 bits, so two of a million do not share one. */
+typedef struct { uint64_t position; uint32_t hash; } Seen;
+
+static int by_position(const void *a, const void *b)
+{
+    uint64_t x = ((const Seen *)a)->position, y = ((const Seen *)b)->position;
+    return (x > y) - (x < y);
+}
+
+static int by_hash(const void *a, const void *b)
+{
+    uint32_t x = ((const Seen *)a)->hash, y = ((const Seen *)b)->hash;
+    return (x > y) - (x < y);
+}
+
+/* Overlapping keys share bytes, so their XORs might cancel more often than chance.
+ * Among a million positions chance alone gives 116 pairs with one hash. */
+static void test_hash_collisions(void)
+{
+    enum { WANTED = 1000000, PLAYED = 1100000 };
+    static Seen seen[PLAYED];
+    int n = 0, distinct = 1, collisions = 0;
+
+    for (int game = 0; n < PLAYED; game++) {
+        Position p = from_fen(PERFT[game % N_PERFT].fen);
+        for (int i = 0; i < 200 && n < PLAYED; i++) {
+            Move moves[MAX_MOVES];
+            int count = gen_captures(&p, moves), k = 0;
+            count += gen_quiets(&p, moves + count);
+            while (count && !move_legal(&p, moves[k = rnd(count)])) moves[k] = moves[--count];
+            if (!count) break;
+            pos_commit(&p, moves[k]);
+
+            uint64_t id = 0xCBF29CE484222325ULL;     /* FNV-1a */
+            for (int sq = 0; sq < 128; sq++) id = (id ^ p.board[sq]) * 0x100000001B3ULL;
+            const uint8_t rest[] = { p.side, p.castle, p.ep };
+            for (int j = 0; j < 3; j++) id = (id ^ rest[j]) * 0x100000001B3ULL;
+            seen[n++] = (Seen){ id, p.hash };
+        }
+    }
+    qsort(seen, n, sizeof *seen, by_position);
+    for (int i = 1; i < n; i++)
+        if (seen[i].position != seen[distinct - 1].position) seen[distinct++] = seen[i];
+    CHECK(distinct >= WANTED);
+    qsort(seen, WANTED, sizeof *seen, by_hash);
+    for (int i = 1; i < WANTED; i++) collisions += seen[i].hash == seen[i - 1].hash;
+    printf("hash collisions: %d among %d positions\n", collisions, WANTED);
+    CHECK(collisions <= 160);
+}
+
 static void test_repetition(void)
 {
     Position p = from_fen(START);
@@ -471,6 +530,7 @@ int main(void)
     Position p;
     test_moves_encoding();
     test_hash_keys();
+    test_hash_collisions();
     test_fen();
     test_material();
     test_en_passant();

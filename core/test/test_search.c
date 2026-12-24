@@ -570,6 +570,30 @@ static void test_table_with_checks(void)
 
 /* ---- storage and state ---- */
 
+/* What is stored is found again, until a position sharing the entry replaces it.
+ * With no table nothing is found. */
+static void test_table_size(void)
+{
+    static const uint32_t HASHES[] = { 1, 0x12345678, 0xFFFFFFFF };
+    uint8_t lock[3];
+    bool found;
+
+    for (size_t i = 0; i < sizeof HASHES / sizeof *HASHES; i++) {
+        uint32_t hash = HASHES[i];
+        search_clear();
+        table_store(hash, 0, 1, BOUND_EXACT, 0, 5);
+        table_entry(hash, lock, &found);
+        CHECK(found == (TT_ENTRIES > 0));
+        if (!TT_ENTRIES) continue;
+        table_store(hash ^ TT_ENTRIES / 2, 0, 1, BOUND_EXACT, 0, 5);
+        table_entry(hash, lock, &found);
+        CHECK(found);
+        table_store(hash ^ TT_ENTRIES, 0, 1, BOUND_EXACT, 0, 5);
+        table_entry(hash, lock, &found);
+        CHECK(!found);
+    }
+}
+
 /* Crowds of queens fill the shared move storage. The sanitizer build catches a
  * write past its end. */
 static void test_move_storage(void)
@@ -650,7 +674,7 @@ static void test_reproducible(void)
     Position p = from_fen(PERFT[1].fen);
     Result fresh = run_fresh(&p, (Limits){ .depth = 3 });
     Result warm = run(&p, (Limits){ .depth = 3 });
-    CHECK(warm.nodes < fresh.nodes);            /* the table does something */
+    if (TT_ENTRIES) CHECK(warm.nodes < fresh.nodes);    /* the table does something */
 }
 
 /* ---- bare kings ---- */
@@ -1198,6 +1222,16 @@ static void test_rules(void)
     test_claimed_mates();
 }
 
+/* What the sizes of the table and the move storage can break. */
+static void test_sizes(void)
+{
+    test_table_size();
+    test_mates();
+    test_limits();
+    test_move_storage();
+    test_reproducible();
+}
+
 /* Turns on the one feature, or all for N_FEATURES. */
 static void set_features(size_t only)
 {
@@ -1211,6 +1245,14 @@ static void set_features(size_t only)
 
 int main(void)
 {
+    /* Built with other sizes, only what depends on them, with the features as they are. */
+    if (TT_ENTRIES != 512 || STORAGE_MOVES != 576) {
+        exact = false;
+        test_sizes();
+        printf("test_search with %d entries and %d moves: ok\n", TT_ENTRIES, STORAGE_MOVES);
+        return 0;
+    }
+    test_table_size();
     test_options();
     test_move_bounds();
     test_bare_king();

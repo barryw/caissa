@@ -52,7 +52,8 @@ bool search_set_option(const char *name, int value)
 
 /* ---- transposition table ---- */
 
-/* 512 entries of 8 bytes, 4 KB. Bits 0 to 8 of the hash choose the entry.
+/* TT_ENTRIES entries of 8 bytes: 512 by default, 4 KB; 256; or 0, no table. The
+ * low bits of the hash choose the entry.
  *
  *   0-2  hash bits 8 to 31
  *   3    bound in bits 6-7 (0 = empty), depth in bits 0-5
@@ -65,10 +66,15 @@ bool search_set_option(const char *name, int value)
  *
  * False matches: index and stored bits cover the whole hash, so two positions
  * are confused only when all 32 bits agree. For an entry left by another
- * position the chance is 1 in 2^23 per look; even at one look per node of a
+ * position the chance is at most 1 in 2^23 per look; even at one look per node of a
  * 1,750-node search, once in 4,800 searches. The score is then wrong, but the
  * move is always checked before it is played. */
+#ifndef TT_ENTRIES
 #define TT_ENTRIES 512
+#endif
+#if TT_ENTRIES != 0 && TT_ENTRIES != 256 && TT_ENTRIES != 512
+#error "TT_ENTRIES must be 0, 256 or 512"
+#endif
 
 enum { BOUND_UPPER = 0x40, BOUND_LOWER = 0x80, BOUND_EXACT = 0xC0, BOUND_DEPTH = 0x3F };
 
@@ -79,12 +85,16 @@ typedef struct {
     int16_t score;
 } TableEntry;
 
+#if TT_ENTRIES
 static TableEntry table[TT_ENTRIES];
-_Static_assert(sizeof table == 4096, "the table has 4 KB");
+_Static_assert(sizeof table == 8 * TT_ENTRIES, "8 bytes an entry");
+#endif
 
-/* The entry for the current position; *found tells whether it holds it. */
+/* The entry for the current position; *found tells whether it holds it. NULL when
+ * there is no table. */
 static TableEntry *table_entry(uint32_t hash, uint8_t lock[3], bool *found)
 {
+#if TT_ENTRIES
     TableEntry *e = &table[hash & (TT_ENTRIES - 1)];
 
     lock[0] = hash >> 8;
@@ -92,6 +102,12 @@ static TableEntry *table_entry(uint32_t hash, uint8_t lock[3], bool *found)
     lock[2] = hash >> 24;
     *found = e->bound_depth && !memcmp(e->lock, lock, 3);
     return e;
+#else
+    (void)hash;
+    (void)lock;
+    *found = false;
+    return NULL;
+#endif
 }
 
 static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound, Move move,
@@ -101,6 +117,7 @@ static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound
     uint8_t lock[3];
     TableEntry *e = table_entry(hash, lock, &found);
 
+    if (!e) return;
     if (score >= MATE_FOUND) score += ply;
     else if (score <= -MATE_FOUND) score -= ply;
     memcpy(e->lock, lock, 3);
@@ -139,7 +156,9 @@ static void add_history(const Position *p, Move m, uint8_t depth)
 
 void search_clear(void)
 {
+#if TT_ENTRIES
     memset(table, 0, sizeof table);
+#endif
     memset(refuted, 0, sizeof refuted);
     eval_clear();
 }
@@ -169,9 +188,17 @@ static struct {
     uint8_t tried[MAX_PLY];          /* moves searched */
 } node;
 
+#define MOST_MOVES_EVER 321     /* nine queens, two each of the others, a king */
+
 /* Move storage, shared by all plies. A node's moves follow its parent's. Moves
- * are taken from the end where possible, which frees room for the children. */
+ * are taken from the end where possible, which frees room for the children. It
+ * must at least hold the root's. */
+#ifndef STORAGE_MOVES
 #define STORAGE_MOVES 576
+#endif
+#if STORAGE_MOVES < MOST_MOVES_EVER
+#error "STORAGE_MOVES must be at least 321"
+#endif
 
 static Move storage[STORAGE_MOVES];
 
@@ -187,7 +214,6 @@ _Static_assert(sizeof(Position) + sizeof node + sizeof storage + sizeof refuted 
  * one step from promotion. A king that can castle has at most 5 steps. */
 static const uint8_t MOST_MOVES[7] = { 0, 4, 8, 13, 14, 27, 8 };
 #define MOST_PAWN_MOVES 12
-#define MOST_MOVES_EVER 321     /* nine queens, two each of the others, a king */
 
 /* The bound for the piece of the side to move that stands on sq. */
 static uint8_t most_moves(uint8_t sq, uint8_t type)

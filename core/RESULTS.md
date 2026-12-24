@@ -611,3 +611,26 @@ Limits of this result:
 - 200 games, treated as independent though they are played in pairs; 131 of them ended by
   adjudication, not on the board.
 - `openings_final.txt` remains unplayed.
+
+## 2026-12-23: overlapping hash keys
+
+Code: the commit that added this entry. So that the 6502 needs 771 bytes for the piece keys instead
+of 3,072, key `i` is now the little-endian word at bytes `i` to `i + 3` of one string; its bytes are
+bits 13 to 20 of the outputs of the same seeded generator. The other 25 keys are still 32 bits of
+their own.
+
+Among 1,000,000 distinct positions of seeded random games, 112 pairs share a hash; chance gives 116,
+and `test_position` allows 160.
+
+Strength, against the binary of `b8727d5`, built from `git archive` outside the working tree, with
+1,000 fixed games at 1,750 nodes. Passing needed a 95% interval that reaches 50%.
+
+    python3 core/match/run_match.py model:NEW:1750 model:B8727D5:1750 \
+        --openings core/match/openings_selfplay.txt --offset 2000 --count 500 \
+        --workers 8 --out core/build/asm-t1/keys
+
+| Match | W | D | L | Score | 95% interval | Elo | Decision |
+|---|---|---|---|---|---|---|---|
+| overlapping keys - old | 427 | 139 | 434 | 49.7% | 46.6% to 52.7% | -2 | kept |
+
+No crashes, illegal moves or void runs.

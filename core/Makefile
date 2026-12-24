@@ -35,8 +35,13 @@ MODEL := model/position.c model/moves.c model/search.c $(SOURCE).c
 DATA := $(if $(filter-out seed,$(EVAL)),model/$(EVAL)_weights.h)
 MODEL_DEPS := $(MODEL) $(DATA) model/position.h model/moves.h model/search.h model/eval.h $(SOURCE).h \
               build/hash_keys.h
+# test_search is also built with other table and move storage sizes.
+SIZES := tt0 tt256 s330
+SIZE_tt0 := -DTT_ENTRIES=0
+SIZE_tt256 := -DTT_ENTRIES=256
+SIZE_s330 := -DSTORAGE_MOVES=330
 C_TESTS := $(B)/test_position $(B)/test_moves $(B)/test_eval \
-           $(B)/test_search
+           $(B)/test_search $(SIZES:%=$(B)/test_search-%)
 
 # Timing kernels of hand, net8 and net16, and what their updates and evaluations cost:
 #   make EVAL=hand build/hand/kernel.bin
@@ -104,8 +109,25 @@ $(B)/san_test_%: test/test_%.c test/oracle.h $(MODEL_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SANITIZE) $(INCLUDES) $< $(MODEL) -o $@
 
+$(B)/test_search-%: test/test_search.c test/oracle.h $(MODEL_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SIZE_$*) $(INCLUDES) $< $(MODEL) -o $@
+
+$(B)/san_test_search-%: test/test_search.c test/oracle.h $(MODEL_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SANITIZE) $(SIZE_$*) $(INCLUDES) $< $(MODEL) -o $@
+
 # test_search includes search.c itself.
-$(B)/test_search $(B)/san_test_search: MODEL := $(filter-out model/search.c,$(MODEL))
+$(B)/test_search $(B)/san_test_search $(SIZES:%=$(B)/test_search-%) \
+    $(SIZES:%=$(B)/san_test_search-%): MODEL := $(filter-out model/search.c,$(MODEL))
+
+# Sizes the model does not allow must not compile.
+.PHONY: size-limits
+size-limits: build/hash_keys.h
+	@for bad in TT_ENTRIES=128 TT_ENTRIES=1024 STORAGE_MOVES=320; do \
+	    $(CC) $(CFLAGS) $(INCLUDES) -D$$bad -fsyntax-only model/search.c 2>&1 \
+	        | grep -q "error.*$${bad%=*} must be" || { echo "$$bad compiled" >&2; exit 1; }; \
+	done
 
 test: $(SHARED)
 	@$(MAKE) --no-print-directory -j4 c-test-of-default $(OTHERS:%=eval-test-of-%)
@@ -125,7 +147,7 @@ eval-test-san-of-%:
 	@$(MAKE) --no-print-directory EVAL=$* build/$*/san_test_eval
 	@build/$*/san_test_eval
 
-c-test: build $(C_TESTS:$(B)/%=run-%)
+c-test: build $(C_TESTS:$(B)/%=run-%) size-limits
 
 test-san: $(SHARED)
 	@$(MAKE) --no-print-directory -j4 c-test-san-of-default $(OTHERS:%=eval-test-san-of-%)
