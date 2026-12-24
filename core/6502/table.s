@@ -29,7 +29,6 @@
         .globl table_find, table_read, table_store
 
         .set BOUND_PAGE, 0x300
-        .set THIS_SEARCH, 0x20
         .set MOST_DEPTH, 31
 
         .if TT_KB == 0
@@ -65,7 +64,8 @@ table_store:
 
 ; Is the position on the board in the table?
 ; In:  ply, now_hash. Out: carry set = yes; then A = its byte in page 3, table_ptr = that page, for
-;      table_read. In either case X = ply, and Y as above.
+;      table_read. In either case X = ply, and Y as above; but with TT_KB = 0 the answer is always
+;      no, and X and Y stay as they were.
 table_find:
         ldx ply
         .if TT_KB == 4
@@ -164,7 +164,7 @@ mate_away:
 ; Stores the node at ply, unless what it would replace is worth more. That is the entry of the
 ; position, or else the one of its two places that is worth less, of equals its own place. An entry
 ; of this search that is deeper gives way neither to the same position nor to quiescence.
-; In:  A = bound: 0x40 upper, 0x80 lower, 0xC0 exact; ply, now_hash, other_search; at ply
+; In:  A = bound, with bit 5 set: 0x60 upper, 0xA0 lower, 0xE0 exact; ply, now_hash, other_search; at ply
 ;      node_best, node_move and node_depth.
 ; Out: the table. Changes A, X, Y, V, table_ptr, 5 bytes of scratch.
 table_store:
@@ -174,8 +174,7 @@ table_store:
         cmp #MOST_DEPTH
         bcc 1f
         lda #MOST_DEPTH
-1:      ora #THIS_SEARCH
-        ora new
+1:      ora new
         sta new                         ; but for bit 5, which must still tell the search
         jsr table_find
         bcs 4f

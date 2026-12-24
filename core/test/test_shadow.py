@@ -238,7 +238,7 @@ def test_the_table_is_the_models_after_every_store(other_tables, size):
     result = shadow(image, "table", 5000, program=program)
     assert result.returncode == 0, result.stderr
     same = int(re.match(r"5000 stores agree, (\d+) replace the same position", result.stdout)[1])
-    assert same > 500 if size else same == 0
+    assert same > 300 if size else same == 0
 
 
 def test_a_shadow_for_another_table_is_refused(other_tables):
@@ -485,7 +485,8 @@ GAME_FAULTS = [                             # noticed in random games
     ("eval.s", "        sta log_base,x                  ; it is the first, so X < DEEP_PLY\n", "",
      "unmake is wrong"),
     ("eval.s", "        stx deep_from\n", "", "deep_from+0"),
-    ("eval.s", "        cpx deep_from\n        bne still_deep\n", "", "evaluate_net is wrong"),
+    ("eval.s", "        cpx deep_from\n        bne still_deep\n", "",
+     "unmake is wrong|evaluate_net is wrong"),        # whichever comes first
     ("eval.s", "        ldx #LAST\n        jsr rebuild\n", "        ldx #LAST-1\n        jsr rebuild\n",
      "evaluate_net is wrong"),
     ("eval.s", "        jsr patch_all\n        lda score\n", "        lda score\n",
@@ -506,8 +507,8 @@ def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
                               [fault[1:3] for fault in faults])
         for (*fault, what), result in zip(faults, results):
             assert result.returncode == 1, fault
-            assert " is wrong in " in result.stderr and what in result.stderr, \
-                (fault, result.stderr)
+            assert " is wrong in " in result.stderr and any(
+                text in result.stderr for text in what.split("|")), (fault, result.stderr)
 
 
 # The same for what puts moves in order, in crowded positions.
@@ -546,6 +547,8 @@ def test_a_wrong_order_is_noticed(image, tmp_path):
 TABLE_FAULTS = [
     ("        bcc find_other                  ;", "        rts                             ;", "table_find",
      "not found"),                          # one byte alike in the first place
+    ("        lda now_hash+PAST,x\n        cmp (table_ptr),y\n        bne 2f\n", "", "table_find",
+     "found, but"),                         # hash bits 9 to 15 are not compared
     ("        beq 2f                          ; empty", "        ; empty", "table_find", "found, but"),
     ("        bcc 2f\n        bne 3f\n", "        bcc 2f\n        bcs 3f\n", "table_store", "of entry+"),   # equals
     ("        eor other_search\n        ora #0xC0\n", "        eor other_search\n", "table_store", "of entry+"),
@@ -565,7 +568,7 @@ BARE_FAULTS = [
 ]
 LIMIT_FAULTS = [
     ("        lda #12\n", "        lda #13\n", "has_room", "no, not yes"),
-    ("2:      cmp #0x60 ", "2:      cmp #0x70 ", "has_room",
+    ("6:      cmp #0x60 ", "6:      cmp #0x70 ", "has_room",
      "yes, not no"),
     ("        inc needed+1\n", "", "has_room", "yes, not no"),
     ("        adc #99-32\n", "        adc #98-32\n", "fifty_out_of_reach", "no, not yes"),

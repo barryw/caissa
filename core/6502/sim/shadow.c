@@ -507,6 +507,7 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
 };
 
 static uint32_t allowed[65536];     /* a bit for each routine that may change the byte */
+_Static_assert(ROUTINES <= 32, "allowed and may_change have a bit for each routine");
 static uint16_t junk[ROUTINES][64];
 static int junk_count[ROUTINES];
 
@@ -1208,7 +1209,7 @@ static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound
     cpu.mem[at.node_move_to + ply] = move >> 8;
     cpu.mem[at.node_depth + ply] = depth;
     snprintf(asked, sizeof asked, "hash %08x: ", (unsigned)hash);
-    run(TABLE_STORE, pos, bound, ANY, ANY);
+    run(TABLE_STORE, pos, bound | THIS_SEARCH, ANY, ANY);
 #if TT_ENTRIES
     int i = hash & (TT_ENTRIES - 1);
     wrong_name = NULL;
@@ -1234,7 +1235,7 @@ static void check_stores(int count)
     clear_all();
     memset(&cpu.mem[at.table_first], 0, 8 * TT_ENTRIES);    /* an empty entry can look like a hash */
     for (int i = 0; i < count; i++) {
-        uint32_t bits = random_bits(), hash = (random_bits() & 0x03010180) | (bits & 7);
+        uint32_t bits = random_bits(), hash = (random_bits() & 0x03010380) | (bits & 7);
         uint8_t ply = random_bits() % MAX_PLY, depth = bits >> 8 & 1 ? 0 : random_bits() % (MAX_PLY + 1);
         uint8_t lock[3];
         int16_t score = (int)(random_bits() % 20001) - 10000;

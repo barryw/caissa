@@ -169,24 +169,24 @@ has_room:
         sta needed
         lda end+1
         sta needed+1
-        ldx #0
         lda side
         beq 1f
-        ldx #BLACK_LIST
-1:      lda list_sq,x
+        lda #BLACK_LIST
+1:      tax
+2:      lda list_sq,x
         bmi 4f
         lda list_piece,x
         and #7
         beq 5f
         tay
-        lda MOST_MOVES-1,y
+        lda MOST_MOVES-2,y
         cpy #PAWN
         bne 3f
         lda list_sq,x
         ldy side
-        beq 2f
+        beq 6f
         eor #0x70
-2:      cmp #0x60                       ; one step from promotion?
+6:      cmp #0x60                       ; one step from promotion?
         lda #4
         bcc 3f
         lda #12
@@ -196,30 +196,30 @@ has_room:
         bcc 4f
         inc needed+1
 4:      inx
-        bne 1b                          ; always
+        bne 2b                          ; always
 5:      lda #<storage_to
         cmp needed
         lda #>storage_to
         sbc needed+1
 9:      rts
 
-MOST_MOVES:                             ; by type; that of a pawn is above
-        .byte 4, 8, 13, 14, 27, 8
+MOST_MOVES:                             ; by type, from the knight on; that of a pawn is above
+        .byte 8, 13, 14, 27, 8
 
 ; Has the side to move anything but its king and pawns? In: side, lists. Out: carry set = yes.
 ; Changes A, X.
 has_piece:
-        ldx #0
         lda side
         beq 1f
-        ldx #BLACK_LIST
-1:      inx
+        lda #BLACK_LIST
+1:      tax
+2:      inx
         lda list_sq,x
-        bmi 1b
+        bmi 2b
         lda list_piece,x
         and #7
         cmp #PAWN                       ; the carry is clear only for the end of the list
-        beq 1b
+        beq 2b
         rts
 
 ; Can no line from here come to 100 half-moves? In: ply, halfmoves. Out: carry set = none can; X =
