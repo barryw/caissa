@@ -85,11 +85,11 @@ TT := 0x9000
 TT_KB := 4
 ZP := 0x02
 BOOK := 0
-STORAGE_MOVES := 576
+STORAGE_MOVES := 448
 ASM := 6502
 IMAGE := build/6502
 CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
-CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves tables)
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval tables)
 
 .PHONY: core-image FORCE
 core-image: $(IMAGE)/core.bin
@@ -99,14 +99,16 @@ $(IMAGE)/variables: FORCE
 	@mkdir -p $(@D)
 	@echo '$(CORE_VARIABLES)' | cmp -s - $@ || echo '$(CORE_VARIABLES)' > $@
 
-$(IMAGE)/gen_tables: $(ASM)/gen_tables.c
+$(IMAGE)/gen_tables: $(ASM)/gen_tables.c model/net8_weights.h build/hash_keys.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $< -o $@
+	$(CC) $(CFLAGS) -Imodel -Ibuild $< -o $@
 
 $(IMAGE)/tables.s: $(IMAGE)/gen_tables
-	$< > $@.tmp && mv $@.tmp $@
+	$< tables > $@.tmp && mv $@.tmp $@
+$(IMAGE)/constants.inc: $(IMAGE)/gen_tables
+	$< constants > $@.tmp && mv $@.tmp $@
 
-$(IMAGE)/%.o: $(ASM)/%.s $(ASM)/layout.inc $(IMAGE)/variables
+$(IMAGE)/%.o: $(ASM)/%.s $(ASM)/layout.inc $(IMAGE)/constants.inc $(IMAGE)/variables
 	$(ASSEMBLE)
 $(IMAGE)/tables.o: $(IMAGE)/tables.s
 	$(ASSEMBLE)
@@ -117,7 +119,7 @@ define ASSEMBLE
 @test -x $(MOS)/llvm-mc && test -x $(MOS)/ld.lld || \
     { echo "the 6502 core needs the llvm-mos toolchain, not found in $(MOS)" >&2; exit 1; }
 $(MOS)/llvm-mc -triple=mos -mcpu=mos6502x --mos-force-pcrel-reloc -filetype=obj \
-    -I$(ASM) $(CORE_VARIABLES) $< -o $@
+    -I$(ASM) -I$(IMAGE) $(CORE_VARIABLES) $< -o $@
 endef
 
 $(IMAGE)/core.elf: $(CORE_OBJECTS) $(ASM)/link.ld

@@ -20,7 +20,7 @@
         .text
         .p2align 8                      ; link.ld checks that the hot parts cross no page
         .globl square_attacked, move_legal, in_check_after, in_check
-        .globl legality_end, check_end
+        .globl legality_end, check_end, en_passant
         .globl ray_right, ray_left, ray_up, ray_down
         .globl ray_up_right, ray_down_left, ray_up_left, ray_down_right
 

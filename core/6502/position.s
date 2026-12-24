@@ -1,0 +1,1047 @@
+; Make, unmake, passing, playing a game move, repetition.
+;
+; make is one path for all moves, split where moves differ: quiet and capture, then a block for
+; each type of piece that moves, reached by JMP () through a table that has twice the piece
+; code. Within a block the addresses of the hash keys and of the rows of the network are
+; constants. Castling, en passant and promotions leave it for code of their own,
+; which is short rather than fast.
+;
+; As little as possible is taken back:
+;  - the hash, both clocks and the accumulators are kept for every ply, so make writes those of
+;    ply + 1 from those of ply and unmake does nothing;
+;  - what the piece was is on the board, and what was captured is still in the lists.
+;
+; undo_cap_slot tells unmake the kind of move:
+;       NO_SLOT         quiet
+;       KING_QUIET      quiet, by the king
+;       other, bit 7    capture: the slot of the captured piece
+;       PROMOTED        promotion without capture
+;       CASTLED         castling
+;       other, no bit 7 promotion with capture or en passant: that slot without its bit 7
+;
+; The overflow flag says from the start of make to the end of the block for the piece that it is
+; a capture. Until then nothing may add or subtract with ADC or SBC.
+;
+; Patched operand, written on every pass before it is used: the low byte of the vector at
+; make_jump.
+;
+; No routine changes I or D, and D must be clear. Registers and flags hold anything on entry
+; unless named under In, and on return unless named under Out.
+
+        .include "layout.inc"
+        .include "constants.inc"
+
+        .set KING_QUIET, 0x81
+        .set PROMOTED, 0x00
+        .set CASTLED, 0x01
+
+; Scratch besides that of layout.inc. What shares a byte is never wanted at the same time.
+        .set row_base, scratch+12
+        .set rook_home, cap_row
+        .set rook_castled, cap_row+1
+        .set from_index, cap_row_2
+        .set to_index, cap_row_2+1
+        .set pushed_from, key           ; not scratch itself, which en_passant takes
+        .set pushed_to, key+1
+        .set back, scratch              ; unmake: the square the piece returns to
+        .set taken, scratch+1
+        .set oldest, scratch
+
+        .text
+        .globl make, unmake, make_null, unmake_null, commit, is_repetition
+        .irp t, 1,2,3,4,5,6
+        .globl moved_\t
+        .endr
+        .globl make_jump, position_end, set_row, unmake_board
+
+; The piece that moves takes its slot along. In: X = from, Y = to. Out: A = piece; X, Y as before.
+; The from square is left for the caller to empty.
+        .macro shift_piece from
+        lda slots,x
+        sta slots,y
+        tax
+        tya
+        sta list_sq-0xA0,x
+        ldx \from
+        lda board,x
+        sta board,y
+        .endm
+
+        .macro empty_square             ; X
+        lda #NO_SLOT
+        sta slots,x
+        lda #0
+        sta board,x
+        .endm
+
+; ---- make ----
+
+; Makes a pseudo-legal move of the side to move.
+; In:  mv_from, mv_to, mv_code; ply < 32; the whole position.
+; Out: the position after the move, evaluation included; mv_to as in_check_after wants it. The
+;      carry is set after an en passant capture, for which in_check must be called instead.
+;      checker is left to the caller. Changes A, X, Y, V, scratch, the patched operands.
+make_ep:
+        jmp make_with_ep
+make:
+        ldx ply
+        lda castle
+        sta undo_castle,x
+        lda ep
+        sta undo_ep,x
+        bpl make_ep
+; X = ply, and no en passant is possible.
+make_go:
+        lda mv_from
+        sta undo_from,x
+        lda mv_code
+        sta undo_to,x
+        ldy mv_to
+        lda slots,y
+        sta undo_cap_slot,x
+        cmp #NO_SLOT                    ; a slot is not below it: the carry is set
+        bne capture
+        lda reversibles,x
+        adc #0                          ; and one; never over 132, so the carry is clear
+        sta reversibles+1,x
+        lda halfmoves,x
+        adc #1
+        bcs clock_full
+clock_set:
+        sta halfmoves+1,x
+        clv
+relocate:                               ; Y = to
+        ldx mv_from
+        shift_piece mv_from
+        asl                             ; clears the carry, which stays so to the rows
+        sta make_jump+1
+        empty_square
+        txa
+        ora side
+        tax
+        tya
+        ora side
+        tay
+make_jump:
+        jmp (MAKE_VECTORS)              ; X = from, Y = to, as the hash keys and rows have it
+
+clock_full:                             ; stops at 255
+        lda #255
+        clc
+        bne clock_set                   ; always
+
+; The captured piece leaves its list; its square is about to be taken.
+capture:
+        tax                             ; its slot
+        lda #NONE
+        sta list_sq-0xA0,x
+        lda list_piece-0xA0,x
+        and #7
+        sta kept
+        cpx #BLACK_SLOT+0x80
+        bcs 1f
+        dec others
+        bcc 2f                          ; always
+1:      dec others+1
+2:      ldx ply
+        lda #0
+        sta reversibles+1,x
+        sta halfmoves+1,x
+        bit set_overflow
+        jmp relocate
+set_overflow:
+        .byte 0x40
+
+; ---- the piece that moves ----
+
+        .macro key_block type
+        .irp k, 0,1,2,3
+        lda HASH_KEYS+128*(\type-1)+\k,x
+        eor HASH_KEYS+128*(\type-1)+\k,y
+        sta key+\k
+        .endr
+        .endm
+
+        .macro row_page type
+        lda #>(WEIGHT_ROWS+0x400*(\type-1))
+        .endm
+
+; The rows of the squares a piece leaves and reaches. A = their page, carry clear.
+        .macro rows
+        sta row_base
+        adc ROW_PAGE,x
+        sta from_row+1
+        lda row_base
+        adc ROW_PAGE,y
+        sta to_row+1
+        lda ROW_LOW,x
+        sta from_row
+        lda ROW_LOW,y
+        sta to_row
+        .endm
+
+        .macro moved type
+moved_\type:
+        key_block \type
+        row_page \type
+        bvs to_capture_\type
+        jmp quiet_finish
+to_capture_\type:
+        jmp capture_finish
+        .endm
+
+        moved 2
+        moved 3
+        moved 4
+        moved 5
+
+moved_1:
+        key_block PAWN
+        cpy #0x10                       ; to the first or last rank?
+        bcc 3f
+        cpy #0x70
+        bcs 3f                          ; and the carry is clear again
+        bvs 2f
+        stx kept
+        ldx ply
+        lda #0
+        sta reversibles+1,x
+        sta halfmoves+1,x
+        ldx kept
+        lda mv_from
+        eor mv_to
+        eor #0x20
+        beq double_push
+1:      row_page PAWN
+        jmp quiet_finish
+2:      row_page PAWN
+        jmp capture_finish
+3:      jmp promote
+
+; Two squares: the enemy may capture en passant if he has a pawn beside this one, and if that
+; is legal.
+double_push:
+        ldy mv_to
+        lda side
+        eor #BLACK+PAWN
+        cmp board+1,y
+        beq 1f
+        cmp board-1,y
+        beq 1f
+        tya
+        ora side
+        tay
+        clc
+        bcc 1b                          ; always
+1:      tya
+        ora side
+        tay
+        clc
+        row_page PAWN
+        jsr quiet_finish
+        jmp set_ep
+
+; The king's place, as move_legal wants it: Y keeps, and the carry is clear after it.
+        .macro king_to square
+        lda side
+        bne black_\@
+        lda #<JOINED_CENTRE+1
+        clc
+        sbc \square
+        sta king_w
+        bcs done_\@                     ; always, for no square is over 0x77
+black_\@:
+        lda #<JOINED_CENTRE+1
+        clc
+        sbc \square
+        sta king_b
+done_\@:
+        clc
+        .endm
+
+moved_6:
+        key_block KING
+        bvs 1f
+        king_to mv_to
+        lda mv_from                     ; two files at once is castling: see king_safe
+        eor mv_to
+        and #3
+        eor #2
+        beq castle_rook
+        stx kept
+        ldx ply
+        lda #KING_QUIET
+        sta undo_cap_slot,x
+        ldx kept
+        row_page KING
+        jmp quiet_finish
+1:      king_to mv_to
+        row_page KING
+        jmp capture_finish
+
+; The king has castled, but for his row; his hash keys are in key.
+castle_rook:
+        ldx ply
+        lda #CASTLED
+        sta undo_cap_slot,x
+        ldy mv_to
+        jsr rook_squares
+        tya                             ; 0 short, 2 long
+        asl
+        asl
+        asl
+        adc #<CASTLE_ROWS
+        sta to_row
+        lda #>CASTLE_ROWS
+        adc #0
+        sta to_row+1
+        jsr zero_from_row
+        lda side
+        beq 1f
+        iny
+1:      .irp k, 0,1,2,3
+        lda key+\k
+        eor CASTLE_ROOK_KEY_\k,y
+        sta key+\k
+        .endr
+        ldx rook_home
+        ldy rook_castled
+        shift_piece rook_home
+        empty_square
+        lda rook_castled
+        pha
+        jsr quiet_hash
+        pla
+        sta mv_to
+        rts                             ; the carry is still clear
+
+; Where the rook of the king that castles to Y stands before and after.
+; Out: Y = 0 for short, 2 for long castling. Keeps X.
+rook_squares:
+        tya
+        and #4
+        beq 1f
+        iny
+        sty rook_home
+        dey
+        dey
+        sty rook_castled
+        ldy #0
+        rts
+1:      iny
+        sty rook_castled
+        dey
+        dey
+        dey
+        sty rook_home
+        ldy #2
+        rts
+
+zero_from_row:
+        lda #<ZERO_ROW
+        sta from_row
+        lda #>ZERO_ROW
+        sta from_row+1
+        rts
+
+; ---- captures and quiet moves again, once the block of the piece is done ----
+
+; The hash after the move. X = ply.
+        .macro child_hash captured
+        .irp k, 0,1,2,3
+        lda key+\k
+        eor #HASH_BLACK_\k
+        eor now_hash+PAST*\k,x
+        .ifnb \captured
+        eor (pointer),y
+        .if \k < 3
+        iny
+        .endif
+        .endif
+        sta now_hash+PAST*\k+1,x
+        .endr
+        .endm
+
+capture_finish:                         ; A = page of the rows, X = from, Y = to
+        rows
+        tya
+        eor #BLACK
+        tay
+; Y = the captured piece's square, for its colour, kept = its type, carry clear.
+; Its row begins with the view of its own side. cap_row and cap_row_2 exchange the halves: 8
+; further on for units 0 to 7, 8 back for units 8 to 15.
+captured:
+        ldx kept
+        lda KEY_LOW-1,x
+        sta pointer
+        lda KEY_PAGE-1,x
+        sta pointer+1
+        lda WEIGHT_PAGE-1,x
+        adc ROW_PAGE,y
+        sta cap_row+1
+        lda ROW_LOW,y
+        ora #8
+        sta cap_row
+        sbc #15                         ; 16, for the carry is clear
+        sta cap_row_2
+        lda cap_row+1
+        sbc #0
+        sta cap_row_2+1
+        ldx ply
+        child_hash captured
+        lda castle
+        beq 1f
+        jsr castling_rights
+1:      jmp update_capture
+
+; By type: where its hash keys are, and the page of its rows.
+KEY_LOW:
+        .byte 0, 0x80, 0, 0x80, 0
+KEY_PAGE:
+        .irp t, 0,0,1,1,2
+        .byte HASH_KEYS+0x100*\t@mos16hi
+        .endr
+WEIGHT_PAGE:
+        .irp t, 0,1,2,3,4
+        .byte WEIGHT_ROWS+0x400*\t@mos16hi
+        .endr
+
+; ---- castling rights ----
+
+; Rights end when a move begins or ends on the first square of a king or rook. In: X = ply,
+; castle not 0. Keeps X. The hash of ply + 1 is there already.
+castling_rights:
+        lda mv_from                     ; the usual case first: ranks 2 to 7
+        clc
+        adc #0x10
+        and #0x60
+        beq 3f
+        lda mv_to
+        adc #0x10
+        and #0x60
+        bne 1f
+3:      lda mv_from
+        jsr rights_lost
+        sta kept
+        lda mv_to
+        jsr rights_lost
+        ora kept
+        and castle
+        beq 1f
+        ldy castle
+        eor castle
+        sta castle
+        jsr 2f                          ; the old key out, the new one in
+        ldy castle
+2:      .irp k, 0,1,2,3
+        lda now_hash+PAST*\k+1,x
+        eor HASH_CASTLE_\k,y
+        sta now_hash+PAST*\k+1,x
+        .endr
+1:      rts
+
+rights_lost:
+        tay
+        and #0x70
+        beq 1f
+        eor #0x70
+        bne 2f
+        tya
+        and #7
+        ora #8
+        tay
+1:      lda CASTLE_LOST,y
+        rts
+2:      lda #0
+        rts
+
+CASTLE_LOST:                            ; by file, White's rank and Black's
+        .byte 2,0,0,0,3,0,0,1, 8,0,0,0,12,0,0,4
+
+; ---- en passant ----
+
+; X = ply, A = ep.
+make_with_ep:
+        ldy #NONE
+        sty ep
+        cmp mv_to
+        bne 1f
+        ldy mv_from
+        lda board,y
+        and #7
+        cmp #PAWN
+        beq take_ep
+1:      jsr make_go
+        jsr key_out_ep
+        clc
+        rts
+
+key_out_ep:                             ; the square that could be taken on is forgotten
+        ldx ply
+        lda undo_ep-1,x
+key_ep:                                 ; A = the square, X = ply
+        and #7
+        tay
+        .irp k, 0,1,2,3
+        lda now_hash+PAST*\k,x
+        eor HASH_EP_\k,y
+        sta now_hash+PAST*\k,x
+        .endr
+        rts
+
+take_ep:
+        lda mv_from
+        sta undo_from,x
+        lda mv_to
+        sta undo_to,x
+        eor #0x10
+        sta kept                        ; the pawn that is taken
+        tay
+        jsr clocks_to_zero
+        lda slots,y
+        and #0x7F
+        sta undo_cap_slot,x
+        ora #0x80
+        tax
+        lda #NONE
+        sta list_sq-0xA0,x
+        ldx #0                          ; whose?
+        lda side
+        bne 1f
+        inx
+1:      dec others,x
+        ldx kept
+        empty_square
+        ldx mv_from
+        ldy mv_to
+        shift_piece mv_from
+        empty_square
+        jsr clear_key
+        lda mv_from
+        ora side
+        tax
+        tay
+        lda #PAWN
+        jsr key_piece
+        lda mv_to
+        ora side
+        tay
+        lda #PAWN
+        jsr key_piece
+        clc
+        row_page PAWN
+        rows
+        tya
+        eor #0x10+BLACK
+        tay
+        lda #PAWN
+        sta kept
+        jsr captured
+        jsr key_out_ep
+        sec
+        rts
+
+clocks_to_zero:                         ; X = ply
+        lda #0
+        sta reversibles+1,x
+        sta halfmoves+1,x
+        rts
+
+clear_key:
+        lda #0
+        sta key
+        sta key+1
+        sta key+2
+        sta key+3
+        rts
+
+; Adds the hash key of a piece to key. In: A = type, Y = square, plus 8 for Black. Keeps X, Y.
+key_piece:
+        sty pointer
+        sec
+        sbc #1
+        lsr                             ; two types to a page
+        bcc 1f
+        pha
+        tya
+        ora #0x80
+        sta pointer
+        pla
+        clc
+1:      adc #>HASH_KEYS
+        sta pointer+1
+        tya
+        pha
+        ldy #0
+2:      lda (pointer),y
+        eor key,y
+        sta key,y
+        iny
+        cpy #4
+        bne 2b
+        pla
+        tay
+        rts
+
+; Writes the address of a row to the zero-page word X. In: A = type, Y = square, plus 8 for
+; Black. Keeps X, Y.
+set_row:
+        asl
+        asl
+        clc
+        adc #>(WEIGHT_ROWS-0x400)
+        adc ROW_PAGE,y
+        sta 1,x
+        lda ROW_LOW,y
+        sta 0,x
+        rts
+
+; After two squares by a pawn that stands beside an enemy pawn; that side is to move now. The
+; square passed becomes ep only if a capture on it is legal, as move_legal relies on.
+set_ep:
+        lda mv_from
+        sta pushed_from
+        ldx mv_to
+        stx pushed_to
+        txa
+        eor #0x10
+        sta mv_to
+        inx
+        jsr try_ep
+        bcs 1f
+        ldx pushed_to
+        dex
+        jsr try_ep
+        bcc 2f
+1:      lda mv_to
+        sta ep
+        ldx ply
+        jsr key_ep
+2:      lda pushed_from
+        sta mv_from
+        lda pushed_to
+        sta mv_to
+        clc
+        rts
+
+try_ep:                                 ; the capture by a pawn on X, if there is one
+        lda side
+        ora #PAWN
+        cmp board,x
+        bne 1f
+        stx mv_from
+        jmp en_passant
+1:      clc
+        rts
+
+; ---- promotion ----
+
+; The pawn is on its last rank, on the board and in key. X = from, Y = to as for the rows.
+promote:
+        stx from_index
+        sty to_index
+        ldx #QUEEN                      ; two bits of mv_code: see position.h of the model
+        lda mv_code
+        bpl 1f
+        dex
+        dex
+1:      and #0x08
+        beq 2f
+        dex
+2:      stx kept
+        lda #PAWN                       ; not on that square
+        jsr key_piece
+        lda kept
+        jsr key_piece
+        lda kept
+        ldx #to_row
+        jsr set_row
+        ldy mv_to
+        lda kept
+        ora side
+        sta board,y
+        ldx slots,y
+        sta list_piece-0xA0,x
+        ldx ply
+        jsr clocks_to_zero
+        lda undo_cap_slot,x
+        and #0x7F                       ; NO_SLOT becomes PROMOTED
+        sta undo_cap_slot,x
+        beq 3f
+        jsr promoted_takes              ; the type captured
+        tax
+        lda to_index
+        eor #BLACK
+        tay
+        txa
+        jsr key_piece
+3:      ldx ply
+        child_hash
+        lda castle
+        beq 4f
+        jsr castling_rights
+; The pawn goes as if captured, but its row has its halves in place.
+4:      jsr zero_from_row
+        ldy from_index
+        lda #PAWN
+        ldx #cap_row
+        jsr set_row
+        lda cap_row
+        sta cap_row_2
+        lda cap_row+1
+        sta cap_row_2+1
+        ldx ply
+        lda undo_cap_slot,x
+        bne 5f
+        jmp update_capture
+
+; And takes a piece: four rows. A second update, as a move of the other side that only takes
+; its piece away, needs one more ply of accumulators and of the log.
+5:      cpx #PLIES-2
+        bcs 6f
+        lda log_top
+        cmp #0x80-LOG_MOST
+        bcs 6f
+        jsr update_capture
+        jsr zero_from_row
+        sta to_row+1
+        lda from_row
+        sta to_row
+        ldx ply
+        dex
+        jsr promoted_takes
+        pha
+        lda mv_to
+        ora side
+        tay
+        pla
+        ldx #from_row
+        jsr set_row
+        ldx ply
+        jsr update_quiet
+        dec ply
+        lda side
+        eor #BLACK
+        sta side
+        ldy ply
+        ldx ply
+        inx
+        jsr swap_views
+        clc
+        rts
+6:      jmp update_deep
+
+promoted_takes:                         ; A = the type captured at ply X
+        lda undo_cap_slot,x
+        ora #0x80
+        tax
+        lda list_piece-0xA0,x
+        and #7
+        rts
+
+; ---- unmake ----
+
+; Takes back the move last made.
+; In:  the position, ply > 0, as make left it.
+; Out: the position before the move, evaluation included; not checker. Changes A, X, Y, V,
+;      scratch.
+unmake:
+        dec ply
+        ldx ply
+        lda side
+        eor #BLACK
+        sta side
+        lda undo_castle,x
+        sta castle
+        lda undo_ep,x
+        sta ep
+        lda log_top
+        bmi unmake_deep
+log_full:
+        cmp log_base,x
+        bne unmake_events
+unmake_board:
+        lda undo_from,x
+        sta back
+        ldy undo_to,x
+        lda undo_cap_slot,x
+        cmp #NO_SLOT
+        bne not_quiet
+unmake_quiet:                           ; A = NO_SLOT, Y = to
+        ldx slots,y
+        sta slots,y
+        lda #0
+        sta board,y
+moved_back:                             ; the piece in slot X goes to its old square
+        ldy back
+        txa
+        sta slots,y
+        tya
+        sta list_sq-0xA0,x
+        lda list_piece-0xA0,x
+        sta board,y
+        rts
+
+unmake_events:
+        jmp undo_events                 ; and on at unmake_board
+
+unmake_deep:                            ; or the log is just rather full
+        cmp #DEEP
+        bne log_full
+        jsr unmake_board
+        jmp leave_deep
+
+not_quiet:
+        bcc unmake_special
+        cmp #KING_QUIET
+        beq unmake_king
+        sta taken
+        ldx slots,y
+        stx kept
+        ldx taken
+        jsr put_back
+        ldx kept
+        jsr moved_back
+        and #7
+        cmp #KING
+        beq king_back
+        rts
+
+unmake_king:
+        lda #NO_SLOT
+        jsr unmake_quiet
+king_back:
+        king_to back
+        rts
+
+; A captured piece, by its slot X, on square Y again.
+put_back:
+        txa
+        sta slots,y
+        tya
+        sta list_sq-0xA0,x
+        lda list_piece-0xA0,x
+        sta board,y
+        cpx #BLACK_SLOT+0x80
+        bcs 1f
+        inc others
+        rts
+1:      inc others+1
+        rts
+
+unmake_special:
+        cmp #CASTLED
+        beq unmake_castling
+        sta taken
+        tya                             ; without the bits of the promotion
+        and #0x77
+        sta kept
+        tax
+        ldy back
+        shift_piece kept
+        empty_square
+        lda side
+        ora #PAWN                       ; which it was
+        sta board,y
+        ldx slots,y
+        sta list_piece-0xA0,x
+        lda taken
+        beq 2f                          ; PROMOTED
+        ora #0x80
+        tax
+        lda kept
+        and #0x70
+        beq 1f
+        eor #0x70
+        beq 1f
+        lda kept                        ; en passant
+        eor #0x10
+        sta kept
+1:      ldy kept
+        jmp put_back
+2:      rts
+
+unmake_castling:
+        sty kept
+        ldx kept
+        ldy back
+        shift_piece kept
+        empty_square
+        king_to back
+        ldy kept
+        jsr rook_squares
+        ldx rook_castled
+        ldy rook_home
+        shift_piece rook_castled
+        empty_square
+        rts
+
+; ---- passing ----
+
+; Passes the move. Earlier positions stop counting as repeats. In: ply < 32, the position.
+; Out: the position with the other side to move, evaluation included. Not checker. Changes A,
+;      X, Y, V, scratch.
+make_null:
+        ldx ply
+        lda #0
+        sta undo_from,x
+        sta undo_to,x
+        sta reversibles+1,x
+        lda halfmoves,x
+        sta halfmoves+1,x
+        .irp k, 0,1,2,3
+        lda now_hash+PAST*\k,x
+        eor #HASH_BLACK_\k
+        sta now_hash+PAST*\k+1,x
+        .endr
+        lda ep
+        sta undo_ep,x
+        jsr pass_views
+        lda ep
+        bmi 1f
+        ldx ply
+        jsr key_ep
+        lda #NONE
+        sta ep
+1:      rts
+
+; Takes back make_null. The same contract as unmake.
+unmake_null:
+        dec ply
+        ldx ply
+        lda side
+        eor #BLACK
+        sta side
+        lda undo_ep,x
+        sta ep
+        lda log_top
+        cmp #DEEP
+        bne 1f
+        jmp leave_deep
+1:      rts
+
+; ---- between searches ----
+
+; Plays a legal move of the game, which cannot be taken back. Positions since the last capture
+; or pawn move stay for is_repetition, up to GAME_PLIES.
+; In:  as make, with ply 0.
+; Out: as make, but the position is that of ply 0; fullmove is counted.
+commit:
+        jsr make
+        php
+        lda side
+        bne 1f
+        inc fullmove
+        bne 1f
+        inc fullmove+1
+        bne 1f
+        dec fullmove                    ; stops at 65535
+        dec fullmove+1
+1:      ldx #0
+        stx ply
+        lda #LOG_START
+        sta log_top
+        lda halfmoves+1
+        sta halfmoves
+        lda reversibles+1
+        cmp #GAME_PLIES+1
+        bcc 2f
+        lda #GAME_PLIES
+2:      sta reversibles
+        clc                             ; the entries that count, and the new one, one back
+        eor #0xFF
+        adc #GAME_PLIES+1
+        tax
+3:      .irp k, 0,1,2,3
+        lda past_hash+PAST*\k+1,x
+        sta past_hash+PAST*\k,x
+        .endr
+        inx
+        cpx #GAME_PLIES+1
+        bcc 3b
+        ldx #0
+4:      lda acc_own+1,x
+        sta acc_own,x
+        lda acc_other+1,x
+        sta acc_other,x
+        txa
+        clc
+        adc #PLIES
+        tax
+        cpx #OUT_ABOVE
+        bcc 4b
+        plp
+        rts
+
+; Has the position on the board been there since the last capture, pawn move or pass?
+; In: ply, reversibles, past_hash. Out: carry set = yes. Changes A, X, Y, V, 1 byte of scratch.
+;
+; Only every second position has the same side to move, and two plies cannot return. Four are
+; compared in a pass; those too old are found out only when one seems to match.
+is_repetition:
+        ldx ply
+        lda reversibles,x
+        cmp #4
+        bcs 1f
+        rts                             ; the carry is clear
+1:      eor #0xFF                       ; oldest = GAME_PLIES + ply - reversibles
+        adc #GAME_PLIES                 ; the carry is set
+        clc
+        adc ply
+        sta oldest
+        txa
+        clc
+        adc #GAME_PLIES-4
+        tay
+        bcc 3f                          ; always
+2:      tya
+        sec
+        sbc #8
+        bcc 5f
+        tay
+3:      cpy oldest
+        bcc 5f
+        lda now_hash,x
+        cmp past_hash,y
+        beq 4f
+        cmp past_hash-2,y
+        beq 8f
+        cmp past_hash-4,y
+        beq 7f
+        cmp past_hash-6,y
+        bne 2b
+        dey
+        dey
+7:      dey
+        dey
+8:      dey
+        dey
+        cpy #0xF8                       ; below 0?
+        bcs 7f
+        cpy oldest
+        bcc 5f
+4:      .irp k, 1,2,3
+        lda now_hash+PAST*\k,x
+        cmp past_hash+PAST*\k,y
+        bne 6f
+        .endr
+        sec
+5:      rts
+6:      dey                             ; on, two plies earlier
+        dey
+        cpy #0xFE
+        bcc 3b
+7:      clc
+        rts
+
+; Last in this file: it runs on into update_quiet, the first of eval.s (link.ld checks that).
+; A = page of the rows, X = from, Y = to as for the rows, carry clear.
+quiet_finish:
+        rows
+quiet_hash:                             ; with the rows ready
+        ldx ply
+        child_hash
+        lda castle
+        beq position_end
+        jsr castling_rights
+position_end:

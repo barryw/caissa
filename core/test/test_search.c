@@ -1246,7 +1246,7 @@ static void set_features(size_t only)
 int main(void)
 {
     /* Built with other sizes, only what depends on them, with the features as they are. */
-    if (TT_ENTRIES != 512 || STORAGE_MOVES != 576) {
+    if (TT_ENTRIES != 512 || STORAGE_MOVES != 448) {
         exact = false;
         test_sizes();
         printf("test_search with %d entries and %d moves: ok\n", TT_ENTRIES, STORAGE_MOVES);

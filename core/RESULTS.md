@@ -752,3 +752,67 @@ Rejected on estimates from the counts above: rook lines of the queen's own (8 cy
 a way out for each distance of a ray instead of walking it again (16 for 1,000), an unrolled loop
 over the slots (22 for 900). A longer unrolled run over dead slots (under 1 cycle) did not fit the
 reach of its branches.
+
+## 2026-12-23: make, unmake and evaluation in 6502 code
+
+Code: the commit that added this entry. Measured as the two entries before, with the whole state
+equal to the model's after every call:
+
+| Routine | Calls per node | Cycles per call | Cycles per node |
+|---|---|---|---|
+| `make` | 0.958 | 1,001.2 | 958.7 |
+| `unmake` | 0.958 | 200.7 | 192.2 |
+| `make_null`, `unmake_null` | 0.032 | 500.5 | 16.2 |
+| `evaluate_net` | 0.890 | 242.4 | 215.7 |
+| all of these | | | 1,382.8 |
+| `is_repetition` | 1.000 | 43.2 | 43.2 |
+
+| Of that | Cycles per node | Budget |
+|---|---|---|
+| evaluation: updates, their undoing, `evaluate_net` | 845.5 | 1,820 |
+| the rest of make and unmake | 537.3 | 1,200 |
+
+An update costs 470 cycles for a quiet move and 657 for a capture, without the changes of high
+bytes. The timing kernel `net8.s` took
+329 for each square that changes and 328 for an evaluation. All of `core/6502` together, with
+legality and generation: 2,341.6 cycles a node. `position.s` is 2,277 bytes and `eval.s` 1,822;
+1,500 each were planned. The network's data is 8,000 of 8,192 bytes.
+
+What it rests on: from, to and a captured piece go into one pass over 16 units; low bytes are kept
+for 16 plies, so unmake does no arithmetic; high bytes exist once, change 0.71 times a node, and
+patch the address `evaluate_net` reads, so it never looks at them.
+
+Counted in the model over the same 350,000 nodes, for each node: 0.958 moves made, 0.396 of them
+captures, 0.032 passes, 0.890 evaluations, castling 0.0043, promotions 0.0129, en passant 0.0007.
+Castling rights were gone in 67.5% of the moves. Only 0.016% of the moves were made at ply 14 or
+deeper.
+
+Measured, each change alone in the final code. Every variant gave the model's state:
+
+| Variant | Code bytes | Cycles a node | Cycles lost per 100 bytes saved |
+|---|---|---|---|
+| final | 4,099 | 1,382.8 | |
+| events of an update called in line, not out of line | 3,989 | 1,403.9 | 19 |
+| one block for the moving piece's hash keys, not one for each type | 4,010 | 1,463.3 | 90 |
+| quiet update as two loops of 8 | 3,836 | 1,532.4 | 57 |
+| a capture as two quiet updates, without the capture update | 3,617 | 1,725.2 | 71 |
+| one centre, 0, for all units (640 fewer bytes of data, 32 more of code) | 4,131 | 1,459.1 | 13 |
+| a block for each type captured (faster) | about 4,330 | 1,377.8 | 2 |
+
+The last was the first version and was taken out: 5 cycles for about 230 bytes. The log of high-byte
+changes had 54 entries and accumulators 17 plies; with 16 plies and 64 entries the log fills less
+often: 1,397.0 became 1,382.8 cycles.
+
+Rejected on estimates from the counts above:
+
+| Design | Estimate |
+|---|---|
+| saving and copying back the 32 bytes of accumulators | about 480 cycles more for each move made |
+| high bytes for each ply too | 138 cycles a node more and twice the memory |
+| updating only when an evaluation is asked for | saves 17.5 cycles a node of updates, less than its bookkeeping |
+| `evaluate_net` testing high bytes, without patches | 18 cycles a node and 300 bytes more |
+| updates once for each colour | saves 25 cycles a node for 570 bytes |
+| castling rights and en passant square in the log, not for each ply | saves 15 to 20 cycles a node; needs a second way for deep plies |
+
+The move storage of the model and the core went from 576 to 448 moves, which pays for the
+accumulators. The model gave the same moves, scores and depths in all 200 positions at 1,750 nodes.

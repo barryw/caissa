@@ -1,7 +1,17 @@
-/* Writes the fixed tables of the 6502 core as assembler source. The bits of JOINED have
- * their names in layout.inc. */
+/* Writes the fixed tables of the 6502 core as assembler source.
+ *
+ *   gen_tables tables       tables of the board, the hash keys and the network
+ *   gen_tables constants    the numbers that eval.s and position.s need when assembled
+ *
+ * The bits of JOINED have their names in layout.inc. */
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "hash_keys.h"
+#include "net8_weights.h"
 
 enum { ON_LINE = 0x80, ORTHO = 0x40, DIAGONAL = 0x20, WHITE_PAWN = 0x10, BLACK_PAWN = 0x08,
        KNIGHT_JUMP = 0x01 };
@@ -65,7 +75,198 @@ static void print_diagonal(const char *name, int king, int pawn)
     print_bytes(name, table, 16);
 }
 
-int main(void)
+static void print_make_vectors(void)
+{
+    puts("        .globl MAKE_VECTORS\nMAKE_VECTORS:");
+    for (int piece = 0; piece < 16; piece++) {
+        int type = piece & 7;
+        if (type < PAWN || type > KING) puts("        .word 0");
+        else printf("        .word moved_%d\n", type);
+    }
+}
+
+/* ---- the network ---- */
+
+/* What is added to a sum before it is split into high * 256 + low, both signed, is a free
+ * choice for each unit: the score is the same. A unit's sum is taken from the table by its low
+ * byte alone while high is 0, that is from CENTRE_OF - 128 to CENTRE_OF + 127, and every change
+ * of high costs about 120 cycles. For these units, whose sums are often near 127, a table over
+ * all 256 low bytes lets that range reach further up. The others have 0 and half a table, whose
+ * place for low bytes under 0 is saved by a test. Counted in RESULTS.md. */
+static const uint8_t CENTRE_OF[8] = { 88, 104, 0, 0, 0, 0, 104, 104 };
+
+static void fail(const char *why)
+{
+    fprintf(stderr, "gen_tables: %s\n", why);
+    exit(1);
+}
+
+/* 0x88 squares; the index of a row is a square, plus 8 for a piece of Black, for whom the ranks
+ * are flipped. */
+static int square_of_row(int index) { return ((index & 8 ? index ^ 0x70 : index) & 0x70) >> 1 | (index & 7); }
+
+/* A row: what a piece adds to the 8 units of its own side's view, then of the other's. */
+static int row_weight(int type, int square, int i)
+{
+    return i < 8 ? WEIGHT[(type - 1) * 64 + square][i]
+                 : WEIGHT[(type - 1 + 6) * 64 + (square ^ 56)][i - 8];
+}
+
+static bool on_board(int type, int square) { return type != PAWN || (square >= 8 && square < 56); }
+
+/* Can the row of a square less that of another, for the same piece, leave -128 to 127? */
+static bool is_wide(int i)
+{
+    for (int type = PAWN; type <= KING; type++) {
+        int least = 127, most = -127;
+        for (int square = 0; square < 64; square++) {
+            int w = row_weight(type, square, i);
+            if (!on_board(type, square)) continue;
+            if (w < least) least = w;
+            if (w > most) most = w;
+        }
+        if (most - least > 127) return true;
+    }
+    return false;
+}
+
+/* An update takes the old square's weight from the new one's, then a captured piece's from that.
+ * Each may overflow, and each overflow is an entry in the log. No more than this many in one
+ * update: LOG_MOST in layout.inc counts on it, with one more for each unit. */
+static void check_overflows(void)
+{
+    enum { MOST = 6 };
+
+    for (int type = PAWN; type <= KING; type++)
+        for (int from = 0; from < 64; from++)
+            for (int to = 0; to < 64; to++)
+                for (int taken = PAWN; taken < KING; taken++) {
+                    int count = 0;
+                    if (!on_board(type, from) || !on_board(taken, to)) continue;
+                    for (int i = 0; i < 16; i++) {
+                        int moved = row_weight(type, to, i) - row_weight(type, from, i);
+                        int rest = (int8_t)moved - row_weight(taken, to ^ 56, i ^ 8);
+                        count += (moved != (int8_t)moved) + (rest != (int8_t)rest);
+                    }
+                    if (count > MOST) fail("too many overflows in an update: see LOG_MOST");
+                }
+}
+
+static int product(int v, int centre, int low)
+{
+    int a = low + centre;
+
+    a = a < 0 ? 0 : a > 127 ? 127 : a;
+    return PRODUCT[127 + a + v] - PRODUCT[127 + a - v];
+}
+
+/* One table for all outputs with the same factor and centre. */
+static void print_products(bool whole)
+{
+    bool done[16] = { false };
+
+    printf("        .p2align %d\n", whole ? 8 : 7);
+    for (int i = 0; i < 16; i++) {
+        int v = abs(OUTPUT[i / 8][i % 8]), centre = CENTRE_OF[i % 8];
+        if (done[i] || (centre != 0) != whole) continue;
+        for (int j = i; j < 16; j++) {
+            if (abs(OUTPUT[j / 8][j % 8]) != v || CENTRE_OF[j % 8] != centre) continue;
+            done[j] = true;
+            printf("        .globl PRODUCT_%d_%d\nPRODUCT_%d_%d:\n", j / 8, j % 8, j / 8, j % 8);
+        }
+        for (int low = 0; low < (whole ? 256 : 128); low++)
+            printf("        .byte %d\n", product(v, centre, (int8_t)low));
+    }
+}
+
+/* Rows on which no pawn can stand; two tables of 128 bytes fit there. */
+static void print_pawn_gap(const char *name, int shift, int mask)
+{
+    uint8_t bytes[128];
+
+    for (int i = 0; i < 128; i++) bytes[i] = square_of_row(i) * 16 >> shift & mask;
+    print_bytes(name, bytes, 128);
+}
+
+static void print_network(void)
+{
+    uint8_t low[8], high[8], castle[2][16];
+
+    puts("        .section .eval,\"a\"\n        .p2align 8\n        .globl WEIGHT_ROWS\nWEIGHT_ROWS:");
+    for (int type = PAWN; type <= KING; type++)
+        for (int square = 0; square < 64; square++) {
+            if (type == PAWN && square == 0) print_pawn_gap("ROW_LOW", 0, 0xFF);
+            if (type == PAWN && square == 56) print_pawn_gap("ROW_PAGE", 8, 3);
+            if (!on_board(type, square)) continue;
+            for (int i = 0; i < 16; i++) {
+                int w = row_weight(type, square, i);
+                if (w == -128) fail("a weight of -128");
+                printf("%s%d%s", i ? "," : "        .byte ", w, i == 15 ? "\n" : "");
+            }
+        }
+    print_products(true);
+    print_products(false);
+
+    for (int u = 0; u < 8; u++) {
+        int sum = BIAS[u] - CENTRE_OF[u];
+        low[u] = sum;
+        high[u] = (sum - (int8_t)sum) / 256;
+    }
+    /* What castling adds to the units, short and long: king and rook in one row. */
+    for (int wing = 0; wing < 2; wing++)
+        for (int i = 0; i < 16; i++) {
+            int change = row_weight(KING, wing ? 2 : 6, i) - row_weight(KING, 4, i)
+                         + row_weight(ROOK, wing ? 3 : 5, i) - row_weight(ROOK, wing ? 0 : 7, i);
+            if (change < -128 || change > 127) fail("castling changes a unit too much for a row");
+            castle[wing][i] = change;
+        }
+    puts("        .p2align 4");
+    print_bytes("CASTLE_ROWS", castle[0], 32);
+    print_bytes("ZERO_ROW", (const uint8_t[16]){ 0 }, 16);
+    print_bytes("BIAS_LOW", low, 8);
+    print_bytes("BIAS_HIGH", high, 8);
+}
+
+/* ---- the hash keys ---- */
+
+static void print_keys(const char *name, const uint32_t *keys, int count)
+{
+    for (int k = 0; k < 4; k++) {
+        uint8_t plane[16];
+        char label[32];
+        for (int i = 0; i < count; i++) plane[i] = keys[i] >> 8 * k;
+        snprintf(label, sizeof label, "%s_%d", name, k);
+        print_bytes(label, plane, count);
+    }
+}
+
+/* By 2 * wing, plus 1 for Black: what moving the rook does to the hash. */
+static void print_castle_keys(void)
+{
+    uint32_t keys[4];
+
+    for (int i = 0; i < 4; i++) {
+        int from = i & 2 ? 0 : 7, to = i & 2 ? 3 : 5, black = i & 1 ? 0x78 : 0;
+        keys[i] = HASH_PIECE[ROOK - 1][from | black] ^ HASH_PIECE[ROOK - 1][to | black];
+    }
+    print_keys("CASTLE_ROOK_KEY", keys, 4);
+}
+
+static void print_constants(void)
+{
+    puts("; Written by gen_tables.c.");
+    for (int k = 0; k < 4; k++) printf("        .set HASH_BLACK_%d, %u\n", k, HASH_BLACK >> 8 * k & 0xFF);
+    printf("        .set OUTPUT_BIAS, %d\n", OUTPUT_BIAS);
+    for (int u = 0; u < 8; u++) {
+        /* evaluate_net adds a unit for one side and subtracts it for the other. */
+        if ((OUTPUT[0][u] < 0) == (OUTPUT[1][u] < 0)) fail("both outputs of a unit have one sign");
+        printf("        .set NEGATIVE_%d, %d\n", u, OUTPUT[0][u] < 0);
+        printf("        .set WHOLE_%d, %d\n", u, CENTRE_OF[u] != 0);
+    }
+    for (int i = 0; i < 16; i++) printf("        .set WIDE_%d, %d\n", i, is_wide(i));
+}
+
+int main(int argc, char **argv)
 {
     static const uint8_t ATTACKS[16] = {
         [PAWN] = WHITE_PAWN, [PAWN | BLACK] = BLACK_PAWN,
@@ -75,6 +276,16 @@ int main(void)
     };
     uint8_t toward[40] = { 0 };
 
+    if (argc == 2 && !strcmp(argv[1], "constants")) {
+        print_constants();
+        return 0;
+    }
+    if (argc != 2 || strcmp(argv[1], "tables")) {
+        fprintf(stderr, "usage: gen_tables tables | constants\n");
+        return 2;
+    }
+
+    check_overflows();
     fill_joined();
     puts("; Written by gen_tables.c.\n        .section .rodata.joined,\"a\"\n        .p2align 8");
     print_bytes("JOINED", joined, 256);
@@ -82,6 +293,8 @@ int main(void)
     /* One page. The vectors of the rays are at the offsets JOINED has for their lines, so
      * that byte can be the low half of the address in a JMP (). */
     puts("        .section .rodata.rays,\"a\"\n        .p2align 8\n        .globl RAYS\nRAYS:");
+    /* By twice the piece: where make goes on for a piece that moves. */
+    print_make_vectors();
     print_bytes("ATTACKS", ATTACKS, 16);
     print_seen("SEEN_ORTHO", ROOK);
     print_seen("SEEN_DIAGONAL", BISHOP);
@@ -97,5 +310,12 @@ int main(void)
     }
     /* From a square back to where its line began, as what SBX subtracts from the square. */
     print_bytes("TOWARD", toward, sizeof toward);
+
+    puts("        .section .rodata.hash,\"a\"\n        .p2align 8");
+    print_bytes("HASH_KEYS", HASH_BYTES, sizeof HASH_BYTES);
+    print_keys("HASH_CASTLE", HASH_CASTLE, 16);
+    print_keys("HASH_EP", HASH_EP, 8);
+    print_castle_keys();
+    print_network();
     return 0;
 }

@@ -1,6 +1,8 @@
 /* The 6502 core against the model, routine by routine, during the model's own searches.
  *
- *   shadow IMAGE POSITIONS NODES
+ *   shadow IMAGE POSITIONS NODES       in searches of the model
+ *   shadow IMAGE games COUNT           in random games, played with commit
+ *   shadow IMAGE perft DEPTH FEN...    the core alone counts the moves
  *
  * IMAGE.bin and IMAGE.sym are the linked core and its symbols. POSITIONS has a line per
  * position, as run_timing's: startpos|fen FEN [moves MOVE...]; the position two moves
@@ -17,17 +19,39 @@
  *
  * To add a routine: a line in the enum and in routines, lines in may_change for what it
  * writes, and a wrapper that calls run() and compares what it promises.
+ *
+ * The evaluation follows the game in the core's own memory: it is set up by eval_reset, kept by
+ * make and unmake, and never written here. All else is written before each call.
+ *
  * Cycles include the JSR and RTS. A call made by another wrapped routine is checked but
  * not counted, since the cycles of the outer one include it. */
 #include <ctype.h>
 
 #include "moves.h"
+#include NET_WEIGHTS
+
+static void reset_evaluation(Position *p);
+static int16_t evaluate_both(const Position *p);
 
 /* The model in one piece, each wrapped function under another name where it is defined and
  * under its own where it is called. */
-#define square_attacked model_square_attacked
+#define square_attacked   model_square_attacked
+#define pos_make          model_pos_make
+#define pos_unmake        model_pos_unmake
+#define pos_make_null     model_pos_make_null
+#define pos_unmake_null   model_pos_unmake_null
+#define pos_commit        model_pos_commit
+#define pos_is_repetition model_pos_is_repetition
+#define eval_reset(p)     reset_evaluation(p)
 #include "position.c"
 #undef square_attacked
+#undef pos_make
+#undef pos_unmake
+#undef pos_make_null
+#undef pos_unmake_null
+#undef pos_commit
+#undef pos_is_repetition
+#undef eval_reset
 
 #define in_check      model_in_check
 #define move_legal_if model_move_legal_if
@@ -39,7 +63,9 @@
 #undef gen_captures
 #undef gen_quiets
 
+#define eval(p) evaluate_both(p)
 #include "search.c"
+#undef eval
 #define main     model_main
 #define is_quiet main_is_quiet      /* search.c has another one */
 #include "main.c"
@@ -128,12 +154,14 @@ static void load_image(const char *image)
 /* Addresses of layout.inc. */
 static struct {
     uint16_t zp, zp_end, work, work_end, joined;
-    uint16_t acc_low, acc_high, hash, side, castle, ep, halfmove, reversible, game_history, ply;
+    uint16_t acc_own, acc_other, acc_high, side, castle, ep, ply;
     uint16_t others, king_w, king_b, checker, mv_from, mv_to, mv_code;
     uint16_t fullmove, edge_below, board, slots, edge_above, list_sq, list_piece;
-    uint16_t undo_from, undo_to, undo_piece, undo_cap_sq, undo_cap_slot, undo_castle, undo_ep;
-    uint16_t undo_halfmove, undo_reversible, past_hash, end, storage_from, storage_to;
+    uint16_t undo_from, undo_to, undo_cap_slot, undo_castle, undo_ep, halfmoves, reversibles;
+    uint16_t now_hash, end, storage_from, storage_to, PATCH;
 } at;
+static int plies, past_size;        /* that have accumulators; bytes of a plane of hashes */
+static int centre[8];               /* of the units: see gen_tables.c */
 static int storage_size;            /* moves that the image has room for */
 
 static void find_layout(void)
@@ -143,15 +171,17 @@ static void find_layout(void)
     at.work = symbol("WORK");
     at.joined = symbol("JOINED");
     FIND(zp_end); FIND(work_end);
-    FIND(acc_low); FIND(acc_high); FIND(hash); FIND(side); FIND(castle); FIND(ep);
-    FIND(halfmove); FIND(reversible); FIND(game_history); FIND(ply); FIND(others);
+    FIND(acc_own); FIND(acc_other); FIND(acc_high); FIND(side); FIND(castle); FIND(ep);
+    FIND(ply); FIND(others);
     FIND(king_w); FIND(king_b); FIND(checker); FIND(mv_from); FIND(mv_to); FIND(mv_code);
     FIND(fullmove); FIND(edge_below); FIND(board); FIND(slots); FIND(edge_above);
     FIND(list_sq); FIND(list_piece);
-    FIND(undo_from); FIND(undo_to); FIND(undo_piece); FIND(undo_cap_sq); FIND(undo_cap_slot);
-    FIND(undo_castle); FIND(undo_ep); FIND(undo_halfmove); FIND(undo_reversible);
-    FIND(past_hash); FIND(end); FIND(storage_from); FIND(storage_to);
+    FIND(undo_from); FIND(undo_to); FIND(undo_cap_slot); FIND(undo_castle); FIND(undo_ep);
+    FIND(halfmoves); FIND(reversibles); FIND(now_hash); FIND(end);
+    FIND(storage_from); FIND(storage_to); FIND(PATCH);
 #undef FIND
+    plies = symbol("PLIES");
+    past_size = symbol("PAST");
     storage_size = at.storage_to - at.storage_from;
 }
 
@@ -177,30 +207,49 @@ static uint8_t slot_code(int side, uint8_t slot)
     return slot == NONE ? 0x80 : (side ? 0xC2 : 0xA0) + slot;
 }
 
-/* Goes over all the model has. What it leaves behind as old data is left out: undo entries
- * from ply on, those a null move does not write, and history past the last position. */
+/* What unmake needs to know of the kind of move: see position.s. */
+static uint8_t undo_kind(const Position *p, int i)
+{
+    uint8_t piece = p->undo_piece[i], to = p->undo_to[i], cap_sq = p->undo_cap_sq[i];
+    uint8_t taken = cap_sq == NONE ? 0x80 : slot_code(!PIECE_SIDE(piece), p->undo_cap_slot[i]);
+
+    if (is_castling(piece, p->undo_from[i], to)) return 0x01;
+    if (PIECE_TYPE(piece) == PAWN && ((to & 0x70) == 0x00 || (to & 0x70) == 0x70)) return taken & 0x7F;
+    if (cap_sq == NONE) return PIECE_TYPE(piece) == KING ? 0x81 : 0x80;
+    return cap_sq == to ? taken : taken & 0x7F;
+}
+
+/* Has the core an evaluation that follows the model's? */
+static bool following;
+
+/* The sums of the position, from the low bytes of its ply and the high bytes. */
+static void check_sums(const Position *p)
+{
+    int ply = p->ply < plies ? p->ply : plies - 1;
+
+    for (int view = 0; view < 2; view++)
+        for (int u = 0; u < 8; u++) {
+            uint16_t low = (view == p->side ? at.acc_own : at.acc_other) + plies * u + ply;
+            int sum = centre[u] + 256 * (int8_t)cpu.mem[at.acc_high + 8 * view + u]
+                      + (int8_t)cpu.mem[low];
+            if (sum == p->eval.sum[view][u] || wrong_name) continue;
+            wrong_name = "unit";
+            wrong_index = 8 * view + u;
+            wrong_value = sum & 0xFFFF;
+            right_value = p->eval.sum[view][u] & 0xFFFF;
+        }
+}
+
+/* Goes over all the model has but the evaluation. What it leaves behind as old data is left
+ * out: undo entries from ply on, and those a null move does not write. */
 static void visit_state(bool load, const Position *p)
 {
 #define BYTE(name, i, value) state_byte(load, #name, at.name, i, value)
     int past = p->game_history + p->ply;
 
-    for (int side = 0; side < 2; side++)
-        for (int u = 0; u < 8; u++) {
-            /* The core's bytes may split a sum in two ways when low is out of range. */
-            int sum = p->eval.sum[side][u], i = 8 * side + u;
-            if (load) {
-                cpu.mem[at.acc_low + i] = sum;
-                cpu.mem[at.acc_high + i] = (sum - (int8_t)sum) / 256;
-            } else if (sum != 256 * (int8_t)cpu.mem[at.acc_high + i] + (int8_t)cpu.mem[at.acc_low + i])
-                BYTE(acc_low, i, ~cpu.mem[at.acc_low + i]);
-        }
-    for (int i = 0; i < 4; i++) BYTE(hash, i, p->hash >> 8 * i);
     BYTE(side, 0, p->side << 3);
     BYTE(castle, 0, p->castle);
     BYTE(ep, 0, p->ep);
-    BYTE(halfmove, 0, p->halfmove);
-    BYTE(reversible, 0, p->reversible);
-    BYTE(game_history, 0, p->game_history);
     BYTE(ply, 0, p->ply);
     BYTE(others, 0, p->others[WHITE]);
     BYTE(others, 1, p->others[BLACK]);
@@ -227,21 +276,21 @@ static void visit_state(bool load, const Position *p)
     }
 
     for (int i = 0; i < p->ply; i++) {
-        BYTE(undo_castle, i, p->undo_castle[i]);
         BYTE(undo_ep, i, p->undo_ep[i]);
-        BYTE(undo_halfmove, i, p->undo_halfmove[i]);
-        BYTE(undo_reversible, i, p->undo_reversible[i]);
+        BYTE(halfmoves, i, p->undo_halfmove[i]);
+        BYTE(reversibles, i, p->undo_reversible[i]);
+        BYTE(undo_from, i, node.move[i]);
+        BYTE(undo_to, i, node.move[i] >> 8);
         if (!node.move[i]) continue;
-        BYTE(undo_from, i, p->undo_from[i]);
-        BYTE(undo_to, i, p->undo_to[i]);
-        BYTE(undo_piece, i, p->undo_piece[i]);
-        BYTE(undo_cap_sq, i, p->undo_cap_sq[i]);
-        if (p->undo_cap_sq[i] != NONE)
-            BYTE(undo_cap_slot, i, slot_code(!PIECE_SIDE(p->undo_piece[i]), p->undo_cap_slot[i]));
+        BYTE(undo_castle, i, p->undo_castle[i]);
+        BYTE(undo_cap_slot, i, undo_kind(p, i));
     }
-    for (int i = 0; i < past; i++)
+    BYTE(halfmoves, p->ply, p->halfmove);
+    BYTE(reversibles, p->ply, p->reversible);
+    for (int i = 0; i <= past; i++)
         for (int k = 0; k < 4; k++)
-            state_byte(load, "past_hash", at.past_hash + k * MAX_HISTORY, i, p->history[i] >> 8 * k);
+            BYTE(now_hash, k * past_size + i - p->game_history,
+                 (i < past ? p->history[i] : p->hash) >> 8 * k);
 #undef BYTE
 }
 
@@ -252,12 +301,14 @@ static bool check_state(const Position *p)
 {
     wrong_name = NULL;
     visit_state(false, p);
+    if (following) check_sums(p);
     return !wrong_name;
 }
 
 /* ---- calls ---- */
 
-enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, SQUARE_ATTACKED, GEN_CAPTURES, GEN_QUIETS, ROUTINES };
+enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, SQUARE_ATTACKED, GEN_CAPTURES, GEN_QUIETS, MAKE,
+       UNMAKE, MAKE_NULL, UNMAKE_NULL, COMMIT, IS_REPETITION, EVAL_RESET, EVALUATE_NET, ROUTINES };
 
 static struct {
     const char *name;
@@ -270,36 +321,95 @@ static struct {
     [SQUARE_ATTACKED] = { .name = "square_attacked" },
     [GEN_CAPTURES] = { .name = "gen_captures" },
     [GEN_QUIETS] = { .name = "gen_quiets" },
+    [MAKE] = { .name = "make" },
+    [UNMAKE] = { .name = "unmake" },
+    [MAKE_NULL] = { .name = "make_null" },
+    [UNMAKE_NULL] = { .name = "unmake_null" },
+    [COMMIT] = { .name = "commit" },
+    [IS_REPETITION] = { .name = "is_repetition" },
+    [EVAL_RESET] = { .name = "eval_reset" },
+    [EVALUATE_NET] = { .name = "evaluate_net" },
 };
 
 /* What a routine may leave changed, by symbol + offset. */
 enum { STATE, JUNK };               /* junk is overwritten before every call */
-enum { STORAGE = -1 };              /* a size: both halves of the move storage */
+/* Sizes. */
+enum { STORAGE = -1,                /* both halves of the move storage */
+       PATCHES = -2 };              /* where evaluate_net finds the units, from a copy of it on */
 
-static const struct { int routine; const char *name; int offset, size, kind; } may_change[] = {
-    { MOVE_LEGAL, "scratch", 0, 16, JUNK },
-    { MOVE_LEGAL, "legal_jump_w", 1, 1, JUNK },
-    { MOVE_LEGAL, "legal_jump_b", 1, 1, JUNK },
-    { MOVE_LEGAL, "walk_step", 1, 1, JUNK },
-    { IN_CHECK_AFTER, "scratch", 0, 16, JUNK },
-    { IN_CHECK_AFTER, "check_jump_w", 1, 1, JUNK },
-    { IN_CHECK_AFTER, "check_jump_b", 1, 1, JUNK },
-    { IN_CHECK_AFTER, "walk_step", 1, 1, JUNK },
-    { IN_CHECK, "scratch", 0, 16, JUNK },
-    { IN_CHECK, "walk_step", 1, 1, JUNK },
-    { GEN_CAPTURES, "end", 0, 2, STATE },
-    { GEN_CAPTURES, "scratch", 0, 4, JUNK },
-    { GEN_CAPTURES, "put_from", 2, 1, JUNK },
-    { GEN_CAPTURES, "put_to", 2, 1, JUNK },
-    { GEN_CAPTURES, "storage_from", 0, STORAGE, STATE },
-    { GEN_QUIETS, "end", 0, 2, STATE },
-    { GEN_QUIETS, "scratch", 0, 5, JUNK },
-    { GEN_QUIETS, "storage_from", 0, STORAGE, STATE },
+/* Several routines at once, as bits. */
+enum { ONE_MOVE = 1 << MAKE | 1 << COMMIT, TAKEN_BACK = 1 << UNMAKE,
+       PASSES = 1 << MAKE_NULL | 1 << UNMAKE_NULL,
+       BOTH_WAYS = ONE_MOVE | TAKEN_BACK };
+
+static const struct { uint32_t routines; const char *name; int offset, size, kind; } may_change[] = {
+    { 1 << MOVE_LEGAL, "scratch", 0, 16, JUNK },
+    { 1 << MOVE_LEGAL, "legal_jump_w", 1, 1, JUNK },
+    { 1 << MOVE_LEGAL, "legal_jump_b", 1, 1, JUNK },
+    { 1 << MOVE_LEGAL, "walk_step", 1, 1, JUNK },
+    { 1 << IN_CHECK_AFTER, "scratch", 0, 16, JUNK },
+    { 1 << IN_CHECK_AFTER, "check_jump_w", 1, 1, JUNK },
+    { 1 << IN_CHECK_AFTER, "check_jump_b", 1, 1, JUNK },
+    { 1 << IN_CHECK_AFTER, "walk_step", 1, 1, JUNK },
+    { 1 << IN_CHECK, "scratch", 0, 16, JUNK },
+    { 1 << IN_CHECK, "walk_step", 1, 1, JUNK },
+    { 1 << GEN_CAPTURES, "end", 0, 2, STATE },
+    { 1 << GEN_CAPTURES, "scratch", 0, 4, JUNK },
+    { 1 << GEN_CAPTURES, "put_from", 2, 1, JUNK },
+    { 1 << GEN_CAPTURES, "put_to", 2, 1, JUNK },
+    { 1 << GEN_CAPTURES, "storage_from", 0, STORAGE, STATE },
+    { 1 << GEN_QUIETS, "end", 0, 2, STATE },
+    { 1 << GEN_QUIETS, "scratch", 0, 5, JUNK },
+    { 1 << GEN_QUIETS, "storage_from", 0, STORAGE, STATE },
+    { BOTH_WAYS, "scratch", 0, 16, JUNK },
+    { BOTH_WAYS | PASSES, "side", 0, 1, STATE },
+    { BOTH_WAYS | PASSES, "ep", 0, 1, STATE },
+    { BOTH_WAYS | PASSES, "ply", 0, 1, STATE },
+    { BOTH_WAYS, "castle", 0, 1, STATE },
+    { BOTH_WAYS, "others", 0, 2, STATE },
+    { BOTH_WAYS, "king_w", 0, 1, STATE },
+    { BOTH_WAYS, "king_b", 0, 1, STATE },
+    { BOTH_WAYS, "board", 0, 128, STATE },      /* and slots */
+    { BOTH_WAYS, "list_sq", 0, 16, STATE },
+    { BOTH_WAYS, "list_sq", 34, 16, STATE },
+    { BOTH_WAYS, "list_piece", 0, 16, STATE },
+    { BOTH_WAYS, "list_piece", 34, 16, STATE },
+    { ONE_MOVE, "mv_to", 0, 1, STATE },
+    { ONE_MOVE, "make_jump", 1, 1, JUNK },
+    { ONE_MOVE | PASSES, "undo_from", 0, 32, STATE },
+    { ONE_MOVE | PASSES, "undo_to", 0, 32, STATE },
+    { ONE_MOVE, "undo_cap_slot", 0, 32, STATE },
+    { ONE_MOVE, "undo_castle", 0, 32, STATE },
+    { ONE_MOVE | PASSES, "undo_ep", 0, 32, STATE },
+    { ONE_MOVE | PASSES, "halfmoves", 0, 33, STATE },
+    { ONE_MOVE | PASSES, "reversibles", 0, 33, STATE },
+    { ONE_MOVE | PASSES, "past_hash", 0, 4 * 133, STATE },
+    { 1 << COMMIT, "fullmove", 0, 2, STATE },
+    /* The state of the evaluation. */
+    { ONE_MOVE | PASSES | 1 << EVAL_RESET, "acc_own", 0, 10 * 16, STATE },
+    { ONE_MOVE | PASSES | 1 << EVAL_RESET, "acc_other", 0, 10 * 16, STATE },
+    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "acc_high", 0, 16, STATE },
+    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "log_top", 0, 1, STATE },
+    { ONE_MOVE, "acc_log", 0, 64, STATE },
+    { ONE_MOVE | PASSES, "log_base", 0, 16, STATE },
+    { ONE_MOVE | PASSES, "deep_from", 0, 1, STATE },
+    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_ply", 0, 2, STATE },
+    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_white", 0, PATCHES, STATE },
+    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_black", 0, PATCHES, STATE },
+    /* A deep unmake sets up a ply again. */
+    { TAKEN_BACK, "acc_own", 0, 8 * 16, STATE },
+    { TAKEN_BACK, "acc_other", 0, 8 * 16, STATE },
+    { PASSES, "scratch", 0, 16, JUNK },
+    { 1 << EVAL_RESET, "scratch", 0, 16, JUNK },
+    { 1 << IS_REPETITION, "scratch", 0, 1, JUNK },
+    { 1 << EVALUATE_NET, "scratch", 0, 1, JUNK },
 };
 
 static uint32_t allowed[65536];     /* a bit for each routine that may change the byte */
 static uint16_t junk[ROUTINES][64];
 static int junk_count[ROUTINES];
+
+static bool present(int routine) { return routines[routine].address >= 0; }
 
 static void find_routines(void)
 {
@@ -307,18 +417,23 @@ static void find_routines(void)
         routines[i].address = find_symbol(routines[i].name);
         if (routines[i].address < 0) printf("%s: not in the image\n", routines[i].name);
     }
-    for (size_t i = 0; i < sizeof may_change / sizeof *may_change; i++) {
-        int routine = may_change[i].routine;
-        int size = may_change[i].size == STORAGE ? 2 * storage_size : may_change[i].size;
-        if (routines[routine].address < 0) continue;
-        for (int k = 0; k < size; k++) {
-            uint16_t address = symbol(may_change[i].name) + may_change[i].offset + k;
-            allowed[address] |= 1u << routine;
-            if (may_change[i].kind != JUNK) continue;
-            if (junk_count[routine] == 64) fail("too much junk");
-            junk[routine][junk_count[routine]++] = address;
+    for (size_t i = 0; i < sizeof may_change / sizeof *may_change; i++)
+        for (int routine = 0; routine < ROUTINES; routine++) {
+            int size = may_change[i].size;
+            if (!(may_change[i].routines >> routine & 1) || !present(routine)) continue;
+            if (size == STORAGE) size = 2 * storage_size;
+            if (size == PATCHES) size = 16;
+            for (int k = 0; k < size; k++) {
+                int offset = may_change[i].size == PATCHES ? cpu.mem[at.PATCH + k] : k;
+                uint16_t address = symbol(may_change[i].name) + may_change[i].offset + offset;
+                allowed[address] |= 1u << routine;
+                if (may_change[i].kind != JUNK) continue;
+                if (junk_count[routine] == 64) fail("too much junk");
+                junk[routine][junk_count[routine]++] = address;
+            }
         }
-    }
+    following = present(EVAL_RESET) && present(MAKE) && present(UNMAKE) && present(MAKE_NULL)
+                && present(UNMAKE_NULL) && present(COMMIT);
 }
 
 /* Every byte written during a call, with the value it had before. */
@@ -349,8 +464,6 @@ static uint32_t random_bits(void)
     return bits ^= bits << 5;
 }
 
-static bool present(int routine) { return routines[routine].address >= 0; }
-
 static char asked[32];              /* the move or square that a routine is asked about */
 
 static void wrong(int routine, const Position *p, const char *what)
@@ -364,7 +477,7 @@ static void wrong(int routine, const Position *p, const char *what)
 /* Compares the memory a routine left. */
 static void check_memory(int routine, const Position *p)
 {
-    char what[64];
+    char what[128];
 
     if (check_state(p)) return;
     snprintf(what, sizeof what, "%s+%d is %02x, not %02x", wrong_name, wrong_index, wrong_value,
@@ -518,6 +631,101 @@ static void set_move(Move m)
     cpu.mem[at.mv_code] = m >> 8;
 }
 
+static bool is_en_passant(const Position *p, Move m)
+{
+    return p->ep != NONE && move_to(m) == p->ep && PIECE_TYPE(p->board[move_from(m)]) == PAWN;
+}
+
+/* ---- make, unmake and evaluation ---- */
+
+static void run_make(int routine, const Position *p, Move m)
+{
+    load_state(p);
+    set_move(m);
+    move_text(p, m, asked);
+    strcat(asked, ": ");
+    run(routine, p, ANY, ANY, ANY);
+}
+
+/* p is the position before the move, q after it. */
+static void check_make(int routine, const Position *p, const Position *q, Move m)
+{
+    uint8_t from = move_from(m), to = move_to(m);
+
+    if (is_castling(p->board[from], from, to)) to = castle_rook_to(to);
+    check_memory(routine, q);
+    check_carry(routine, q, is_en_passant(p, m), "the carry does not tell en passant");
+    if (cpu.mem[at.mv_to] != to) wrong(routine, q, "mv_to");
+}
+
+void pos_make(Position *p, Move m)
+{
+    Position before = *p;
+
+    if (present(MAKE)) run_make(MAKE, p, m);
+    model_pos_make(p, m);
+    if (present(MAKE)) check_make(MAKE, &before, p, m);
+}
+
+void pos_commit(Position *p, Move m)
+{
+    Position before = *p;
+
+    if (present(COMMIT)) run_make(COMMIT, p, m);
+    model_pos_commit(p, m);
+    if (present(COMMIT)) check_make(COMMIT, &before, p, m);
+}
+
+/* The others that go from one position to the next. */
+static void step(int routine, Position *p, void (*model)(Position *))
+{
+    if (present(routine)) {
+        load_state(p);
+        *asked = '\0';
+        run(routine, p, ANY, ANY, ANY);
+    }
+    model(p);
+    if (present(routine)) check_memory(routine, p);
+}
+
+void pos_unmake(Position *p) { step(UNMAKE, p, model_pos_unmake); }
+void pos_make_null(Position *p) { step(MAKE_NULL, p, model_pos_make_null); }
+void pos_unmake_null(Position *p) { step(UNMAKE_NULL, p, model_pos_unmake_null); }
+static void reset_evaluation(Position *p) { step(EVAL_RESET, p, eval_reset); }
+
+bool pos_is_repetition(const Position *p)
+{
+    bool repeated = model_pos_is_repetition(p);
+
+    if (present(IS_REPETITION)) {
+        load_state(p);
+        *asked = '\0';
+        run(IS_REPETITION, p, ANY, ANY, ANY);
+        check_memory(IS_REPETITION, p);
+        check_carry(IS_REPETITION, p, repeated, repeated ? "not seen" : "seen, but it was not");
+    }
+    return repeated;
+}
+
+static int16_t evaluate_both(const Position *p)
+{
+    int16_t score = eval(p), got;
+    char what[64];
+
+    if (following && present(EVALUATE_NET)) {
+        load_state(p);
+        *asked = '\0';
+        run(EVALUATE_NET, p, ANY, ANY, ANY);
+        check_memory(EVALUATE_NET, p);
+        got = cpu.a | cpu.x << 8;
+        snprintf(what, sizeof what, "score %d, not %d", got, score);
+        if (got != score) wrong(EVALUATE_NET, p, what);
+    }
+    return score;
+}
+
+/* ---- legality and check ---- */
+
 static void run_move_legal(const Position *p, Move m, bool legal)
 {
     set_move(m);
@@ -580,8 +788,9 @@ static void run_in_check(int routine, const Position *p, bool checked, uint8_t c
 bool in_check(const Position *p)
 {
     static uint64_t nodes;
-    bool checked, after_move = p->ply && (p->undo_cap_sq[p->ply - 1] == NONE
-                                          || p->undo_cap_sq[p->ply - 1] == p->undo_to[p->ply - 1]);
+    bool checked, after_move = p->ply && node.move[p->ply - 1]
+                               && (p->undo_cap_sq[p->ply - 1] == NONE
+                                   || p->undo_cap_sq[p->ply - 1] == p->undo_to[p->ply - 1]);
     uint8_t checker;
 
     nesting++;
@@ -660,28 +869,179 @@ static void search_file(const char *path, uint32_t nodes, int *positions, uint64
     fclose(in);
 }
 
-int main(int argc, char **argv)
+/* ---- random games ---- */
+
+/* The legal moves of p, by the model alone. */
+static int model_legal_moves(const Position *p, Move *legal)
+{
+    Move moves[MAX_MOVES];
+    int n = model_gen_captures(p, moves), count = 0;
+    bool checked = model_in_check(p);
+
+    n += model_gen_quiets(p, moves + n);
+    for (int i = 0; i < n; i++)
+        if (model_move_legal_if(p, moves[i], checked)) legal[count++] = moves[i];
+    return count;
+}
+
+/* From p to the last ply there is and back, by random moves and now and then a pass: deeper
+ * than searches often go, and beyond the plies that have accumulators. */
+static void walk(Position *p)
+{
+    while (p->ply < MAX_PLY) {
+        Move moves[MAX_MOVES], m = 0;
+        int legal = model_legal_moves(p, moves);
+        if (!legal) break;
+        if (model_in_check(p) || random_bits() % 16) m = moves[random_bits() % legal];
+        node.move[p->ply] = m;
+        if (m) pos_make(p, m);
+        else pos_make_null(p);
+        evaluate_both(p);
+    }
+    while (p->ply) {
+        if (node.move[p->ply - 1]) pos_unmake(p);
+        else pos_unmake_null(p);
+        evaluate_both(p);
+    }
+}
+
+/* Plays as many games, each of up to 300 half-moves, and prints what they had. Every third
+ * keeps to moves that can be taken back while it has any. Castling and en passant are too rare in
+ * random play, so they are taken wherever they are legal. */
+static void play_games(const char *image, int count)
+{
+    int longest = 0, moves_made = 0, castled[2][2] = { { 0 } }, en_passant = 0, promoted[6] = { 0 };
+
+    for (int game = 0; game < count; game++) {
+        Position p;
+        fill ^= 0xFF;
+        load_image(image);
+        read_position(&p, "startpos");
+        for (int i = 0; i < 300; i++) {
+            Move moves[MAX_MOVES], quiet[MAX_MOVES], m;
+            int legal = model_legal_moves(&p, moves), back = 0;
+            if (!legal) break;
+            for (int k = 0; k < legal; k++)
+                if (p.board[move_to(moves[k])] == EMPTY
+                    && PIECE_TYPE(p.board[move_from(moves[k])]) != PAWN) quiet[back++] = moves[k];
+            m = game % 3 == 0 && i > 20 && back ? quiet[random_bits() % back]
+                                                : moves[random_bits() % legal];
+            for (int k = 0; k < legal; k++) {
+                uint8_t from = move_from(moves[k]);
+                if (is_en_passant(&p, moves[k])
+                    || is_castling(p.board[from], from, move_to(moves[k]))) m = moves[k];
+            }
+            uint8_t from = move_from(m), to = move_to(m), piece = p.board[from];
+            if (is_castling(piece, from, to)) castled[p.side][to < from]++;
+            en_passant += is_en_passant(&p, m);
+            if (PIECE_TYPE(piece) == PAWN && ((to & 0x70) == 0x00 || (to & 0x70) == 0x70))
+                promoted[move_promotion(m)]++;
+            pos_commit(&p, m);
+            pos_is_repetition(&p);
+            evaluate_both(&p);
+            moves_made++;
+            if (p.halfmove > longest) longest = p.halfmove;
+            if (i == game) walk(&p);
+        }
+    }
+    printf("%d games, %d moves agree: %d reversible in a row, castling %d %d %d %d, "
+           "en passant %d, promotions %d %d %d %d\n", count, moves_made, longest,
+           castled[WHITE][0], castled[WHITE][1], castled[BLACK][0], castled[BLACK][1],
+           en_passant, promoted[QUEEN], promoted[ROOK], promoted[BISHOP], promoted[KNIGHT]);
+}
+
+/* ---- perft ---- */
+
+/* Counts the legal moves at a depth with the core's routines on the core's memory alone; the
+ * position is only for messages. */
+static uint64_t count_moves(const Position *root, int depth)
+{
+    uint16_t start = cpu.mem[at.end] | cpu.mem[at.end + 1] << 8, stop;
+    uint8_t checker = cpu.mem[at.checker];
+    uint64_t count = 0;
+
+    run(GEN_CAPTURES, root, ANY, ANY, ANY);
+    run(GEN_QUIETS, root, ANY, ANY, ANY);
+    stop = cpu.mem[at.end] | cpu.mem[at.end + 1] << 8;
+    for (uint16_t i = start; i < stop; i++) {
+        set_move(cpu.mem[i] | cpu.mem[i + storage_size] << 8);
+        run(MOVE_LEGAL, root, ANY, ANY, ANY);
+        if (!(cpu.status & FLAG_C)) continue;
+        run(MAKE, root, ANY, ANY, ANY);
+        if (depth == 1) count++;
+        else {
+            run(cpu.status & FLAG_C ? IN_CHECK : IN_CHECK_AFTER, root, ANY, ANY, ANY);
+            cpu.mem[at.checker] = cpu.status & FLAG_C ? cpu.a : NONE;
+            count += count_moves(root, depth - 1);
+        }
+        run(UNMAKE, root, ANY, ANY, ANY);
+        cpu.mem[at.checker] = checker;
+    }
+    cpu.mem[at.end] = start;
+    cpu.mem[at.end + 1] = start >> 8;
+    return count;
+}
+
+static void count_positions(int depth, char *const *fens, int count)
+{
+    for (int i = 0; i < count; i++) {
+        Position p;
+        uint64_t moves;
+        if (!pos_from_fen(&p, fens[i])) fail("bad position: %s", fens[i]);
+        load_state(&p);
+        cpu.mem[at.checker] = find_checker(&p);
+        cpu.mem[at.end] = at.storage_from;
+        cpu.mem[at.end + 1] = at.storage_from >> 8;
+        *asked = '\0';
+        moves = count_moves(&p, depth);
+        check_memory(UNMAKE, &p);
+        evaluate_both(&p);
+        printf("%llu\n", (unsigned long long)moves);
+    }
+}
+
+/* ---- main ---- */
+
+static long number(const char *text)
 {
     char *end;
-    long nodes = argc == 4 ? strtol(argv[3], &end, 10) : 0;
+    long n = strtol(text, &end, 10);
+
+    if (*end || n < 1 || n > 1000000) fail("not a number from 1 to 1000000: %s", text);
+    return n;
+}
+
+int main(int argc, char **argv)
+{
+    bool games = argc == 4 && !strcmp(argv[2], "games");
+    bool counts = argc > 4 && !strcmp(argv[2], "perft");
     uint64_t searched = 0;
     int positions = 0;
     double all = 0;
 
-    if (argc != 4 || *end || nodes < 1 || nodes > 1000000) {
-        fprintf(stderr, "usage: shadow IMAGE POSITIONS NODES\n");
+    if (argc != 4 && !counts) {
+        fprintf(stderr, "usage: shadow IMAGE POSITIONS NODES | shadow IMAGE games COUNT"
+                        " | shadow IMAGE perft DEPTH FEN...\n");
         return 2;
     }
     read_symbols(argv[1]);
     find_layout();
-    find_routines();
     cpu.write_hook = log_write;
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; pass < (games || counts ? 1 : 2); pass++) {
         fill = pass ? 0x55 : 0xAA;
         load_image(argv[1]);
-        search_file(argv[2], nodes, &positions, &searched);
+        if (!pass) {
+            find_routines();
+            for (int u = 0; following && u < 8; u++)
+                centre[u] = BIAS[u] - 256 * (int8_t)cpu.mem[symbol("BIAS_HIGH") + u]
+                            - (int8_t)cpu.mem[symbol("BIAS_LOW") + u];
+        }
+        if (games) play_games(argv[1], number(argv[3]));
+        else if (counts) count_positions(number(argv[3]), argv + 4, argc - 4);
+        else search_file(argv[2], number(argv[3]), &positions, &searched);
     }
     if (!checks) fail("nothing was checked");
+    if (games || counts) return 0;
 
     printf("%-18s %10s %10s %10s\n", "", "calls/node", "cycles", "per node");
     for (int i = 0; i < ROUTINES; i++) {

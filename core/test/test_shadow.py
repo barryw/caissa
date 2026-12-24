@@ -1,5 +1,7 @@
 """The 6502 core, routine by routine: each gives the model's answer in the model's own
-searches, a wrong one is noticed, and an image that breaks a memory limit does not link."""
+searches and in random games, and together they count the moves of known positions. A wrong one
+is noticed, and an image that breaks a memory limit does not link."""
+import json
 import re
 import shutil
 import subprocess
@@ -14,7 +16,9 @@ from test_timing import CORE
 BUILD = CORE / "build/6502"
 POSITIONS = (CORE / "6502/timing/positions.txt").read_text().splitlines()
 ROUTINES = ("move_legal", "in_check_after", "in_check", "square_attacked", "gen_captures",
-            "gen_quiets")
+            "gen_quiets", "make", "unmake", "make_null", "unmake_null", "is_repetition",
+            "evaluate_net")
+OUTSIDE_SEARCH = ("commit", "eval_reset")
 
 
 # What games seldom show; each is also searched with the colours exchanged.
@@ -68,8 +72,8 @@ def make(*arguments):
                           capture_output=True, text=True)
 
 
-def shadow(image, positions, nodes):
-    return subprocess.run([BUILD / "shadow", image, positions, str(nodes)],
+def shadow(image, *arguments):
+    return subprocess.run([BUILD / "shadow", image, *map(str, arguments)],
                           capture_output=True, text=True)
 
 
@@ -104,6 +108,35 @@ def test_every_routine_does_what_the_model_does(image, tmp_path):
         assert calls and float(calls[1]) > 0, name
 
 
+def test_random_games_and_perft(image):
+    """Games by commit, with moves and passes from one position of each to the last ply and back.
+    Perft by the core alone. Side by side, for time."""
+    expected = json.loads((CORE / "test/perft_expected.json").read_text())
+    with ThreadPoolExecutor() as pool:
+        played = pool.submit(shadow, image, "games", 200)
+        counted = pool.submit(shadow, image, "perft", 3, *expected)
+    result = played.result()
+    assert result.returncode == 0, result.stderr
+    games, moves, reversible, *rare = map(int, re.findall(r"\d+", result.stdout))
+    assert games == 200 and moves > 40000 and reversible > 100
+    assert len(rare) == 9 and all(rare), result.stdout       # castling, en passant, promotions
+    result = counted.result()
+    assert result.returncode == 0, result.stderr
+    assert [int(n) for n in result.stdout.split()] == [n[2] for n in expected.values()]
+
+
+def test_a_wrong_weight_is_noticed(image, tmp_path):
+    """That of a white pawn on e4."""
+    program = image.with_suffix(".bin").read_bytes()
+    names = symbols(image)
+    low, page = (program[names[n] - names["image_start"] + 0x34] for n in ("ROW_LOW", "ROW_PAGE"))
+    (tmp_path / "positions").write_text("startpos\n")
+    wrong = altered(image, tmp_path, names["WEIGHT_ROWS"] + 256 * page + low, 0x01)
+    result = shadow(wrong, tmp_path / "positions", 200)
+    assert result.returncode == 1
+    assert re.search(r"make is wrong in .*: \w\we4: unit\+0 ", result.stderr), result.stderr
+
+
 @pytest.mark.parametrize("table,offset,change,routine", [
     ("JOINED", 0x78 + 0x0E, 0x01, "in_check_after"),    # one of a knight's jumps
     ("JOINED", 0x78 - 0x10, 0xE0, "move_legal"),        # one square down
@@ -121,7 +154,7 @@ def test_a_missing_routine_is_reported(image, tmp_path):
     (tmp_path / "positions").write_text(POSITIONS[0] + "\n")
     copy = altered(image, tmp_path, symbols(image)["image_start"], 0)
     text = copy.with_suffix(".sym").read_text()
-    for names, status in ((ROUTINES[2:3], 0), (ROUTINES, 1)):
+    for names, status in ((ROUTINES[2:3], 0), (ROUTINES + OUTSIDE_SEARCH, 1)):
         copy.with_suffix(".sym").write_text(
             re.sub(rf" ({'|'.join(names)})$", r" \1x", text, flags=re.M))
         result = shadow(copy, tmp_path / "positions", 50)
@@ -138,7 +171,7 @@ FAULTS = [
     ("king_safe", "sta storage_from+5", "move_legal", "in storage_from+5"),
     ("king_safe", "sta nodes", "move_legal", "in nodes+0"),
     ("king_safe", "sta node_arrays+9", "move_legal", "in node_arrays+9"),
-    ("king_safe", "sta eval_scratch", "move_legal", "in eval_scratch+0"),
+    ("king_safe", "sta acc_high+3", "move_legal", "in acc_high+3"),
     ("king_safe", "sta JOINED+9", "move_legal", "in JOINED+9"),
     ("king_safe", "inc walk_step", "move_legal", "in walk_step+0"),
     ("king_safe", "sta check_jump_w+1", "move_legal", "in check_jump_w+1"),
@@ -154,22 +187,23 @@ FAULTS = [
 
 
 def with_faults(image, where, positions, nodes, file, changes):
-    """What shadow says of the core with each of these changes, old and new text, to a file."""
-    (where / "positions").write_text("\n".join(positions) + "\n")
+    """What shadow says of the core with each of these changes, old and new text, to a file.
+    Without positions it plays as many games as nodes says."""
+    (where / "positions").write_text("\n".join(positions or ()) + "\n")
 
     def run(i):
         old, new = changes[i]
         source, built = where / f"source{i}", where / f"built{i}"
         shutil.copytree(CORE / "6502", source)
         built.mkdir()
-        for name in ("gen_tables", "tables.s"):
+        for name in ("gen_tables", "tables.s", "constants.inc"):
             shutil.copy2(image.parent / name, built)
         text = (source / file).read_text()
         assert text.count(old) == 1, old
         (source / file).write_text(text.replace(old, new))
         made = make("core-image", f"ASM={source}", f"IMAGE={built}")
         assert made.returncode == 0, made.stdout + made.stderr
-        return shadow(built / "core", where / "positions", nodes)
+        return shadow(built / "core", where / "positions" if positions else "games", nodes)
     with ThreadPoolExecutor(8) as pool:
         return list(pool.map(run, range(len(changes))))
 
@@ -215,12 +249,56 @@ def test_a_wrong_generator_is_noticed(image, tmp_path):
             (change, result.stderr)
 
 
+# The same for make, unmake and evaluation: the file, old and new text, and what is said.
+STATE_FAULTS = [
+    ("position.s", "        sta halfmoves+1,x\n        clv\n", "        clv\n", "halfmoves+"),
+    ("position.s", "        eor #HASH_BLACK_\\k\n        eor now_hash+PAST*\\k,x\n",
+     "        eor now_hash+PAST*\\k,x\n", "now_hash+"),
+    ("position.s", "        .byte 2,0,0,0,3,", "        .byte 2,0,0,0,1,", "castle+0"),
+    ("position.s", "1:      dec others+1\n", "1:\n", "others+1"),
+    ("position.s", "        jsr key_out_ep\n        sec\n", "        jsr key_out_ep\n        clc\n",
+     "the carry does not tell en passant"),
+    ("position.s", "        jmp en_passant\n", "        sec\n        rts\n", "ep+0"),
+    ("position.s", "        lda kept\n        jsr key_piece\n", "", "now_hash+"),
+    ("position.s", "        lda undo_ep,x\n        sta ep\n        lda log_top\n        bmi",
+     "        lda log_top\n        bmi", "unmake is wrong"),
+    ("position.s", "        bpl make_ep\n", "        bpl make_ep\n        stx nodes\n",
+     "in nodes+0"),
+]
+GAME_FAULTS = [                             # noticed in random games
+    ("position.s", "        inc fullmove\n", "", "fullmove+0"),
+    ("position.s", "        cmp #4\n        bcs 1f\n", "        cmp #8\n        bcs 1f\n", "not seen"),
+    ("eval.s", "2:      patch_unit\n        txa\n", "2:      txa\n", "score "),
+    ("eval.s", "2:      patch_unit\n        ldx ply\n", "2:      ldx ply\n", "score "),
+    ("eval.s", "#0x0F\n        tax\n        dec acc_high,x\n",
+     "#0x0F\n        tax\n        inc acc_high,x\n", "unit+"),
+    ("eval.s", "        sta log_base,x                  ; it is the first, so X < PLIES\n", "",
+     "unmake is wrong"),
+    ("eval.s", "        sec\n        terms black, 1, 1\n", "        clc\n        terms black, 1, 1\n",
+     "score "),
+]
+
+
+def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
+    for i, (file, all_faults, positions, number) in enumerate((
+            ("position.s", STATE_FAULTS, RARE_LINES, 50), ("position.s", GAME_FAULTS, None, 20),
+            ("eval.s", GAME_FAULTS, None, 20))):
+        faults = [fault for fault in all_faults if fault[0] == file]
+        (tmp_path / str(i)).mkdir()
+        results = with_faults(image, tmp_path / str(i), positions, number, file,
+                              [fault[1:3] for fault in faults])
+        for (*fault, what), result in zip(faults, results):
+            assert result.returncode == 1, fault
+            assert " is wrong in " in result.stderr and what in result.stderr, \
+                (fault, result.stderr)
+
+
 def builds(where, image, cases):
     """What make says to each of these, side by side. The tables are the same for all."""
     def build(i):
         directory = where / str(i)
         directory.mkdir()
-        for name in ("gen_tables", "tables.s"):
+        for name in ("gen_tables", "tables.s", "constants.inc"):
             shutil.copy2(image.parent / name, directory)
         made = make("core-image", f"IMAGE={directory}", *cases[i])
         assert made.returncode != 0 and not (directory / "core.bin").exists(), cases[i]
@@ -238,7 +316,7 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         ("TT=0xC800", "transposition table touches $A000-$BFFF or $D000-$FFFF"),
         ("TT_KB=3", "TT_KB must be 0, 2 or 4"),
         ("WORK=0x8080", "BASE, WORK and TT must begin a page"),
-        ("ZP=0xA1", "zero page ends after $FF"),
+        ("ZP=0xC0", "zero page ends after $FF"),
         ("ZP=0x00", "zero page must begin at $02 or later"),
         ("STORAGE_MOVES=700", "working memory exceeds 4096 bytes"),
         ("STORAGE_MOVES=320", "STORAGE_MOVES must be over 320"),
@@ -254,7 +332,7 @@ def test_a_region_over_its_limit_does_not_link(image, tmp_path):
         ("attack.s", ".space 14336", "code and fixed tables exceed 14336 bytes"),
         ("attack.s", '.section .eval,"a"\n.space 8193', "evaluation data exceeds 8192 bytes"),
         ("attack.s", "beq move_legal", "R_MOS_PCREL_8 out of range"),
-        ("layout.inc", "zp one_more, 1\nzp and_more, 32", "zero page exceeds 96 bytes"),
+        ("layout.inc", "zp one_more, 31", "zero page exceeds 96 bytes"),
     ]
     variables = []
     for i, (file, line, _) in enumerate(cases):
@@ -276,8 +354,10 @@ def test_a_region_over_its_limit_does_not_link(image, tmp_path):
 def test_the_image_can_be_placed_elsewhere(tmp_path):
     """Other addresses, the same answers."""
     made = make("core-image", f"IMAGE={tmp_path}", "BASE=0x4000", "WORK=0xC000", "TT=0x1000",
-                "TT_KB=2", "ZP=0x90", "STORAGE_MOVES=448")
+                "TT_KB=2", "ZP=0x90", "STORAGE_MOVES=330")
     assert made.returncode == 0, made.stdout + made.stderr
     (tmp_path / "positions").write_text("\n".join(POSITIONS[:4]) + "\n")
     result = shadow(tmp_path / "core", tmp_path / "positions", 200)
+    assert result.returncode == 0, result.stderr
+    result = shadow(tmp_path / "core", "games", 5)
     assert result.returncode == 0, result.stderr

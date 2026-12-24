@@ -23,17 +23,13 @@
         .endm
 
         .set zp_next, ZP
-        zp acc_low, 16          ; accumulators: 8 units as White sees the board, 8 as Black;
-        zp acc_high, 16         ;   sum = 256 * high + low, both signed
-        zp eval_scratch, 5
-        zp hash, 4
+        zp acc_high, 16         ; high bytes of the accumulators of the position on the board:
+                                ;   8 units as White sees it, 8 as Black. See eval.s
+        zp log_top, 1           ; next entry of acc_log; bit 7 set: see eval.s
         zp side, 1              ; to move: 0 White, 8 Black
         zp castle, 1
         zp ep, 1                ; NONE unless an en passant capture is legal now: move_legal
                                 ;   relies on that, so set it only after testing one
-        zp halfmove, 1
-        zp reversible, 1
-        zp game_history, 1
         zp ply, 1
         zp others, 2            ; pieces besides the king, White's and Black's
 ; (king_x),y with Y = square is JOINED for the way from that king to the square. The low byte
@@ -47,9 +43,6 @@
         zp mv_from, 1
         zp mv_to, 1             ; the square alone
         zp mv_code, 1           ; the move's high byte: mv_to and the promotion bits
-        zp mv_piece, 1
-        zp mv_cap_sq, 1
-        zp mv_cap_slot, 1
         zp end, 2               ; where the next move goes: its address in storage_from
         zp storage_ptr, 6
         zp table_ptr, 4
@@ -58,6 +51,18 @@
         zp poll, 1
         zp scratch, 16          ; attacks, generation, exchanges; no value outlives a routine
 ; end of zero page
+
+; Scratch of make, by position.s and eval.s: the addresses of the rows of the network for the
+; square reached, the one left and a captured piece, whose row is read in two halves; and the
+; hash key of the move.
+        .set to_row, scratch
+        .set from_row, scratch+2
+        .set cap_row, scratch+4
+        .set cap_row_2, scratch+6
+        .set key, scratch+8
+        .set kept, scratch+13
+        .set pointer, scratch+14
+
         .set zp_end, zp_next
 
         .if ZP < 2
@@ -102,11 +107,11 @@
 ; slots of a side needs no count: LIST_END looks like the square of a living piece, but its
 ; piece is 0 in the list, and on the board, where it is the slot of a8, it has bit 7 set.
         .set LIST_END, 0x78
-        .set list_sq, WORK+0xFB0
+        .set list_sq, WORK+0xFB4
         .set list_piece, list_sq+17
         .set BLACK_LIST, 34
-        .set fullmove, WORK+0xFF4
-        .set work_end, WORK+0xFF6       ; 10 bytes are free
+        .set fullmove, WORK+0xFF8
+        .set work_end, WORK+0xFFA       ; 6 bytes are free
 
         .macro work name, size
         .set \name, work_next
@@ -116,19 +121,55 @@
         .set work_next, WORK+0x400
         work storage_from, STORAGE_MOVES
         work storage_to, STORAGE_MOVES
-        .set work_next, (work_next+31)/32*32
+        .if work_next > WORK+0x780
+        .error "working memory exceeds 4096 bytes: STORAGE_MOVES is over 448"
+        .endif
+
+; By ply. undo_from and undo_to are the bytes of the move, both 0 for a pass. What an undo
+; array has from ply on is old data; the arrays with 33 bytes hold the state itself, that of
+; the position on the board at ply.
+        .set work_next, WORK+0x780
         work undo_from, 32
         work undo_to, 32
-        work undo_piece, 32
-        work undo_cap_sq, 32
-        work undo_cap_slot, 32          ; as slots has it
+        work undo_cap_slot, 32          ; what tells unmake the kind of move: see position.s
         work undo_castle, 32
+
+; Low bytes of the accumulators, for each unit a row over the plies: a page for the side to
+; move at that ply, a page for the other. Two more rows stand in for units out of range.
+        .set PLIES, 16                  ; that have accumulators
+        .set acc_own, WORK+0x800
+        .set acc_other, WORK+0x900
+        .set OUT_ABOVE, 8*PLIES         ; low byte of the row for a high byte over 0
+        .set OUT_BELOW, 9*PLIES         ;   and below 0
+        .set acc_free, 10*PLIES
+
+        .set work_next, acc_own+acc_free
         work undo_ep, 32
-        work undo_halfmove, 32
-        work undo_reversible, 32
-        work node_arrays, 928
+        .set LOG_SIZE, 64
+        work acc_log, LOG_SIZE
+; log_top is 0x80 or more when another update may not fit; one adds LOG_MOST entries at most:
+; one for each unit and 6 for weights that overflow among themselves (gen_tables.c checks).
+        .set LOG_MOST, 22
+        .set LOG_START, 0x7F+LOG_MOST-LOG_SIZE
+        .set DEEP, 0xFF                 ; log_top while accumulators are set up from the lists
+        .set work_next, acc_other+acc_free
+        work log_base, PLIES            ; log_top before the move made at a ply
+        work halfmoves, 33
+        work reversibles, 33            ; newest earlier positions that could still repeat
+        work deep_from, 1               ; see eval.s
+        .if work_next > WORK+0xA00
+        .error "the accumulator pages are too full"
+        .endif
+
+        .set work_next, WORK+0xA00
+        work node_arrays, 832
         work zp_exchange, 96
-        work past_hash, 4*132           ; 100 game + 32 search, a plane for each byte
+; Hashes of earlier positions and, at GAME_PLIES+ply, of the one on the board: a plane for
+; each byte. Those of the game end at GAME_PLIES-1, whatever their number.
+        .set GAME_PLIES, 100
+        .set PAST, GAME_PLIES+33
+        work past_hash, 4*PAST
+        .set now_hash, past_hash+GAME_PLIES
 
         .if (storage_from - WORK) & 0xFF
         .error "the generators need storage_from at the start of a page"

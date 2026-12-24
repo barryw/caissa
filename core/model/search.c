@@ -194,7 +194,7 @@ static struct {
  * are taken from the end where possible, which frees room for the children. It
  * must at least hold the root's. */
 #ifndef STORAGE_MOVES
-#define STORAGE_MOVES 576
+#define STORAGE_MOVES 448
 #endif
 #if STORAGE_MOVES < MOST_MOVES_EVER
 #error "STORAGE_MOVES must be at least 321"
