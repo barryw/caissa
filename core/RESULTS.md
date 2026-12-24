@@ -1117,7 +1117,8 @@ position of seed 2001, and the confirmation and Colossus games were played with 
 ## 2026-12-24: stronger search
 
 Seven changes to the search, each played at the nodes its own cost allows: `14000000 / cycles a node`.
-Before: 4,896 cycles, 2,859 nodes. Now: **an estimated 4,359 cycles, 3,212 nodes**.
+Played: 4,896 cycles and 2,859 nodes before, 4,359 and 3,212 now. Counted again after the last fix, under Cost: **an
+estimated 4,314 cycles, 3,245 nodes**.
 
 **Confirmation**, 2,000 fixed games on openings nobody had played, new at 3,212 nodes against
 `final` at 2,859: **+1,005 =334 -661, 58.6% (56.4% to 60.7%), about +60 Elo.** This is the figure that counts:
@@ -1130,8 +1131,9 @@ a match that SPRT stops overstates its difference.
 ### What changed
 
 - **lmp is gone.** With the new net and more nodes it lost.
-- **delta**: quiescence ends when the best capture left cannot reach alpha: evaluation, plus what the
-  net thinks the piece is worth (100, 200, 480, 530, 730), plus 50, all within that table.
+- **delta**: quiescence ends when the best capture left cannot reach alpha: the best score so far, at first the
+  evaluation, plus 100, 200, 480, 530 or 730, what the net thinks the piece is worth and 50 more. Once a capture has
+  raised alpha the two are equal, so it leaves out nothing more. Taking the last piece besides the king is always tried.
 - **lmr**: at depth 3 and more, quiet moves without history after the first 4 are searched a ply less, and
   again when they beat alpha.
 - **Futile nodes** leave out every quiet move, without asking whether it checks or repeats. So
@@ -1268,28 +1270,77 @@ What to know about these rows:
   the budget, had been counted as a saving. 3,329 became 3,288.
 - About 60 candidates were played and all share their openings, so one or two of the accepted ones may be luck.
   The confirmation is not touched by that.
+- **The brief's stopping rule was passed**: stop after eight failures in a row. Aspiration came after 12, by the order in which the matches
+  ended, and the second place in the table after 26 more. That raises the chance that one of the two is luck.
 - While lmr, the probe and the first iir rows were played, two matches ran at once, up to 16 workers. Limits are in
   nodes, so no result depends on it.
 
 ### Cost
 
-| Cycles a node | |
-|---|---|
-| before | 4,896 |
-| written routines, by `shadow` | -345 |
-| exchanges, capture and quiet ordering, futile quiets, taking moves | -416 |
-| table, more probes and stores | +141 |
-| delta, lmr, aspiration, keeping entries, second place, and rounding | +83 |
-| now, rounded | **4,359** |
+**4,314 cycles a node, 3,245 nodes**, by `shadow --project` at 3,245 nodes; all 71,053,068 calls agree with C on 200 positions.
+Measured are 1,990 of the cycles, the written routines. The other 2,324, **54%, are estimate or target**.
 
-`shadow --project` with the budget of the plan gives 4,333 cycles and 3,231 nodes. At 3,212 nodes all 70,335,360
-calls agree with C on 200 positions; what is written takes 1,989.3 cycles a node, before 2,327.9.
+The matches used an earlier sum, 4,359 cycles and 3,212 nodes, so the new search played with 1% fewer nodes than it may have.
+That sum started from 4,896, which dates from the weights before: with those of now the search before costs
+4,850 by the same method, 2,886 nodes, not 2,859. So both sides played about 1% low. Nothing was played again.
+
+Operations a node, counted by the C model on the 200 positions, before at 2,859 nodes and now at 3,212:
+
+| Operation | Cycles assumed | Count before | Count now | Cycles before | Cycles now |
+|---|---|---|---|---|---|
+| exchanges, all | | 0.610 | 0.420 | | |
+| exchanges not settled by the two values | 1,065 | 0.385 | 0.265 | 410 | 283 |
+| capture keys | 35 | 1.590 | 1.247 | 56 | 44 |
+| quiet keys | 50 | 5.963 | 5.446 | 298 | 272 |
+| killers looked at | 90 | 0.224 | 0.180 | 20 | 16 |
+| **ordering** | | | | **784** | **615** |
+| nodes with depth: rfp, futility, may it pass | 360 | 0.338 | 0.366 | 122 | 132 |
+| quiet moves taken at futile nodes | 160 | 0.832 | 0.016 | 133 | 3 |
+| delta checks | 42 | | 0.297 | | 12 |
+| lmr | 10 a node | | | | 10 |
+| **pruning** | | | | **255** | **157** |
+| probes with depth, of which 0.079 and 0.117 found something | 350 | 0.337 | 0.365 | 118 | 128 |
+| probes in quiescence, of which 0.046 found something | 100 | | 0.635 | | 64 |
+| looking in the second place | 45 a node | | | | 45 |
+| stores, now 0.185 of them in quiescence | 250, now 300 | 0.232 | 0.390 | 58 | 117 |
+| whether a deeper entry stays | 15 a node | | | | 15 |
+| **table** | | | | **176** | **368** |
+| `next_move` calls | 130 | 2.061 | 1.214 | 268 | 158 |
+| aspiration | 5 a node | | | | 5 |
+| **taking moves, in control flow** | | | | **268** | **163** |
+
+How the lines of `--project` follow:
+
+| Line | Budget now | From |
+|---|---|---|
+| ordering | 615 | the sum above; it was 800 |
+| pruning | 157 | the sum above; it was 340 with the scan for checks |
+| hash table, repetition | 693 | the target of 500, and 193 more by the sums above; `is_repetition`, 46 measured, is in it |
+| control flow | 905 | the target of 1,000, less 105 by the sums above, and 10 for the test for a bare king |
+
+The table's target was never counted. Its operations with `is_repetition` come to 415, less than the 500 of
+before, though looks and stores went from 0.57 to 1.39 a node. Taken as they are they would give 4,036 cycles and 3,469 nodes. That is not
+claimed: the 282 cycles the target had to spare stay in the line until the code is written.
+
+A probe in quiescence is put at less than one with depth because 93% of them find nothing: then two lock bytes
+are compared, no score is read.
+
+Cycles a node, the changes: written routines -338 (2,328.0 to 1,990), ordering -169, pruning -98, table +193, control
+flow -105, before rounding.
 
 **Code bytes, estimated:** lmp -60, futile nodes -270, delta +55, lmr +70, table in quiescence +60, aspiration +110, two
 places +70: about +35 together, so size is no better than it was. `square_attacked` as an entry of its own is no longer
 called by the search.
 
-**Working memory:** 3,828 of 4,096 bytes with 448 moves of storage, before 3,796.
+**Working memory:** 3,835 of 4,096 bytes with 448 moves of storage, before 3,796.
+
+### A fix after the review
+
+Delta pruning took the value of a piece also when it was the last besides the king. The evaluation then
+judges a bare king, which can be a draw or 768 more. `8/8/5K1p/8/6kP/8/8/8 w`, a draw, scored -440 at depths 1 and 2, and the table
+kept that as an upper bound. Such captures are now always tried. The fixed search against the one of the matches above,
+1,000 games from opening 2000 of `openings_selfplay.txt`, both at 3,212 nodes, for information:
+**+397 =205 -398, 50.0% (46.9% to 53.0%)**. The confirmation and the games against Colossus were played before the fix.
 
 ### Endings
 
