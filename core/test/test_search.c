@@ -779,7 +779,7 @@ static const struct {
     bool on;                /* by default */
     bool exact;             /* gives the score of minimax() above */
 } FEATURES[] = {
-    { "see_prune", true, true }, { "pvs", true, true }, { "nullmove", true, false },
+    { "see_prune", true, true }, { "delta", true, false }, { "pvs", true, true }, { "nullmove", true, false },
     { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
     { "rfp", true, false }, { "futility", true, false },
 };
@@ -812,6 +812,48 @@ static void test_see_prune(void)
     CHECK(run_fresh(&p, (Limits){ .depth = 1 }).score < MATE_FOUND);
     pos_commit(&p, check);
     CHECK(run_fresh(&p, (Limits){ .depth = 1 }).best == read_move("d8e8"));
+}
+
+/* Opens a quiescence node after a pass from fen and counts the moves it tries. What it
+ * then has as its best score goes to *best. */
+static int quiescence_moves(const char *fen, bool checked, int alpha, int16_t *best)
+{
+    Position p = from_fen(fen);
+    int tried = 0;
+
+    search_clear();
+    pos = &p;
+    pos_make_null(&p);
+    p.side ^= 1;                        /* the same side moves, away from the root */
+    node.end[0] = 0;
+    CHECK(in_check(&p) == checked);
+    CHECK(!open_node(0, checked, alpha, alpha + 1, best));
+    while (next_move()) tried++;
+    *best = node.best[1];
+    return tried;
+}
+
+/* Quiescence leaves out a capture that cannot reach alpha, and all that win less. The
+ * score is then above the evaluation but no better than alpha. Promotions, queens and
+ * the ways out of check are always tried. */
+static void test_delta(void)
+{
+    static const char TWO[] = "k2r4/8/8/3p3n/4P1P1/8/8/K7 w - - 0 1";      /* pawn or knight */
+    Position p = from_fen(TWO);
+    int16_t best;
+    int now;
+
+    pos = &p;
+    now = evaluate();
+    CHECK(quiescence_moves(TWO, false, now + 50, &best) == 2 && best == now);
+    CHECK(quiescence_moves(TWO, false, now + 300, &best) == (delta ? 1 : 2));
+    CHECK(best == (delta ? now + DELTA[PAWN] : now));
+    CHECK(quiescence_moves(TWO, false, now + 2000, &best) == (delta ? 0 : 2));
+    CHECK(best == (delta ? now + DELTA[KNIGHT] : now));
+
+    CHECK(quiescence_moves("k7/6P1/8/8/8/8/8/K7 w - - 0 1", false, 9000, &best) >= 1);
+    CHECK(quiescence_moves("k7/8/8/3q4/4P3/8/8/K7 w - - 0 1", false, 9000, &best) == 1);
+    CHECK(quiescence_moves("k7/8/8/8/8/1n6/P7/K7 w - - 0 1", true, 9000, &best) > 1);
 }
 
 /* A move that is any pattern of bits, or one of these moves. */
@@ -1153,6 +1195,7 @@ static void test_rules(void)
     test_every_move_once();
     test_history();
     test_see_prune();
+    test_delta();
     test_nullmove();
     test_check_ext();
     test_rfp();

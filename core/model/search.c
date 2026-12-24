@@ -24,6 +24,7 @@ uint32_t search_no_room;
 
 /* Each can be turned off, to measure what it is worth. */
 static uint8_t see_prune = 1;   /* quiescence leaves out losing captures */
+static uint8_t delta = 1;       /* and those that win too little to reach alpha */
 static uint8_t pvs = 1;         /* later moves need only prove that they are no better */
 static uint8_t nullmove = 1;    /* a side that can afford to pass needs no search */
 static uint8_t killers = 1;     /* quiet moves that refuted a node of the same ply come early */
@@ -33,7 +34,7 @@ static uint8_t rfp = 1;         /* near the leaves, being far above beta is enou
 static uint8_t futility = 1;    /* and far below alpha, quiet moves are not worth trying */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
-    { "see_prune", &see_prune }, { "pvs", &pvs }, { "nullmove", &nullmove },
+    { "see_prune", &see_prune }, { "delta", &delta }, { "pvs", &pvs }, { "nullmove", &nullmove },
     { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
     { "rfp", &rfp }, { "futility", &futility },
 };
@@ -272,6 +273,26 @@ static Move take_best_capture(uint8_t ply)
     return m;
 }
 
+/* The most that taking a piece raises the evaluation, by its type: nine times in ten
+ * net8 changes by at most 50 less when it is removed. 0 is a promotion to less than a
+ * queen that takes nothing. */
+static const int16_t DELTA[QUEEN] = { 100, 200, 480, 530, 730 };
+
+/* Can this capture in quiescence, the best one left, not reach alpha? The others win no
+ * more, so the node can end; its score is the most they could have reached. Queens and
+ * promotions to a queen, whose gain is a queen's or more, are always tried. */
+static bool wins_too_little(uint8_t ply, Move m)
+{
+    uint8_t gain = capture_key(m) >> 3;
+    int16_t most;
+
+    if (gain >= QUEEN) return false;
+    most = node.best[ply] + DELTA[gain];
+    if (most > node.alpha[ply]) return false;
+    node.best[ply] = most;
+    return true;
+}
+
 /* Moves the untried quiet move with the most history to the end, the last of
  * equals. False when none has any. */
 static bool find_best_quiet(uint8_t ply)
@@ -306,7 +327,8 @@ static bool is_quiet(Move m)
 /* The next legal move to try, or 0 after the last: hash move, captures that
  * lose nothing, killers, quiet moves with history, the others from the last
  * generated to the first, losing captures. Unless in check, quiescence leaves
- * out the quiet moves, and with see_prune the losing captures. */
+ * out the quiet moves, with see_prune the losing captures, and with delta those that
+ * win too little. */
 static Move next_move(void)
 {
     uint8_t ply = pos->ply;
@@ -332,6 +354,7 @@ static Move next_move(void)
                 break;
             }
             m = take_best_capture(ply);
+            if (delta && !node.depth[ply] && !checked && wins_too_little(ply, m)) return 0;
             if (m == node.hash_move[ply] || !move_legal_if(pos, m, checked)) break;
             if (exchange_sign(pos, m) >= 0) return m;
             if (see_prune && !node.depth[ply] && !checked) break;
