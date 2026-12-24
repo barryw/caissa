@@ -140,7 +140,7 @@ def test_a_wrong_weight_is_noticed(image, tmp_path):
 @pytest.mark.parametrize("table,offset,change,routine", [
     ("JOINED", 0x78 + 0x0E, 0x01, "in_check_after"),    # one of a knight's jumps
     ("JOINED", 0x78 - 0x10, 0xE0, "move_legal"),        # one square down
-    ("SEEN_ORTHO", 12, 0xE0, "move_legal"),             # a black rook no longer pins
+    ("SEEN_ORTHO", 12, 0xE0, "square_attacked"),        # a black rook attacks no more
 ])
 def test_a_wrong_table_is_noticed(image, tmp_path, table, offset, change, routine):
     (tmp_path / "positions").write_text("\n".join(POSITIONS[:20]) + "\n")
@@ -182,6 +182,7 @@ FAULTS = [
     ("in_check", "txa\nbeq 9f\nclc\nrts\n9:", "in_check", ""),              # needs X = 0
     ("in_check", "bcc 8f\nbvs 9f\nclc\nrts\n8: bvc 9f\nclc\nrts\n9:", "in_check", ""),  # C = V
     ("in_check", "lda scratch\nbmi 9f\nclc\nrts\n9:", "in_check", ""),      # what was left there
+    ("slider", "rts", "move_legal", "called legal"),                       # nothing is pinned
     ("square_attacked", "inx", "square_attacked", "Y is not the square"),
 ]
 

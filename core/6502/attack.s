@@ -5,8 +5,8 @@
 ; for the way from a king to square Y. Most answers need nothing more. Lines are walked by
 ; unrolled rays, 6 cycles for each empty square; the edge ends them by itself.
 ;
-; What depends on the side to move exists twice, _w and _b, so that addresses and piece codes
-; are constants.
+; Legality and the check after a move exist twice, _w and _b, so that addresses and piece codes
+; are constants. The scan for attackers exists once.
 ;
 ; Patched operands, each written on every pass before it is used: the low byte of JMP (RAYS),
 ; the vector of a ray, at legal_jump_w, legal_jump_b, check_jump_w and check_jump_b; and the
@@ -30,92 +30,56 @@
 ; In:  X square, A attacking side (0 White, 8 Black).
 ; Out: carry set = yes, Y = the square. Changes A, X, V, no memory.
 ;
-; by_white and by_black, the scans, also serve kings that step: V tells who asks, since
-; nothing in them changes it. They take the square in Y. With V set, an unattacked one goes on
-; to king_safe, and an attacked one is a move that is not legal: carry clear.
+; attack_scan does it, for kings that step too: V tells who asks, since nothing in it changes V.
+; With V set, an unattacked square goes on to king_safe, and an attacked one is a move that is
+; not legal: carry clear.
+; In: Y square, A the side whose king is there or could be, V.
+;
+; The scan keeps A to the end and compares it with what the tables say of a piece: the side it
+; attacks, or neither. So one scan serves both sides, and it costs nothing on the way.
 
-        .macro attacked                 ; the end of a scan that found an attacker
-        sec
+        .macro attacked                 ; after a comparison that was equal: the carry is set
         bvc 9f
         clc
 9:      rts
         .endm
 
-; Each line in one pass: a king that far away is taken for an attacker first, and looked at
-; again. LAX leaves the piece in both A and X.
-        .macro line_end step, black     ; 1: attacked, or a king to look at. 5: nothing
-        cpx #KING+\black
+; What attacks from the next square is in the table near, from farther away in far.
+        .macro line step, near, far
+        ldx board+(\step),y
         bne 1f
-        lda board+(\step),y             ; next to the square?
-        beq 5f
-1:      attacked
-5:
-        .endm
-
-        .macro line_walk step, first
-        .irp n, 1,2,3,4,5,6
-        .if \n >= \first
-        lax board+\n*(\step),y
-        bne 4f
-        .endif
+        .irp n, 2,3,4,5,6
+        ldx board+\n*(\step),y
+        bne 3f
         .endr
-        lax board+7*(\step),y           ; still 0 if there is no edge until after this one
-4:      bmi 5f                          ; the edge
-        .endm
-
-; Codes 4 to 7 (7 does not exist) are what remains of a piece without its low two bits.
-        .macro ortho_scan step, black
-        line_walk \step, 1
-        alr #0xFC
-        cmp #(ROOK+\black)/2
+        ldx board+7*(\step),y           ; still 0 if there is no edge until after this one
+3:      bmi 5f                          ; the edge
+        cmp \far,x
         bne 5f
-        line_end \step, \black
-        .endm
-
-        .macro diagonal_scan step, black
-        line_walk \step, 1
-        lda DIAGONAL_OR_KING,x
-        attacker_else 5f, \black
-        line_end \step, \black
-        .endm
-
-; The two diagonals that pawns attack along.
-        .macro pawn_scan step, black
-        lax board+(\step),y
-        beq 2f
-        bmi 5f
-        lda DIAGONAL_NEXT,x
-        attacker_else 5f, \black
-1:      attacked
-2:      line_walk \step, 2
-        lda FAR_DIAGONAL,x
-        .if \black
-        bmi 1b
-        .else
-        beq 1b
-        .endif
+2:      attacked
+1:      bmi 5f
+        cmp \near,x
+        beq 2b
 5:
         .endm
 
-        .macro attacker_else no, black
-        .if \black
-        bpl \no
-        .else
-        bne \no
-        .endif
-        .endm
-
-; The likeliest attackers first, as counted in searches, and the knights last.
-        .macro scan black, back
-        pawn_scan \back*0x0F, \black
-        pawn_scan \back*0x11, \black
-        ortho_scan -0x01, \black
-        ortho_scan \back*0x10, \black
-        ortho_scan -\back*0x10, \black
-        ortho_scan 0x01, \black
-        diagonal_scan -\back*0x0F, \black
-        diagonal_scan -\back*0x11, \black
-        lda #KNIGHT+\black
+square_attacked:
+        clv
+        eor #BLACK
+        pha
+        txa
+        tay
+        pla
+attack_scan:                            ; the knights last, as counted in searches
+        line 0x0F, NEXT_ABOVE, SEEN_DIAGONAL
+        line 0x11, NEXT_ABOVE, SEEN_DIAGONAL
+        line -0x0F, NEXT_BELOW, SEEN_DIAGONAL
+        line -0x11, NEXT_BELOW, SEEN_DIAGONAL
+        line -0x01, NEXT_ORTHO, SEEN_ORTHO
+        line 0x10, NEXT_ORTHO, SEEN_ORTHO
+        line -0x10, NEXT_ORTHO, SEEN_ORTHO
+        line 0x01, NEXT_ORTHO, SEEN_ORTHO
+        eor #KNIGHT+BLACK
         .irp jump, 0x21,0x1F,0x12,0x0E,-0x0E,-0x12,-0x1F,-0x21
         cmp board+(\jump),y
         beq 1f
@@ -129,19 +93,6 @@
         sec
         rts
 4:      jmp king_safe
-        .endm
-
-square_attacked:
-        clv
-        cmp #BLACK
-        txa
-        tay
-        bcc by_white
-        jmp by_black
-by_white:
-        scan 0, -1
-by_black:
-        scan BLACK, 1
 
 ; ---- move_legal ----
 
@@ -160,7 +111,7 @@ by_black:
 ;  - on the rank a single capturer would open the line and ep not be set, and of two the one
 ;    that stays blocks it.
 
-        .macro legality c, king, own, enemy_scan
+        .macro legality c, king, own
 legal_\c:
         lda checker
         bpl evade_\c
@@ -183,7 +134,8 @@ legal_jump_\c:
 steps_\c:
         sbc #1                          ; 0x80 - 1 overflows: V set for the scan
         ldy mv_to
-        jmp \enemy_scan
+        lda #\own
+        jmp attack_scan
 
 evade_\c:                               ; in check
         ldx ep
@@ -223,13 +175,14 @@ reach_\c:
         .endm
 
 ; The rest of it, apart so that the branches above reach.
-        .macro legality_rare c, own, enemy_scan
+        .macro legality_rare c, own
 ; The king leaves check: it must not hide the squares behind it, so it leaves the board.
 king_out_\c:
         lda #0
         sta board,x                     ; Y = mv_to
+        lda #\own
         clv
-        jsr \enemy_scan
+        jsr attack_scan
         ldx mv_from
         lda #KING+\own
         sta board,x
@@ -253,14 +206,14 @@ passing_\c:                             ; X = ep, which is set; is this the capt
 4:      jmp not_passing_\c
         .endm
 
-        legality_rare w, 0, by_black
+        legality_rare w, 0
 move_legal:
         lda side
         bne legal_b
-        legality w, king_w, 0, by_black
-        legality b, king_b, BLACK, by_white
+        legality w, king_w, 0
+        legality b, king_b, BLACK
 legality_end:
-        legality_rare b, BLACK, by_white
+        legality_rare b, BLACK
 
 ; A king not in check steps to a square that is not attacked. Two files at once is castling:
 ; the files then differ in bit 1 and not in bit 0, as no single step has it.
@@ -276,10 +229,10 @@ castling:                               ; the square crossed; the carry is set, 
         lda mv_from
         adc mv_to
         lsr
-        tax
+        tay
         lda side
-        eor #BLACK
-        jsr square_attacked
+        clv
+        jsr attack_scan
         bcs no
         sec
         rts
@@ -303,12 +256,12 @@ en_passant:
         sta scratch
         ldy #0
         jsr put_pawns
-        ldx list_sq
+        ldy list_sq
         lda side
         beq 1f
-        ldx list_sq+BLACK_LIST
-1:      eor #BLACK
-        jsr square_attacked
+        ldy list_sq+BLACK_LIST
+1:      clv
+        jsr attack_scan
         ldy scratch
         jsr put_pawns                   ; keeps the carry
         bcs no

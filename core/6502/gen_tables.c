@@ -48,8 +48,8 @@ static void print_bytes(const char *name, const uint8_t *bytes, int count)
                i % 16 == 15 || i == count - 1 ? "\n" : "");
 }
 
-/* A piece at the end of a ray: after EOR with the side to move, 0 is an enemy that slides
- * along such a line. */
+/* The first piece on a line, by the side it attacks: for one that slides along such lines the
+ * other side, for all else 0xFF, which is neither. */
 static void print_seen(const char *name, int slider)
 {
     uint8_t seen[16];
@@ -61,18 +61,17 @@ static void print_seen(const char *name, int slider)
     print_bytes(name, seen, 16);
 }
 
-/* Attackers from the end of a diagonal: 0x80 for black ones, 0 for white, 1 for the rest. */
-static void print_diagonal(const char *name, int king, int pawn)
+/* The same for a piece on the next square, where kings attack too, and pawn, if there is one. */
+static void print_next(const char *name, int slider, int pawn)
 {
-    uint8_t table[16];
+    uint8_t next[16];
 
     for (int piece = 0; piece < 16; piece++) {
         int type = piece & 7, colour = piece & BLACK;
-        int attacks = type == BISHOP || type == QUEEN || (type == KING && king)
-                      || (type == PAWN && pawn);
-        table[piece] = !attacks ? 1 : colour ? 0x80 : 0;
+        next[piece] = type == slider || type == QUEEN || type == KING || piece == pawn
+                      ? colour ^ BLACK : 0xFF;
     }
-    print_bytes(name, table, 16);
+    print_bytes(name, next, 16);
 }
 
 static void print_make_vectors(void)
@@ -337,9 +336,9 @@ int main(int argc, char **argv)
     print_bytes("ATTACKS", ATTACKS, 16);
     print_seen("SEEN_ORTHO", ROOK);
     print_seen("SEEN_DIAGONAL", BISHOP);
-    print_diagonal("FAR_DIAGONAL", 0, 0);
-    print_diagonal("DIAGONAL_OR_KING", 1, 0);
-    print_diagonal("DIAGONAL_NEXT", 1, 1);
+    print_next("NEXT_ORTHO", ROOK, -1);
+    print_next("NEXT_ABOVE", BISHOP, PAWN | BLACK);
+    print_next("NEXT_BELOW", BISHOP, PAWN);
     puts("        .org RAYS+0xA0");
     for (int value = 0xA0; value < 0xC8; value += 2) {
         int i = value >> 1 & 3;
