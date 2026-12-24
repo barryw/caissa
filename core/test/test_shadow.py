@@ -559,6 +559,7 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         ("TT_KB=3", "TT_KB must be 0, 2 or 4"),
         ("WORK=0x8080", "BASE, WORK and TT must begin a page"),
         ("ZP=0xC1", "zero page ends after $FF"),
+        ("ZP=0xB0", "would read from $D000 on"),
         ("ZP=0x00", "zero page must begin at $02 or later"),
         ("STORAGE_MOVES=700", "working memory exceeds 4096 bytes"),
         ("STORAGE_MOVES=320", "STORAGE_MOVES must be over 320"),

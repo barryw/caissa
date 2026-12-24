@@ -3,15 +3,20 @@ import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
+import chess
 import pytest
 
-from exact import ask, compare
+from exact import CLOCK_100, CROWDED, NODES, ask, compare
 from test_shadow import BUILD, CORE, MOST_MOVES, POSITIONS, RARE_LINES, altered, bare_kings, make, symbols
 
 MODEL = CORE / "build/net8/model"
 # Nf7 mates at 100 half-moves; with 330 moves of storage Black's queens have no room, and it is a draw.
 MATE_AT_100 = "fen 2qqQ1qk/q1R3nr/rqb5/1qn1N3/1q1qb1q1/8/8/2K5 w - - 99 1"
-MARGIN = "MARGIN_LOW"
+# Many captures and promotions at the root: 81,000 and 80,000 cycles to its first legal move.
+PAWNS = ["fen 1BQ1b3/PPPPPPPP/6K1/8/3n3r/r1n2RNB/pppppppp/1q1R1bNk b - - 0 1",
+         "fen 1Q1r1BnK/PPPPPPPP/R1N2rnb/3N3R/8/6k1/pppppppp/1bq1B3 w - - 0 1"]
+FAULTS = [("MARGIN_LOW", 0, 4, POSITIONS[:60]),
+          ("table_clock", 1, 100 ^ 101, [CLOCK_100])]       # a score from the table at 100 half-moves
 
 
 def agrees(result, lines):
@@ -63,15 +68,29 @@ def test_a_game_with_what_the_searches_before_left(image):
     both(image, lines)
 
 
-def test_a_stop_after_some_cycles(image):
-    lines = ["new", f"position {POSITIONS[1]}"]
+def test_the_stop_flag_does_not_wait(image):
+    """From the call to the return, and with the node limit of real play."""
+    lines = [*PAWNS, *CROWDED, MOST_MOVES]
+    result = compare(image, lines, str(NODES), "stop", 0xAA)
+    agrees(result, len(lines))
+    assert int(re.search(r"polls (\d+)", result.stdout)[1]) <= 50000
+
+
+@pytest.mark.parametrize("position", [POSITIONS[1], PAWNS[0], CROWDED[0], MOST_MOVES])
+def test_a_stop_after_some_cycles(image, position):
+    lines = ["new", f"position {position}"]
     limits = (1, 20000, 60000, 300000, 1000000)
     answers = [a.split() for a in ask([BUILD / "core_sim", image],
                                       lines + [f"go nodes 0 cycles {c}" for c in limits])]
-    legal = {a.split()[1] for a in ask([MODEL], lines + ["go nodes 0 depth 1"])}
-    assert legal and all(a[1] != "0000" for a in answers)
+    board = chess.Board()
+    if position.startswith("fen "):
+        board = chess.Board(position[4:])
+    else:
+        for move in position.split()[2:]:
+            board.push_uci(move)
     for limit, answer in zip(limits, answers):
-        assert 0 <= int(answer[9]) - limit < 50000 + 50000 * (limit < 50000), answer
+        assert 0 <= int(answer[9]) - limit <= 100000, answer
+        board.parse_uci(answer[1])                  # raises if it is not legal
 
 
 @pytest.mark.parametrize("name, variables", [("tt0", ("TT_KB=0",)), ("small", ("STORAGE_MOVES=330",))])
@@ -86,7 +105,8 @@ def test_other_sizes(tmp_path, name, variables):
         assert "score 0 " in answer                 # with room it is 29999
 
 
-def test_a_wrong_margin_is_noticed(image, tmp_path):
-    copy = altered(image, tmp_path, symbols(image)[MARGIN], 4)
-    result = compare(copy, POSITIONS[:60], "300", "margin", 0xAA)
+@pytest.mark.parametrize("name, offset, change, lines", FAULTS)
+def test_a_wrong_byte_is_noticed(image, tmp_path, name, offset, change, lines):
+    copy = altered(image, tmp_path, symbols(image)[name] + offset, change)
+    result = compare(copy, lines, "300", name, 0xAA)
     assert result.returncode == 1 and "the core differs from the model" in result.stderr

@@ -87,6 +87,9 @@
         .if zp_end - ZP > 96
         .error "zero page exceeds 96 bytes"
         .endif
+        .if value+1 >= 0xD0 && value+1 < 0x100
+        .error "a BIT in search.s, that skips a store to value+1, would read from $D000 on"
+        .endif
         .if zp_end > 0x100
         .error "zero page ends after $FF"
         .endif

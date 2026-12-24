@@ -33,7 +33,7 @@
 #include "state.h"
 
 static struct {
-    uint16_t run, clear, limit_nodes, limit_depth, stop, nodes, best, score, reached;
+    uint16_t run, clear, make, limit_nodes, limit_depth, stop, nodes, best, score, reached;
     uint16_t killer_from, killer_to, begin, end;
     uint16_t last_rank[2];
     uint8_t last[2];
@@ -47,7 +47,7 @@ typedef struct {
 static int image_start, image_end;
 static uint8_t patched[65536];
 static unsigned deepest;            /* bytes of stack, the return address of search_run included */
-static uint64_t longest;            /* cycles between two looks at the stop flag, from the first on */
+static uint64_t longest;            /* cycles without a look at the stop flag, from the JSR to the RTS */
 static uint64_t all_nodes, all_cycles;
 static uint8_t highest;             /* ply of a node */
 
@@ -81,6 +81,7 @@ static void find_search(void)
     the.last_rank[1] = symbol("last_rank_b") + 1;
     the.run = symbol("search_run");
     the.clear = symbol("search_clear");
+    the.make = symbol("make");
     the.end = symbol("search_end");
     the.limit_nodes = symbol("node_limit");
     the.limit_depth = symbol("depth_limit");
@@ -131,10 +132,10 @@ static void call(uint16_t address, uint64_t limit, Answer *answer)
             }
         }
         if (cpu.mem[pc] == 0xA5 && cpu.mem[pc + 1] == the.stop) {
-            if (!answer->before_first) answer->before_first = cpu.cycles;
-            else if (cpu.cycles - looked > longest) longest = cpu.cycles - looked;
+            if (cpu.cycles - looked > longest) longest = cpu.cycles - looked;
             looked = cpu.cycles;
         }
+        if (pc == the.make && !answer->before_first) answer->before_first = cpu.cycles;
         if (limit && cpu.cycles >= limit) {
             cpu.mem[the.stop] = 1;
             limit = 0;
@@ -143,7 +144,7 @@ static void call(uint16_t address, uint64_t limit, Answer *answer)
         if (cpu.sp < lowest) lowest = cpu.sp;
         if (cpu.cycles > 20000000000u) fail("the core does not come back: %s", place(cpu.pc));
     }
-    if (looked && cpu.cycles - looked > longest) longest = cpu.cycles - looked;
+    if (address == the.run && cpu.cycles - looked > longest) longest = cpu.cycles - looked;
     if (0xFFu - lowest > deepest) deepest = 0xFF - lowest;
     answer->cycles = cpu.cycles;
     if (!(cpu.status & FLAG_I) || cpu.status & FLAG_D) fail("I or D changed");

@@ -137,8 +137,8 @@ table_read:
 
 ; Moves a mate in found_score ply away from 0; table_read, which comes from above, toward 0. No
 ; score lies between the evaluations, within 11,000, and the mates, from 29,900 on, where the model
-; draws the line at 20,000: so a mate is one whose two highest bits are
-; equal, as 0 is 0x8000. In: A = high byte.
+; draws the line at 20,000: so a mate is one whose two highest bits are equal, as 0 is 0x8000. In: A =
+; high byte.
 mate_away:
         asl
         lda #0xFF
@@ -164,8 +164,8 @@ mate_away:
 ; Stores the node at ply, unless what it would replace is worth more. That is the entry of the
 ; position, or else the one of its two places that is worth less, of equals its own place. An entry
 ; of this search that is deeper gives way neither to the same position nor to quiescence.
-; In:  A = bound, with bit 5 set: 0x60 upper, 0xA0 lower, 0xE0 exact; ply, now_hash, other_search; at ply
-;      node_best, node_move and node_depth.
+; In:  A = bound, with bit 5 set: 0x60 upper, 0xA0 lower, 0xE0 exact; ply, now_hash, other_search;
+;      at ply node_best, node_move and node_depth.
 ; Out: the table; X = ply. Changes A, Y, V, table_ptr, found_score, 5 bytes of scratch.
 table_store:
         sta new

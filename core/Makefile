@@ -221,7 +221,7 @@ test: $(SHARED)
 	$(PY) -m pytest test -q
 
 # Whole searches of the 6502 core and of the model, 1,200 positions twice, and what a node costs: about
-# a minute with 8 processes. core-speed: how many nodes it reaches in the time of a move.
+# a minute with 8 processes, or WORKERS of them. core-speed: how many nodes it reaches in the time of a move.
 .PHONY: test-exact core-speed
 test-exact: $(SHARED)
 	$(PY) test/exact.py

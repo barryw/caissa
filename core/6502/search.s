@@ -9,6 +9,10 @@
 ; A score is the score + 0x8000. A best score with high byte 0 stands for none yet, and a window that is
 ; open to a side has a bound past all scores.
 ;
+; The stop flag is looked at in two places: at look, before every step of a node, which may be one move
+; that turns out illegal; and in count_node, before a pass or a move searched again. Until a move is
+; known at the root the search goes on all the same.
+;
 ; Patched operand, written on every pass before it is used: the distance at stage_jump.
 ;
 ; No routine changes I or D, and D must be clear. Registers and flags hold anything on entry
@@ -17,7 +21,7 @@
         .include "layout.inc"
 
         .text
-        .globl search_run, search_clear, search_end, stage_from, stage_make_quiets, stage_quiets, MARGIN_LOW, MARGIN_HIGH
+        .globl table_clock, search_run, search_clear, search_end, stage_from, stage_make_quiets, stage_quiets, MARGIN_LOW, MARGIN_HIGH
 
 ; node_flags.
         .set RAISED, 0x80               ; a move beat alpha: the best score is exact, or a bound below
@@ -339,10 +343,13 @@ next:
         ldx ply
 next_known:                             ; X = ply
         lda node_stage,x
-next_stage:                             ; A = the stage
+next_stage:                             ; A = the stage, X = ply
         sta stage_jump+1
+look:                                   ; keeps X and leaves Z set to go on
+        lda stop
+        bne stopped
 stage_jump:
-        bne stage_jump                  ; always
+        beq stage_jump                  ; always
 stage_from:
 
 to_close:
@@ -366,9 +373,9 @@ stage_captures:
         bcs to_close
         ldx ply
 1:      jsr is_hash_move
-        beq stage_captures
+        beq next_known
         jsr move_legal
-        bcc stage_captures
+        bcc next
         jsr exchange_ok
         bcs to_try
         jmp losing_capture
@@ -381,14 +388,16 @@ stage_losing:
         jmp losing_move
 stage_pass:
         jmp pass
-; In check nearly all of these may be illegal, in one node after the other: too long for the stop flag
-; to wait.
-stage_known_quiets:                     ; X = ply
-        lda stop
-        beq 1f
+stopped:                                ; but not before there is a move to play
         txa
-        bne to_unwind                   ; at the root a move may not be known yet
-1:      jsr is_empty
+        bne to_unwind
+        lda best_from
+        ora best_to
+        beq stage_jump
+to_unwind:
+        jmp unwind
+stage_known_quiets:                     ; X = ply
+        jsr is_empty
         beq no_quiets
         jsr find_best_quiet
         bne 7f
@@ -440,8 +449,6 @@ skip_quiet:
         bcs 1b                          ; always
 no_quiets:
         jmp to_losing
-to_unwind:
-        jmp unwind
 try_first:
         lda halfmoves,x
         cmp #100
@@ -501,8 +508,6 @@ try_after:
         lda #NARROW
 try_as:                                 ; A = node_try, X = ply
         sta node_try,x
-        lda stop
-        bne to_unwind
         inc nodes
         bne 2f
         jsr count_high
@@ -613,6 +618,7 @@ open_look:
         ldx ply
         beq 4f
         lda halfmoves,x
+table_clock:
         cmp #100
         bcs 4f                          ; only mate or a draw is left
         lda entry
@@ -895,7 +901,7 @@ losing_capture:
         inc losing+1
 2:      jsr save_losing
 to_captures:
-        jmp stage_captures
+        jmp next_known
 
 save_losing:
         ldx ply
