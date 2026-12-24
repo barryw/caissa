@@ -3,6 +3,8 @@
  *   shadow IMAGE POSITIONS NODES       in searches of the model
  *   shadow --project IMAGE POSITIONS NODES     the same, and what the whole engine would cost
  *   shadow IMAGE games COUNT           in random games, played with commit
+ *   shadow IMAGE table COUNT           random stores, the whole table compared after each
+ *   shadow IMAGE limits FEN...         has_room from every start, fifty_out_of_reach for all clocks
  *   shadow IMAGE perft DEPTH FEN...    the core alone counts the moves
  *
  * IMAGE.bin and IMAGE.sym are the linked core and its symbols. POSITIONS has a line per
@@ -23,7 +25,9 @@
  * writes, and a wrapper that calls run() and compares what it promises.
  *
  * The evaluation follows the game in the core's own memory: it is set up by eval_reset, kept by
- * make and unmake, and never written here. All else is written before each call.
+ * make and unmake, and never written here. So does the table: only table_store writes it. After
+ * each store the two entries it may write are compared, after each search the whole table. All else
+ * is written before each call.
  *
  * Cycles include the JSR and RTS. A call made by another wrapped routine is checked but
  * not counted, since the cycles of the outer one include it. */
@@ -77,6 +81,12 @@ static bool wins_too_little(uint8_t ply, Move m);
 static bool find_best_quiet(uint8_t ply);
 static void add_history(const Position *p, Move m, uint8_t depth);
 static void halve_history(void);
+static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound, Move move,
+                        int16_t score);
+static int16_t evaluate(void);
+static bool has_room(uint16_t start);
+static bool has_piece(void);
+static bool fifty_out_of_reach(void);
 #define eval(p) evaluate_both(p)
 #include "search_for_shadow.c"
 #undef eval
@@ -173,6 +183,8 @@ static struct {
     uint16_t undo_from, undo_to, undo_cap_slot, undo_castle, undo_ep, halfmoves, reversibles;
     uint16_t now_hash, end, storage_from, storage_to;
     uint16_t history, losing, victim, node_alpha_low, node_alpha_high, node_best_low, node_best_high;
+    uint16_t node_move_from, node_move_to, node_depth, other_search, found_score;
+    uint16_t table_ptr, table_first, table_second;
     uint16_t PATCH, evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from;
 } at;
 static int plies, past_size;        /* that have accumulators; bytes of a plane of hashes */
@@ -196,6 +208,9 @@ static void find_layout(void)
     FIND(storage_from); FIND(storage_to); FIND(PATCH); FIND(evaluate_ply);
     FIND(history); FIND(losing); FIND(victim);
     FIND(node_alpha_low); FIND(node_alpha_high); FIND(node_best_low); FIND(node_best_high);
+    FIND(node_move_from); FIND(node_move_to); FIND(node_depth); FIND(other_search);
+    FIND(table_ptr); FIND(table_first); FIND(table_second);
+    if (find_symbol("found_score") >= 0) FIND(found_score);
     FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from);
 #undef FIND
     plies = symbol("PLIES");
@@ -344,7 +359,8 @@ static bool check_state(const Position *p)
 enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, ATTACK_SCAN, GEN_CAPTURES, GEN_QUIETS, MAKE,
        UNMAKE, MAKE_NULL, UNMAKE_NULL, COMMIT, IS_REPETITION, EVAL_RESET, EVALUATE_NET,
        MOVE_PSEUDO_LEGAL, IS_QUIET, EXCHANGE_OK, TAKE_BEST_CAPTURE, WINS_TOO_LITTLE,
-       FIND_BEST_QUIET, ADD_HISTORY, HALVE_HISTORY, ROUTINES };
+       FIND_BEST_QUIET, ADD_HISTORY, HALVE_HISTORY, TABLE_FIND, TABLE_READ, TABLE_STORE, EVALUATE,
+       HAS_ROOM, HAS_PIECE, FIFTY_OUT_OF_REACH, ROUTINES };
 
 static struct {
     const char *name;
@@ -374,18 +390,27 @@ static struct {
     [FIND_BEST_QUIET] = { .name = "find_best_quiet", .limit = 10000 },
     [ADD_HISTORY] = { .name = "add_history", .limit = 8000 },
     [HALVE_HISTORY] = { .name = "halve_history", .limit = 8000 },
+    [TABLE_FIND] = { .name = "table_find", .limit = 200 },
+    [TABLE_READ] = { .name = "table_read", .limit = 200 },
+    [TABLE_STORE] = { .name = "table_store", .limit = 600 },
+    [EVALUATE] = { .name = "evaluate", .limit = 26000 },
+    [HAS_ROOM] = { .name = "has_room", .limit = 1000 },
+    [HAS_PIECE] = { .name = "has_piece", .limit = 500 },
+    [FIFTY_OUT_OF_REACH] = { .name = "fifty_out_of_reach", .limit = 50 },
 };
 
 /* What a routine may leave changed, by symbol + offset. */
 enum { STATE, JUNK };               /* junk is overwritten before every call */
 /* Sizes. */
-enum { STORAGE = -1,                /* both halves of the move storage */
+enum { TABLE = -3,                  /* the transposition table */
+       STORAGE = -1,                /* both halves of the move storage */
        PATCHES = -2 };              /* where evaluate_net finds the units, from a copy of it on */
 
 /* Several routines at once, as bits. */
 enum { ONE_MOVE = 1 << MAKE | 1 << COMMIT, TAKEN_BACK = 1 << UNMAKE,
        PASSES = 1 << MAKE_NULL | 1 << UNMAKE_NULL,
        BOTH_WAYS = ONE_MOVE | TAKEN_BACK,
+       EVALUATES = 1 << EVALUATE_NET | 1 << EVALUATE,
        TAKES = 1 << TAKE_BEST_CAPTURE | 1 << FIND_BEST_QUIET };
 
 static const struct { uint32_t routines; const char *name; int offset, size, kind; } may_change[] = {
@@ -443,12 +468,12 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_white", 0, PATCHES, STATE },
     { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_black", 0, PATCHES, STATE },
     /* The last column, in a deep position. */
-    { 1 << EVALUATE_NET, "acc_own", 0, 8 * 16, STATE },
-    { 1 << EVALUATE_NET, "acc_other", 0, 8 * 16, STATE },
+    { EVALUATES, "acc_own", 0, 8 * 16, STATE },
+    { EVALUATES, "acc_other", 0, 8 * 16, STATE },
     { PASSES, "scratch", 0, 16, JUNK },
     { 1 << EVAL_RESET, "scratch", 0, 16, JUNK },
     { 1 << IS_REPETITION, "scratch", 0, 1, JUNK },
-    { 1 << EVALUATE_NET, "scratch", 0, 16, JUNK },
+    { EVALUATES, "scratch", 0, 16, JUNK },
     { 1 << MOVE_PSEUDO_LEGAL, "mv_to", 0, 1, STATE },
     { 1 << MOVE_PSEUDO_LEGAL, "scratch", 0, 2, JUNK },
     { 1 << MOVE_PSEUDO_LEGAL, "pseudo_step", 1, 1, JUNK },
@@ -470,6 +495,15 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { 1 << WINS_TOO_LITTLE, "node_best_high", 0, 32, STATE },
     { 1 << ADD_HISTORY, "scratch", 0, 3, JUNK },
     { 1 << ADD_HISTORY | 1 << HALVE_HISTORY, "history", 0, 768, STATE },
+    { 1 << TABLE_FIND | 1 << TABLE_STORE, "table_ptr", 0, 2, JUNK },
+    { 1 << TABLE_READ, "table_ptr", 0, 2, STATE },
+    { 1 << TABLE_READ, "mv_from", 0, 1, STATE },
+    { 1 << TABLE_READ, "mv_to", 0, 1, STATE },
+    { 1 << TABLE_READ, "mv_code", 0, 1, STATE },
+    { 1 << TABLE_READ, "scratch", 2, 3, JUNK },
+    { 1 << TABLE_STORE, "scratch", 0, 5, JUNK },
+    { 1 << TABLE_STORE, "table_first", 0, TABLE, STATE },
+    { 1 << HAS_ROOM, "scratch", 0, 2, JUNK },
 };
 
 static uint32_t allowed[65536];     /* a bit for each routine that may change the byte */
@@ -490,6 +524,7 @@ static void find_routines(void)
             if (!(may_change[i].routines >> routine & 1) || !present(routine)) continue;
             if (size == STORAGE) size = 2 * storage_size;
             if (size == PATCHES) size = 16;
+            if (size == TABLE) size = 8 * TT_ENTRIES;
             for (int k = 0; k < size; k++) {
                 int offset = may_change[i].size == PATCHES ? cpu.mem[at.PATCH + k] : k;
                 uint16_t address = symbol(may_change[i].name) + may_change[i].offset + offset;
@@ -1053,6 +1088,257 @@ static void halve_history(void)
     if (present(HALVE_HISTORY)) end_history(HALVE_HISTORY, pos);
 }
 
+/* ---- transposition table ---- */
+
+#if TT_ENTRIES
+/* Where the core has a byte of the model's entry i: see table.s. */
+enum { HASH_16, HASH_24, HASH_8, BOUND_DEPTH_AT, MOVE_FROM, MOVE_TO, SCORE_LOW, SCORE_HIGH };
+
+static uint16_t table_place(int i, int page)
+{
+    return (i & 1 ? at.table_second : at.table_first) + 256 * page + (i >> 1);
+}
+
+static void check_entry(int i)
+{
+    const TableEntry *e = &table[i];
+    const uint8_t right[8] = { e->lock[1], e->lock[2], e->lock[0], e->bound_depth, e->move,
+                               e->move >> 8, e->score, e->score >> 8 };
+    static const char *const NAMES[8] = { "hash bits 16 of entry", "hash bits 24 of entry",
+        "hash bits 8 of entry", "bound and depth of entry", "from of entry", "to of entry",
+        "score, low, of entry", "score, high, of entry" };
+
+    note(NAMES[BOUND_DEPTH_AT], i, cpu.mem[table_place(i, BOUND_DEPTH_AT)], e->bound_depth);
+    for (int page = 0; e->bound_depth && page < 8; page++)
+        note(NAMES[page], i, cpu.mem[table_place(i, page)], right[page]);
+}
+#endif
+
+static void wrong_byte(int routine, const Position *p)
+{
+    char what[128];
+
+    if (!wrong_name) return;
+    snprintf(what, sizeof what, "%s+%d is %02x, not %02x", wrong_name, wrong_index, wrong_value,
+             right_value);
+    wrong(routine, p, what);
+}
+
+static void check_table(void)
+{
+    wrong_name = NULL;
+    *asked = '\0';
+#if TT_ENTRIES
+    for (int i = 0; present(TABLE_STORE) && i < TT_ENTRIES; i++) check_entry(i);
+#endif
+    wrong_byte(TABLE_STORE, pos);
+}
+
+/* A new game, for both. Of an empty entry only one byte means anything. */
+static void clear_all(void)
+{
+    search_clear();
+#if TT_ENTRIES
+    for (int i = 0; i < TT_ENTRIES; i++) cpu.mem[table_place(i, BOUND_DEPTH_AT)] = 0;
+#endif
+}
+
+/* The state, but with a hash and a ply that need not be the position's. */
+static void load_node(uint32_t hash, uint8_t ply)
+{
+    load_state(pos);
+    cpu.mem[at.ply] = ply;
+    for (int k = 0; k < 4; k++) cpu.mem[at.now_hash + k * past_size + ply] = hash >> 8 * k;
+    cpu.mem[at.other_search] = search_bit ^ THIS_SEARCH;
+}
+
+static uint8_t table_ply = NONE;    /* of the store under way, else NONE: the position's */
+
+/* The core finds what the model finds and, unless a store asks, reads it. */
+static TableEntry *table_entry(uint32_t hash, uint8_t *lock, bool *found)
+{
+    TableEntry *e = model_table_entry(hash, lock, found);
+    uint8_t ply = nesting && table_ply != NONE ? table_ply : pos->ply;
+
+    if (!present(TABLE_FIND)) return e;
+    load_node(hash, ply);
+    snprintf(asked, sizeof asked, "hash %08x: ", (unsigned)hash);
+    run(TABLE_FIND, pos, ANY, ANY, ANY);
+    check_carry(TABLE_FIND, pos, *found, *found ? "not found" : "found, but it is not there");
+#if TT_ENTRIES
+    if (cpu.x != ply) wrong(TABLE_FIND, pos, "X is not the ply");
+    if (cpu.y != (hash & (TT_ENTRIES - 1)) >> 1) wrong(TABLE_FIND, pos, "Y is not the place");
+    if (*found) {
+        int16_t score = e->score, got;
+        uint16_t place = cpu.mem[at.table_ptr] | cpu.mem[at.table_ptr + 1] << 8;
+        if (cpu.a != e->bound_depth) wrong(TABLE_FIND, pos, "bound and depth");
+        if (place + cpu.y != table_place(e - table, BOUND_DEPTH_AT)) wrong(TABLE_FIND, pos, "table_ptr");
+        if (!present(TABLE_READ)) return e;
+        if (score >= MATE_FOUND) score -= ply;
+        else if (score <= -MATE_FOUND) score += ply;
+        run(TABLE_READ, pos, ANY, ANY, cpu.y);
+        got = cpu.mem[at.found_score] | cpu.mem[at.found_score + 1] << 8;
+        wrong_name = NULL;
+        note("mv_from", 0, cpu.mem[at.mv_from], (uint8_t)e->move);
+        note("mv_code", 0, cpu.mem[at.mv_code], e->move >> 8);
+        note("mv_to", 0, cpu.mem[at.mv_to], move_to(e->move));
+        note("found_score", 0, got, score);
+        wrong_byte(TABLE_READ, pos);
+    }
+#endif
+    return e;
+}
+
+/* The entry that changes is one of two; that the core writes nothing else of the table shows here,
+ * so that the whole of it stays the model's. */
+static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound, Move move,
+                        int16_t score)
+{
+    nesting++;
+    table_ply = ply;
+    model_table_store(hash, ply, depth, bound, move, score);
+    table_ply = NONE;
+    nesting--;
+    if (!present(TABLE_STORE)) return;
+    load_node(hash, ply);
+    for (int i = 0; i < 7 * MAX_PLY; i++) cpu.mem[at.node_alpha_low + i] = random_bits();
+    cpu.mem[at.node_best_low + ply] = score;
+    cpu.mem[at.node_best_high + ply] = score >> 8;
+    cpu.mem[at.node_move_from + ply] = move;
+    cpu.mem[at.node_move_to + ply] = move >> 8;
+    cpu.mem[at.node_depth + ply] = depth;
+    snprintf(asked, sizeof asked, "hash %08x: ", (unsigned)hash);
+    run(TABLE_STORE, pos, bound, ANY, ANY);
+#if TT_ENTRIES
+    int i = hash & (TT_ENTRIES - 1);
+    wrong_name = NULL;
+    check_entry(i);
+    check_entry(i ^ 1);
+    wrong_byte(TABLE_STORE, pos);
+    for (int k = 0; k < written_count; k++)
+        if ((uint16_t)(written[k].address - at.table_first) < 8 * TT_ENTRIES
+            && (written[k].address ^ table_place(i, 0)) & (TT_ENTRIES / 2 - 1))
+            wrong(TABLE_STORE, pos, "it wrote to another entry");
+#endif
+}
+
+/* Random stores, few hashes for many of them, and the whole table after each. */
+static void check_stores(int count)
+{
+    static const uint8_t BOUNDS[3] = { BOUND_UPPER, BOUND_LOWER, BOUND_EXACT };
+    int found[2] = { 0, 0 };
+    Position p;
+
+    read_position(&p, "startpos");
+    pos = &p;
+    clear_all();
+    memset(&cpu.mem[at.table_first], 0, 8 * TT_ENTRIES);    /* an empty entry can look like a hash */
+    for (int i = 0; i < count; i++) {
+        uint32_t bits = random_bits(), hash = (random_bits() & 0x03010180) | (bits & 7);
+        uint8_t ply = random_bits() % MAX_PLY, depth = bits >> 8 & 1 ? 0 : random_bits() % (MAX_PLY + 1);
+        uint8_t lock[3];
+        int16_t score = (int)(random_bits() % 20001) - 10000;
+        bool there;
+        if (bits >> 9 & 1) score = MATE_SCORE - ply - random_bits() % (MAX_PLY + 1);
+        if (bits >> 10 & 1) score = -score;
+        if (bits % 64 == 0) search_bit ^= THIS_SEARCH;
+        table_ply = ply;
+        nesting++;
+        table_entry(hash, lock, &there);
+        nesting--;
+        found[there]++;
+        table_store(hash, ply, depth, BOUNDS[random_bits() % 3], random_bits(), score);
+        check_table();
+    }
+    printf("%d stores agree, %d replace the same position\n", count, found[1]);
+}
+
+/* ---- what the search asks of a node ---- */
+
+/* The routines that answer yes or no about pos. */
+static bool answered(int routine, bool right)
+{
+    if (present(routine)) {
+        run(routine, pos, ANY, ANY, ANY);
+        check_carry(routine, pos, right, right ? "no, not yes" : "yes, not no");
+    }
+    return right;
+}
+
+/* The image may have less storage than the model. If its storage has no such place, another is asked
+ * about. */
+static bool has_room(uint16_t start)
+{
+    int first = start <= storage_size ? start : (int)(random_bits() % (storage_size + 1));
+    uint16_t end = at.storage_from + first;
+
+    if (present(HAS_ROOM)) {
+        load_state(pos);
+        cpu.mem[at.end] = end;
+        cpu.mem[at.end + 1] = end >> 8;
+        snprintf(asked, sizeof asked, "start %d: ", first);
+        answered(HAS_ROOM, model_has_room(first + STORAGE_MOVES - storage_size));
+        check_memory(HAS_ROOM, pos);
+    }
+    return model_has_room(start);
+}
+
+static bool has_piece(void)
+{
+    load_state(pos);
+    *asked = '\0';
+    return answered(HAS_PIECE, model_has_piece());
+}
+
+static bool fifty_out_of_reach(void)
+{
+    load_state(pos);
+    *asked = '\0';
+    return answered(FIFTY_OUT_OF_REACH, model_fifty_out_of_reach());
+}
+
+/* evaluate runs on into evaluate_net, which is measured by itself: what is counted here is the
+ * rest, the test for a bare king and what follows from it. */
+static int16_t evaluate(void)
+{
+    uint64_t net = routines[EVALUATE_NET].cycles;
+    int16_t score = model_evaluate(), got;
+    char what[64];
+
+    if (!following || !present(EVALUATE)) return score;
+    load_state(pos);
+    *asked = '\0';
+    run(EVALUATE, pos, ANY, ANY, ANY);
+    routines[EVALUATE].cycles -= routines[EVALUATE_NET].cycles - net;
+    check_memory(EVALUATE, pos);
+    got = cpu.a | cpu.x << 8;
+    snprintf(what, sizeof what, "score %d, not %d", got, score);
+    if (got != score) wrong(EVALUATE, pos, what);
+    return score;
+}
+
+/* Every start of a list of moves, and every clock at every ply. */
+static void check_limits(char *const *fens, int count)
+{
+    int rooms = 0;
+
+    for (int i = 0; i < count; i++) {
+        Position p;
+        if (!pos_from_fen(&p, fens[i])) fail("bad position: %s", fens[i]);
+        pos = &p;
+        for (int start = 0; start <= storage_size; start++) rooms += has_room(start);
+        has_piece();
+        for (int clock = 0; clock < 256; clock++)
+            for (int ply = 0; ply <= MAX_PLY; ply++) {
+                p.halfmove = clock;
+                p.ply = ply;
+                fifty_out_of_reach();
+            }
+        printf("room from %d starts of %d\n", rooms, storage_size + 1);
+        rooms = 0;
+    }
+}
+
 /* At the root, before its node is opened, so that the arrays of the node and the move storage
  * are free: takes all moves of the position with a history full of equals, and adds to a history
  * that is nearly full. */
@@ -1061,6 +1347,8 @@ static void check_order(void)
     static uint8_t kept[6][128];
     int n;
 
+    has_piece();
+    has_room(random_bits() % (STORAGE_MOVES + 1));
     memcpy(kept, refuted, sizeof kept);
     for (int i = 0; i < 768; i++) refuted[i >> 7][i & 127] = random_bits() % 8 ? 0 : random_bits() % 4;
     node.losing[0] = random_bits() % 100;
@@ -1188,7 +1476,7 @@ static void search_line(char *line, uint32_t nodes, uint64_t *searched)
         last[0] = cut_word(line);
         if (!strcmp(moves, " moves")) *moves = '\0';
     }
-    search_clear();
+    clear_all();
     read_position(&p, line);
     if (last[0]) search(&p, &l, &r);
     for (int i = 0; i < 2 && last[i]; i++) {
@@ -1199,6 +1487,7 @@ static void search_line(char *line, uint32_t nodes, uint64_t *searched)
     counting = true;
     search(&p, &l, &r);
     counting = false;
+    check_table();
     *searched += r.nodes;
 }
 
@@ -1243,6 +1532,7 @@ static void walk(Position *p)
 {
     int steps = 0;
 
+    pos = p;
     while (steps < 100 || p->ply) {
         Move moves[MAX_MOVES], m = 0;
         bool up = p->ply < 14 || (steps < MAX_PLY ? p->ply < MAX_PLY : random_bits() % 32 >= p->ply);
@@ -1257,7 +1547,7 @@ static void walk(Position *p)
         else if (node.move[p->ply - 1]) pos_unmake(p);
         else pos_unmake_null(p);
         pos_is_repetition(p);
-        if (random_bits() % 2) evaluate_both(p);
+        if (random_bits() % 2) evaluate();
     }
 }
 
@@ -1375,9 +1665,13 @@ cycle_lines[] = {
     { "ordering", 615,
       1 << MOVE_PSEUDO_LEGAL | 1 << IS_QUIET | 1 << EXCHANGE_OK | 1 << TAKE_BEST_CAPTURE
       | 1 << FIND_BEST_QUIET | 1 << ADD_HISTORY | 1 << HALVE_HISTORY, true },
-    { "pruning", 157, 1 << WINS_TOO_LITTLE, false },
-    { "hash table, repetition", 500 + 193, 1 << IS_REPETITION, false },
-    { "control flow", 1000 - 105 + 10, 0, false },
+    { "delta pruning", 12, 1 << WINS_TOO_LITTLE, true },
+    { "rest of pruning", 157 - 12, 1 << HAS_PIECE | 1 << FIFTY_OUT_OF_REACH, false },
+    { "hash table, repetition", 500 + 193 - 15,
+      1 << IS_REPETITION | 1 << TABLE_FIND | 1 << TABLE_READ | 1 << TABLE_STORE, true },
+    { "bound and window of an entry", 15, 0, false },
+    { "bare-king test", 10, 1 << EVALUATE, true },
+    { "control flow", 1000 - 105, 1 << HAS_ROOM, false },
 };
 
 /* The size table. A part is written when the image has its symbol; "" is not written yet. */
@@ -1390,8 +1684,9 @@ static const struct { const char *name; int estimate; const char *symbol; } size
     { "moves.s", 900, "gen_captures" },
     { "pseudo-legal", 300, "move_pseudo_legal" },
     { "exchange.s", 750, "exchange_ok" },
-    { "search.s, table.s", 2900, "" },
-    { "bareking.s", 300, "" },
+    { "table.s", 300, "table_find" },       /* the plan has 2,900 for both */
+    { "search.s", 2900 - 300, "" },
+    { "bareking.s", 300, "has_room" },
     { "api.s, fen.s", 1350, "" },
     { "book.s", 100, "" },
     { "jump table, header, parameters", 128, "" },
@@ -1456,20 +1751,26 @@ int main(int argc, char **argv)
     }
     bool games = !projecting && argc == 4 && !strcmp(argv[2], "games");
     bool counts = argc > 4 && !strcmp(argv[2], "perft");
+    bool stores = !projecting && argc == 4 && !strcmp(argv[2], "table");
+    bool limits = argc > 3 && !strcmp(argv[2], "limits");
+    bool alone = games || counts || stores || limits;
     uint64_t searched = 0;
     int positions = 0;
     double all = 0;
 
-    if (argc != 4 && !counts) {
+    if (argc != 4 && !alone) {
         fprintf(stderr, "usage: shadow IMAGE POSITIONS NODES | shadow IMAGE games COUNT"
                         " | shadow IMAGE perft DEPTH FEN...\n"
+                        "       shadow IMAGE table COUNT | shadow IMAGE limits FEN...\n"
                         "       shadow --project IMAGE POSITIONS NODES\n");
         return 2;
     }
     read_symbols(argv[1]);
     find_layout();
+    if (symbol("TT_KB") * 128 != TT_ENTRIES)
+        fail("the image has a table of %d KB, this shadow one of %d", symbol("TT_KB"), TT_ENTRIES / 128);
     cpu.write_hook = log_write;
-    for (int pass = 0; pass < (games || counts ? 1 : 2); pass++) {
+    for (int pass = 0; pass < (alone ? 1 : 2); pass++) {
         fill = pass ? 0x55 : 0xAA;
         load_image(argv[1]);
         if (!pass) {
@@ -1480,10 +1781,12 @@ int main(int argc, char **argv)
         }
         if (games) play_games(argv[1], number(argv[3]));
         else if (counts) count_positions(number(argv[3]), argv + 4, argc - 4);
+        else if (stores) check_stores(number(argv[3]));
+        else if (limits) check_limits(argv + 3, argc - 3);
         else search_file(argv[2], number(argv[3]), &positions, &searched);
     }
     if (!checks) fail("nothing was checked");
-    if (games || counts) {
+    if (alone) {
         printf("most cycles of a call:");
         for (int i = 0; i < ROUTINES; i++) printf(" %s %u", routines[i].name, routines[i].most);
         puts("");

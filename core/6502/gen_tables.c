@@ -219,6 +219,27 @@ static int product(int v, int centre, int low)
     return PRODUCT[127 + a + v] - PRODUCT[127 + a - v];
 }
 
+/* Against a bare king the search adds or subtracts up to 768, and the model limits the network's score
+ * before that so that the sum stays within 10,000. The 6502 has no such limit: the score is never
+ * so great, whatever the units are. */
+static void check_score(void)
+{
+    enum { MOST = 10000 - 768 };
+    int least = OUTPUT_BIAS, most = OUTPUT_BIAS;
+
+    for (int i = 0; i < 16; i++) {
+        int v = OUTPUT[i / 8][i % 8], low = 0, high = 0;
+        for (int a = 0; a <= 127; a++) {
+            int term = PRODUCT[127 + a + v] - PRODUCT[127 + a - v];
+            if (term < low) low = term;
+            if (term > high) high = term;
+        }
+        least += low;
+        most += high;
+    }
+    if (least < -MOST || most > MOST) fail("a score may be too great to add to against a bare king");
+}
+
 /* One table for all outputs with the same factor and centre. */
 static void print_products(bool whole)
 {
@@ -346,6 +367,7 @@ int main(int argc, char **argv)
     }
 
     check_updates();
+    check_score();
     fill_joined();
     puts("; Written by gen_tables.c.\n        .section .rodata.joined,\"a\"\n        .p2align 8");
     print_bytes("JOINED", joined, 256);

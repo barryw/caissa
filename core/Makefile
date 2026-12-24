@@ -89,7 +89,7 @@ STORAGE_MOVES := 448
 ASM := 6502
 IMAGE := build/6502
 CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
-CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange tables)
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking tables)
 
 .PHONY: core-image FORCE
 core-image: $(IMAGE)/core.bin
@@ -130,19 +130,25 @@ $(IMAGE)/core.bin: $(IMAGE)/core.elf
 	$(MOS)/llvm-nm $< | sort -u > $(IMAGE)/core.sym
 	$(MOS)/llvm-objcopy -O binary $< $@
 
+# shadow is for an image with TT_KB=4; its table is the model's, so the other sizes have their own.
+SHADOWS := build/6502/shadow build/6502/shadow-tt0 build/6502/shadow-tt2
+build/6502/shadow-tt0: TABLE := $(SIZE_tt0)
+build/6502/shadow-tt2: TABLE := $(SIZE_tt256)
 SIM := 6502/sim/nmos6502.c ../tools/fast6502_bridge/cpu6502.c
 # The core has the network of net8, so shadow is built with it whatever EVAL is.
 ifeq ($(EVAL),net8)
 # search.c with other names for the static functions that shadow wraps, where they are defined.
-SHADOWED := is_quiet|take_best_capture|wins_too_little|find_best_quiet|add_history|halve_history
+SHADOWED := is_quiet|take_best_capture|wins_too_little|find_best_quiet|add_history|halve_history|table_entry|table_store|evaluate|has_room|has_piece|fifty_out_of_reach
 build/6502/search_for_shadow.c: model/search.c Makefile
 	@mkdir -p $(@D)
-	sed -E 's/^(static [a-zA-Z]+) ($(SHADOWED))\(/\1 model_\2(/' $< > $@.tmp && mv $@.tmp $@
-build/6502/shadow: 6502/sim/shadow.c 6502/sim/nmos6502.h ../tools/fast6502_bridge/cpu6502.h $(SIM) \
+	sed -E -e 's/^(static [a-zA-Z0-9_]+ \*?)($(SHADOWED))\(/\1model_\2(/' \
+	    -e 's/^\} TableEntry;$$/& static TableEntry *table_entry(uint32_t, uint8_t *, bool *);/' \
+	    $< > $@.tmp && mv $@.tmp $@
+$(SHADOWS): 6502/sim/shadow.c 6502/sim/nmos6502.h ../tools/fast6502_bridge/cpu6502.h $(SIM) \
                    model/main.c build/6502/search_for_shadow.c $(MODEL_DEPS)
-	$(CC) $(CFLAGS) $(INCLUDES) -Ibuild/6502 -I../tools/fast6502_bridge $< $(SIM) $(SOURCE).c -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) -Ibuild/6502 -I../tools/fast6502_bridge $(TABLE) $< $(SIM) $(SOURCE).c -o $@
 else
-build/6502/shadow: FORCE
+$(SHADOWS): FORCE
 	@$(MAKE) --no-print-directory EVAL=net8 $@
 endif
 

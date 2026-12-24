@@ -19,7 +19,8 @@ POSITIONS = (CORE / "6502/timing/positions.txt").read_text().splitlines()
 ROUTINES = ("move_legal", "in_check_after", "in_check", "gen_captures",
             "gen_quiets", "make", "unmake", "make_null", "unmake_null", "is_repetition",
             "evaluate_net", "move_pseudo_legal", "is_quiet", "exchange_ok", "take_best_capture",
-            "wins_too_little", "find_best_quiet", "add_history", "halve_history")
+            "wins_too_little", "find_best_quiet", "add_history", "halve_history", "table_find",
+            "table_read", "table_store", "evaluate", "has_room", "has_piece", "fifty_out_of_reach")
 OUTSIDE_SEARCH = ("attack_scan", "commit", "eval_reset")
 
 
@@ -111,13 +112,41 @@ def crowded(count, seed):
     return lines
 
 
+# What stands beside a king that meets a bare one: first all that cannot mate, then what can. Bishops
+# are L and D for the colour of their square.
+AGAINST_BARE = ["", "N", "L", "D", "NN", "LL", "DDD",
+                "NNN", "NNNN", "LN", "DDN", "LNN", "LD", "LLD", "P", "R", "Q", "NP", "NNR", "LLQP"]
+
+
+def bare_kings(count, seed):
+    """Random positions with a bare king: each set of pieces in turn, for both sides, either to move."""
+    random = Random(seed)
+    lines = []
+    while len(lines) < count:
+        n = len(lines)
+        strong, turn = bool(n & 1), bool(n & 2)
+        board = chess.Board(None)
+        squares = random.sample(chess.SQUARES, 64)
+        for kind in "k" + "K" + AGAINST_BARE[n // 4 % len(AGAINST_BARE)]:
+            fits = {"L": lambda s: chess.BB_LIGHT_SQUARES >> s & 1, "D": lambda s: chess.BB_DARK_SQUARES >> s & 1,
+                    "P": lambda s: 0 < chess.square_rank(s) < 7}.get(kind, lambda s: True)
+            square = next(s for s in squares if fits(s))
+            squares.remove(square)
+            piece = chess.PIECE_SYMBOLS.index(kind.lower() if kind not in "LD" else "b")
+            board.set_piece_at(square, chess.Piece(piece, strong ^ (kind == "k")))
+        board.turn = turn
+        if not board.was_into_check() and chess.square_distance(board.king(True), board.king(False)) > 1:
+            lines.append(f"fen {board.fen()}")
+    return lines
+
+
 def make(*arguments):
     return subprocess.run(["make", "-s", "-C", str(CORE), "EVAL=net8", *map(str, arguments)],
                           capture_output=True, text=True)
 
 
-def shadow(image, *arguments):
-    return subprocess.run([BUILD / "shadow", image, *map(str, arguments)],
+def shadow(image, *arguments, program="shadow"):
+    return subprocess.run([BUILD / program, image, *map(str, arguments)],
                           capture_output=True, text=True)
 
 
@@ -183,6 +212,59 @@ def test_random_games_and_perft_and_crowded_positions(image, tmp_path):
     for run in tried:
         assert run.result().returncode == 0, run.result().stderr
         assert "\n500 positions, " in run.result().stdout
+
+
+@pytest.fixture(scope="module")
+def other_tables(image, tmp_path_factory):
+    """By TT_KB: an image and the shadow for it. The one with 2 KB is placed elsewhere too."""
+    elsewhere = ("BASE=0x4000", "WORK=0xC000", "TT=0x1000", "ZP=0x90", "STORAGE_MOVES=330")
+
+    def build(size, *variables):
+        where = tmp_path_factory.mktemp(f"tt{size}")
+        for name in ("gen_tables", "tables.s", "constants.inc"):
+            shutil.copy2(image.parent / name, where)
+        made = make("core-image", f"build/6502/shadow-tt{size}", f"IMAGE={where}", f"TT_KB={size}", *variables)
+        assert made.returncode == 0, made.stdout + made.stderr
+        return f"shadow-tt{size}", where / "core"
+    with ThreadPoolExecutor() as pool:
+        none, small = pool.submit(build, 0), pool.submit(build, 2, *elsewhere)
+        return {0: none.result(), 2: small.result(), 4: ("shadow", image)}
+
+
+@pytest.mark.parametrize("size", [0, 2, 4])
+def test_the_table_is_the_models_after_every_store(other_tables, size):
+    """Random stores to few places, mates of both signs among them, and every look between."""
+    program, image = other_tables[size]
+    result = shadow(image, "table", 5000, program=program)
+    assert result.returncode == 0, result.stderr
+    same = int(re.match(r"5000 stores agree, (\d+) replace the same position", result.stdout)[1])
+    assert same > 500 if size else same == 0
+
+
+def test_a_shadow_for_another_table_is_refused(other_tables):
+    result = shadow(other_tables[0][1], "table", 1)
+    assert result.returncode == 1 and "a table of 0 KB, this shadow one of 4" in result.stderr
+
+
+def test_bare_kings(image, tmp_path):
+    """The root and some moves, so that evaluate sees 500 positions and those after them."""
+    lines = bare_kings(500, 8)
+    (tmp_path / "positions").write_text("\n".join(lines) + "\n")
+    result = shadow(image, tmp_path / "positions", 3)
+    assert result.returncode == 0, result.stderr
+    assert "\n500 positions, " in result.stdout
+    assert re.search(r"^evaluate  ", result.stdout, re.M)
+
+
+def test_room_and_the_fifty_moves(image):
+    """has_room from every start, 0 to 448. The first position has nine queens, two each of the others
+    and a king, the second 8 pawns that can promote."""
+    positions = [MOST_MOVES[4:], "8/PPPPPPPP/8/8/8/k7/8/7K w - - 0 1", "7k/8/K7/8/8/8/pppppppp/8 b - - 0 1",
+                 "k7/pppppppp/8/8/8/8/PPPPPPPP/K7 w - - 0 1"]
+    result = shadow(image, "limits", *positions)
+    assert result.returncode == 0, result.stderr
+    assert re.findall(r"room from (\d+) starts of 449", result.stdout) == [
+        str(448 + 1 - most) for most in (321, 8 + 8 * 12, 8 + 8 * 12, 8 + 8 * 4)]
 
 
 def test_a_wrong_weight_is_noticed(image, tmp_path):
@@ -255,8 +337,10 @@ def test_the_projection_adds_up(image, tmp_path):
     assert total[2] == pytest.approx(sum(left.values()), abs=0.3)
     assert left == pytest.approx({
         "make, unmake, evaluation": 0, "generation, legality, in_check": 0, "ordering": 0,
-        "pruning": 157 - routines["wins_too_little"],
-        "hash table, repetition": 693 - routines["is_repetition"], "control flow": 905}, abs=0.11)
+        "delta pruning": 0,
+        "rest of pruning": 145 - routines["has_piece"] - routines["fifty_out_of_reach"],
+        "hash table, repetition": 0, "bound and window of an entry": 15, "bare-king test": 0,
+        "control flow": 895 - routines["has_room"]}, abs=0.21)
     projected = results["projected cycles per node"]
     assert projected == pytest.approx(total[1] + total[2], abs=0.11)
     assert results["node limit"] == pytest.approx(14_000_000 / projected, abs=1)
@@ -266,10 +350,10 @@ def test_the_projection_adds_up(image, tmp_path):
     written = [line[0] for line in size.values() if not line[-1]]
     assert total[0] == sum(line[0] for line in size.values()) == 11879
     assert total[1] == names["code_end"] - names["image_start"]
-    assert total[2] == 11879 - sum(written) == 4778
-    assert results["projected bytes, estimates as they are"] == total[1] + 4778
+    assert total[2] == 11879 - sum(written) == 4178
+    assert results["projected bytes, estimates as they are"] == total[1] + 4178
     assert results["projected bytes, estimates off as before"] == pytest.approx(
-        total[1] + 4778 * total[1] / sum(written), abs=1)
+        total[1] + 4178 * total[1] / sum(written), abs=1)
 
     # What is not in the image is still to be written.
     copy = altered(image, tmp_path, names["image_start"], 0)
@@ -279,8 +363,9 @@ def test_the_projection_adds_up(image, tmp_path):
     routines, cycles, size, _ = projection(copy, tmp_path / "positions")
     assert cycles["generation, legality, in_check"][2] == pytest.approx(2200 - sum(
         routines[name] for name in ("gen_quiets", "move_legal", "in_check_after", "in_check")), abs=0.3)
-    assert cycles["hash table, repetition"] == [693, 0, 693]
-    assert size["moves.s"] == [900, 900] and size["sum"][2] == 5678
+    assert cycles["hash table, repetition"][2] == pytest.approx(678 - sum(
+        routines[name] for name in ("table_find", "table_read", "table_store")), abs=0.3)
+    assert size["moves.s"] == [900, 900] and size["sum"][2] == 5078
 
 
 # Code put behind a label, the routine it spoils, and what is said of it.
@@ -305,9 +390,9 @@ FAULTS = [
 ]
 
 
-def with_faults(image, where, positions, nodes, file, changes):
-    """What shadow says of the core with each of these changes, old and new text, to a file.
-    Without positions it plays as many games as nodes says."""
+def with_faults(image, where, positions, nodes, file, changes, *arguments):
+    """What shadow says of the core with each of these changes, old and new text, to a file. It searches
+    the positions, or without them plays as many games as nodes says, or does what arguments say."""
     (where / "positions").write_text("\n".join(positions or ()) + "\n")
 
     def run(i):
@@ -322,7 +407,7 @@ def with_faults(image, where, positions, nodes, file, changes):
         (source / file).write_text(text.replace(old, new))
         made = make("core-image", f"ASM={source}", f"IMAGE={built}")
         assert made.returncode == 0, made.stdout + made.stderr
-        return shadow(built / "core", where / "positions" if positions else "games", nodes)
+        return shadow(built / "core", *(arguments or (where / "positions" if positions else "games", nodes)))
     with ThreadPoolExecutor(8) as pool:
         return list(pool.map(run, range(len(changes))))
 
@@ -400,7 +485,7 @@ GAME_FAULTS = [                             # noticed in random games
     ("eval.s", "        sta log_base,x                  ; it is the first, so X < DEEP_PLY\n", "",
      "unmake is wrong"),
     ("eval.s", "        stx deep_from\n", "", "deep_from+0"),
-    ("eval.s", "        cpx deep_from\n        bne still_deep\n", "", "unmake is wrong"),
+    ("eval.s", "        cpx deep_from\n        bne still_deep\n", "", "evaluate_net is wrong"),
     ("eval.s", "        ldx #LAST\n        jsr rebuild\n", "        ldx #LAST-1\n        jsr rebuild\n",
      "evaluate_net is wrong"),
     ("eval.s", "        jsr patch_all\n        lda score\n", "        lda score\n",
@@ -457,6 +542,54 @@ def test_a_wrong_order_is_noticed(image, tmp_path):
             (fault, result.stderr)
 
 
+# The same for the table, in random stores.
+TABLE_FAULTS = [
+    ("        bcc find_other                  ;", "        rts                             ;", "table_find",
+     "not found"),                          # one byte alike in the first place
+    ("        beq 2f                          ; empty", "        ; empty", "table_find", "found, but"),
+    ("        bcc 2f\n        bne 3f\n", "        bcc 2f\n        bcs 3f\n", "table_store", "of entry+"),   # equals
+    ("        eor other_search\n        ora #0xC0\n", "        eor other_search\n", "table_store", "of entry+"),
+    ("        cmp least\n        bcc 9f\n", "", "table_store", "of entry+"),
+    ("        bcc 1f\n        lda #MOST_DEPTH\n", "        bcc 1f\n", "table_store", "of entry+"),
+    ("        eor other_search                ;", "        ;", "table_store", "of entry+"),
+    ("        sta found_score+1\n        .byte 0x2C ", "        sta found_score+1\n        ; ", "table_read",
+     "found_score"),                        # a mate moved the wrong way
+]
+# And for what is asked of the lists, against bare kings or from every start.
+BARE_FAULTS = [
+    ("        adc #1                          ; and the carry", "        ; and the carry", "evaluate", "score "),
+    ("        cmp #0x30                       ;", "        cmp #0x31                       ;", "evaluate",
+     "score "),
+    ("        beq 3f\n", "        bne 3f\n", "evaluate", "score "),
+    ("        cmp #PAWN                       ;", "        cmp #KNIGHT                     ;", "has_piece", ""),
+]
+LIMIT_FAULTS = [
+    ("        lda #12\n", "        lda #13\n", "has_room", "no, not yes"),
+    ("2:      cmp #0x60 ", "2:      cmp #0x70 ", "has_room",
+     "yes, not no"),
+    ("        inc needed+1\n", "", "has_room", "yes, not no"),
+    ("        adc #99-32\n", "        adc #98-32\n", "fifty_out_of_reach", "no, not yes"),
+]
+
+
+def test_a_wrong_table_or_limit_is_noticed(image, tmp_path):
+    groups = [("table.s", TABLE_FAULTS, "table", 5000), ("bareking.s", BARE_FAULTS),
+              ("bareking.s", LIMIT_FAULTS, "limits", "7k/pppppppp/8/8/8/8/PPPPPPPP/K7 b - - 0 1", MOST_MOVES[4:],
+               "8/PPPPPPPP/8/8/8/k7/8/7K w - - 0 1")]
+
+    def run(i):
+        file, faults, *arguments = groups[i]
+        (tmp_path / str(i)).mkdir()
+        return with_faults(image, tmp_path / str(i), bare_kings(80, 9), 1, file,
+                           [fault[:2] for fault in faults], *arguments)
+    with ThreadPoolExecutor() as pool:
+        for (_, faults, *_), results in zip(groups, pool.map(run, range(len(groups)))):
+            for (*fault, routine, what), result in zip(faults, results):
+                assert result.returncode == 1, fault
+                assert f"{routine} is wrong in " in result.stderr and what in result.stderr, \
+                    (fault, result.stderr)
+
+
 def builds(where, image, cases):
     """What make says to each of these, side by side. The tables are the same for all."""
     def build(i):
@@ -480,7 +613,7 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         ("TT=0xC800", "transposition table touches $A000-$BFFF or $D000-$FFFF"),
         ("TT_KB=3", "TT_KB must be 0, 2 or 4"),
         ("WORK=0x8080", "BASE, WORK and TT must begin a page"),
-        ("ZP=0xC0", "zero page ends after $FF"),
+        ("ZP=0xC1", "zero page ends after $FF"),
         ("ZP=0x00", "zero page must begin at $02 or later"),
         ("STORAGE_MOVES=700", "working memory exceeds 4096 bytes"),
         ("STORAGE_MOVES=320", "STORAGE_MOVES must be over 320"),
@@ -499,14 +632,15 @@ def test_weights_that_break_an_assumption_are_refused(tmp_path):
     rows = [[int(n) for n in re.findall(r"-?\d+", row)] for row in re.findall(r"\{(.*?)\}", rows)]
     assert len(rows) == 768 and all(len(row) == 8 for row in rows)
 
-    def refusal(name, changes):
+    def refusal(name, changes, bias=0):
         changed = [list(row) for row in rows]
         for index, value in changes:
             changed[index] = [value] * 8
+        end = tail.replace("OUTPUT_BIAS = ", f"OUTPUT_BIAS = {bias} + ")
         (tmp_path / name).mkdir()
         (tmp_path / name / "net8_weights.h").write_text(
             head + "WEIGHT[768][8] = {\n" + "".join(f"{{{','.join(map(str, row))}}},\n" for row in changed)
-            + "};" + tail)
+            + "};" + end)
         built = subprocess.run(["cc", "-std=c99", f"-I{tmp_path / name}", f"-I{CORE / 'build'}",
                                 CORE / "6502/gen_tables.c", "-o", tmp_path / name / "gen"],
                                capture_output=True, text=True)
@@ -520,6 +654,8 @@ def test_weights_that_break_an_assumption_are_refused(tmp_path):
     pawn, knight, queen = 0, 1, 4
     e5, d5, d6 = 36, 35, 43
     assert refusal("same", []) == (0, "")
+    status, said = refusal("limit", [], -9000)
+    assert status == 1 and "against a bare king" in said
     for name, changes, what in (
             ("range", both(knight, 0, -128), "a weight is -128"),
             ("capture", both(knight, 20, 127) + both(knight, 30, -127), "in a capture"),
@@ -537,7 +673,7 @@ def test_a_region_over_its_limit_does_not_link(image, tmp_path):
         ("attack.s", ".space 14336", "code and fixed tables exceed 14336 bytes"),
         ("attack.s", '.section .eval,"a"\n.space 8193', "evaluation data exceeds 8192 bytes"),
         ("attack.s", "beq move_legal", "R_MOS_PCREL_8 out of range"),
-        ("layout.inc", "zp one_more, 31", "zero page exceeds 96 bytes"),
+        ("layout.inc", "zp one_more, 33", "zero page exceeds 96 bytes"),
     ]
     variables = []
     for i, (file, line, _) in enumerate(cases):
@@ -556,13 +692,11 @@ def test_a_region_over_its_limit_does_not_link(image, tmp_path):
         assert message in said, line
 
 
-def test_the_image_can_be_placed_elsewhere(tmp_path):
-    """Other addresses, the same answers."""
-    made = make("core-image", f"IMAGE={tmp_path}", "BASE=0x4000", "WORK=0xC000", "TT=0x1000",
-                "TT_KB=2", "ZP=0x90", "STORAGE_MOVES=330")
-    assert made.returncode == 0, made.stdout + made.stderr
+def test_the_image_can_be_placed_elsewhere(other_tables, tmp_path):
+    """Other addresses and sizes, the same answers."""
+    program, placed = other_tables[2]
     (tmp_path / "positions").write_text("\n".join(POSITIONS[:4]) + "\n")
-    result = shadow(tmp_path / "core", tmp_path / "positions", 200)
+    result = shadow(placed, tmp_path / "positions", 200, program=program)
     assert result.returncode == 0, result.stderr
-    result = shadow(tmp_path / "core", "games", 5)
+    result = shadow(placed, "games", 5, program=program)
     assert result.returncode == 0, result.stderr

@@ -40,7 +40,7 @@
 
         .text
         .globl update_quiet, update_capture, update_deep, undo_events, leave_deep
-        .globl event, pass_views, eval_reset, evaluate_net, evaluate_ply
+        .globl event, pass_views, eval_reset, evaluate, evaluate_net, evaluate_ply
         .globl evaluate_white, white_end, evaluate_black, black_end
 
 ; ---- update ----
@@ -425,6 +425,15 @@ rebuild_high:                           ; N as in event; Y = place in the row. K
         rts
 
 ; ---- evaluation ----
+
+; What the search takes for the score of a position: the network's, but against a bare king that of
+; evaluate_bare. In and Out as evaluate_net, but it may change all of scratch.
+1:      jmp evaluate_bare
+evaluate:
+        lda others
+        beq 1b
+        lda others+1
+        beq 1b                          ; else on into evaluate_net
 
 ; What the network says of the position, for the side to move.
 ; In:  ply, side, the state of the evaluation. Out: A = score, low byte; X = high byte.

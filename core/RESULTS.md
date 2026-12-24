@@ -1427,3 +1427,76 @@ Before this task the lower projection was 823 over, with 124 bytes free in the s
 
 **Longer runs than the tests make:** 40,001 crowded positions, all 20,882,612 calls agree; all 65,536 move values in each of 182 positions
 for `move_pseudo_legal`; 2,000 games, 554,060 moves.
+
+## 2026-12-24: transposition table and bare-king evaluation in 6502 code
+
+Code: the commit that added this entry, `table.s` and `bareking.s`. Every answer and every changed byte equal the model's:
+
+    make -C core core-image build/6502/shadow
+    core/build/6502/shadow --project core/build/6502/core core/6502/timing/positions.txt 3245
+
+All 160,617,987 calls agree on 200 positions at 3,245 nodes, and all 89,477,972 at 1,750. Cycles at 3,245 nodes:
+
+| Routine | Calls a node | Cycles a call | Cycles a node | the same at 1,750 | Most | Bytes |
+|---|---|---|---|---|---|---|
+| `table_find`, of a probe | 1.001 | 55.6 | 55.6 | 57.0 | 172 | 71 |
+| `table_read` | 0.159 | 93.7 | 14.9 | 17.3 | 123 | 29, and 38 shared with `table_store` |
+| `table_store`, with its own `table_find` | 0.449 | 337.8 | 151.7 | 154.7 | 496 | 163 |
+| `is_repetition`, from before | 1.000 | 46.2 | 46.2 | 47.4 | 723 | |
+| **hash table, repetition, budget 693** | | | **268.4** | **276.4** | | **301** |
+| `evaluate`, without `evaluate_net` | 0.861 | 15.5 | 13.3 | 12.9 | | 11 in `eval.s`, 189 |
+| `has_room` | 0.999 | 26.0 | 25.9 | 25.3 | 883 | 90 |
+| `fifty_out_of_reach` | 0.383 | 25.0 | 9.6 | 8.3 | 25 | 10 |
+| `has_piece` | 0.026 | 109.5 | 2.9 | 2.1 | 234 | 24 |
+
+Most: seen in the searches, 20,000 bare-king and 10,000 crowded positions and 1,000,000 random stores. `evaluate` of a bare king takes up
+to 855, in a deep position about 23,200, most of it in `evaluate_net` as before.
+
+What makes the table fast:
+
+- **A page for each byte of an entry**, not 8 bytes in a row. The hash without its lowest bit is Y, and the two places of a position
+  are the same Y in two halves of the table. A look that finds nothing, 84 of 100, takes 47 cycles with JSR and RTS: one byte of
+  the hash against both places, no pointer.
+- **It does not matter which place is looked at first**, for `table_store` never lets both hold one position.
+- What an entry is worth is its own byte with one bit changed, so entries are compared without taking the byte apart.
+
+The table with 2 KB and without any (`TT_KB` 2 and 0) agrees too, each with a model of its size: 200 positions at 1,750 nodes and
+1,000,000 random stores each. There the table costs 214 and 20 cycles a node.
+
+**The limit on the score against a bare king is not in the 6502 code.** The model limits what the network says to 9,232 on either
+side before it adds up to 768. No position reaches that: whatever its units are, the network of now stays from -1,806 to 1,873.
+`gen_tables` works these bounds out and refuses weights that could go beyond 9,232, which is tested. So there is nothing to test it with
+either.
+
+**Choices, each alone against the final code, 3,245 nodes.** All give the model's answers.
+
+| Variant | Bytes | Cycles a node | |
+|---|---|---|---|
+| a look by the pointer alone, without the first byte compared directly | -11 | +58.2 | can be given back, 529 a 100 bytes |
+| a new entry written from its first byte on, not from the bound back | +8 | -10.1 | not taken |
+| the worth of both places in line | +8 | -9.1 | not taken |
+
+The last two cost about a byte a cycle, but storing is not looking, and bytes are what is short. They are the cheapest speed to buy back.
+
+Not built, estimated:
+
+- In line in the search instead of as calls, each saves 12 cycles a call: `has_room`'s first test, moved there, 12 a node for
+  hardly a byte, `fifty_out_of_reach` 4.6 for about 2, the look that finds nothing 12 for about 25.
+- `has_room` without the count of what the pieces can have, true only if 321 moves fit: about 75 bytes less. That is another search,
+  so the model would have to change first. The count costs 0.9 cycles a node now, so it is seldom asked for.
+
+**Projection: 3,897.8 cycles a node, 3,591 nodes**, before 4,293.7 and 3,260. The gain is the 409 cycles that the target of the table had to spare.
+How the lines changed:
+
+- Pruning is two lines, so that what `wins_too_little` took too much, 11 cycles, is no longer taken from the rest: 12 for it, 145 for the rest.
+- The table's line is written. 15 cycles of it, estimated, are a line of their own: comparing an entry's bound and score with the window, which the search will do.
+- The test for a bare king, 10, has its own line, out of control flow. The 3.3 more are the bare kings among the positions.
+- `has_room` is charged to control flow, `has_piece` and `fifty_out_of_reach` to the rest of pruning.
+- In the table of sizes, `table.s` has 300 of the 2,900 the plan had for it and `search.s` together. The plan gives no split.
+
+**Size: 11,123 bytes of 14,336 in the code region**, before 10,611. Of these 131 are free before the page of `JOINED`. With the estimates of
+the rest, 4,178, it comes to 15,301, 965 over; if those 131 are filled, 834. By the plan's formula 17,158. The new code is 625 bytes; `has_room`, `has_piece` and
+`fifty_out_of_reach`, 124 of them, are part of what the plan had for `search.s`.
+
+**Working memory:** one byte more, `other_search`, which tells the entries of this search from those of the one before. `node_move_from`, `node_move_to` and
+`node_depth` are the next 96 bytes of `node_arrays`. **Zero page:** two bytes less, as the table needs one pointer: 64 of 96.

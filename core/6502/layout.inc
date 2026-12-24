@@ -46,7 +46,7 @@
         zp end, 2               ; where the next move goes: its address in storage_from
         zp losing, 2            ; the node's first move not yet tried: its address in storage_from
         zp storage_ptr, 4
-        zp table_ptr, 4
+        zp table_ptr, 2         ; the entry that table_find found: see table.s
         zp nodes, 4
         zp dispatch, 2
         zp poll, 1
@@ -116,7 +116,11 @@
         .set list_piece, list_sq+17
         .set BLACK_LIST, 34
         .set fullmove, WORK+0xFF8
-        .set work_end, WORK+0xFFA       ; 6 bytes are free
+; Lasts from one search to the next: 0x20 or 0, in turn, what the entries of the search before
+; have in bit 5 of their bound. It is the model's search_bit with that bit changed, so a new
+; game begins with 0x20.
+        .set other_search, WORK+0xFFA
+        .set work_end, WORK+0xFFB       ; 5 bytes are free
 
         .macro work name, size
         .set \name, work_next
@@ -173,6 +177,9 @@
         .set node_alpha_high, node_alpha_low+32
         .set node_best_low, node_alpha_low+64
         .set node_best_high, node_alpha_low+96
+        .set node_move_from, node_alpha_low+128 ; the model's best_move
+        .set node_move_to, node_alpha_low+160
+        .set node_depth, node_alpha_low+192
         work node_arrays, 832
         work zp_exchange, 96
 ; Hashes of earlier positions and, at GAME_PLIES+ply, of the one on the board: a plane for
@@ -190,6 +197,16 @@
         .endif
         .if work_next > list_sq
         .error "working memory exceeds 4096 bytes"
+        .endif
+
+; ---- transposition table ----
+
+; The two places of every position: see table.s.
+        .set table_first, TT
+        .if TT_KB == 4
+        .set table_second, TT+0x800
+        .else
+        .set table_second, TT+0x80
         .endif
 
 ; ---- what joins two squares ----
