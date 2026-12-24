@@ -187,13 +187,13 @@ def test_the_projection_adds_up(image, tmp_path):
     routines, cycles, size, results = projection(image, tmp_path / "positions")
     assert {*routines} == {*ROUTINES, *OUTSIDE_SEARCH}
     total, left = cycles.pop("sum"), {name: line[2] for name, line in cycles.items()}
-    assert total[0] == sum(line[0] for line in cycles.values()) == 7620
+    assert total[0] == sum(line[0] for line in cycles.values()) == 7600
     assert total[1] == pytest.approx(sum(routines.values()), abs=1)
     assert total[2] == pytest.approx(sum(left.values()), abs=0.3)
     assert left == pytest.approx({
-        "make, unmake, evaluation": 0, "generation, legality, in_check": 0, "ordering": 800,
-        "pruning": 90,
-        "hash table, repetition": 500 - routines["is_repetition"], "control flow": 1000}, abs=0.11)
+        "make, unmake, evaluation": 0, "generation, legality, in_check": 0, "ordering": 615,
+        "pruning": 157,
+        "hash table, repetition": 693 - routines["is_repetition"], "control flow": 905}, abs=0.11)
     projected = results["projected cycles per node"]
     assert projected == pytest.approx(total[1] + total[2], abs=0.11)
     assert results["node limit"] == pytest.approx(14_000_000 / projected, abs=1)
@@ -216,7 +216,7 @@ def test_the_projection_adds_up(image, tmp_path):
     routines, cycles, size, _ = projection(copy, tmp_path / "positions")
     assert cycles["generation, legality, in_check"][2] == pytest.approx(2200 - sum(
         routines[name] for name in ("gen_quiets", "move_legal", "in_check_after", "in_check")), abs=0.3)
-    assert cycles["hash table, repetition"] == [500, 0, 500]
+    assert cycles["hash table, repetition"] == [693, 0, 693]
     assert size["moves.s"] == [900, 900] and size["sum"][2] == 6728
 
 

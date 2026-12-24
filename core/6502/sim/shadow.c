@@ -1040,7 +1040,10 @@ static void count_positions(int depth, char *const *fens, int count)
 
 enum { MOVE_CYCLES = 14000000, CODE_LIMIT = 14336 };
 
-/* The budgets of the plan. A routine is measured in the line that planned for it. When all the
+/* The budgets of the plan, but for the unwritten lines: those are now operations a node of the
+ * search of 2026-12-24 times the cycles assumed for each, as listed in RESULTS.md. The table and
+ * control flow had targets, not counts; they keep them, plus or minus what the search changed.
+ * A routine is measured in the line that planned for it. When all the
  * routines of a line are in the image and nothing else belongs to it, the line is written and
  * nothing is left of its budget; until then what they do not use of it is still to come. */
 static const struct { const char *name; int budget; uint32_t routines; bool all_listed; }
@@ -1049,10 +1052,10 @@ cycle_lines[] = {
       BOTH_WAYS | PASSES | 1 << EVAL_RESET | 1 << EVALUATE_NET, true },
     { "generation, legality, in_check", 2200,
       1 << GEN_CAPTURES | 1 << GEN_QUIETS | 1 << MOVE_LEGAL | 1 << IN_CHECK_AFTER | 1 << IN_CHECK, true },
-    { "ordering", 800, 0, false },
-    { "pruning", 90, 0, false },    /* 340 in the plan, with tests for checks and repetitions */
-    { "hash table, repetition", 500, 1 << IS_REPETITION, false },
-    { "control flow", 1000, 0, false },
+    { "ordering", 615, 0, false },
+    { "pruning", 157, 0, false },
+    { "hash table, repetition", 500 + 193, 1 << IS_REPETITION, false },
+    { "control flow", 1000 - 105 + 10, 0, false },
 };
 
 /* The size table. A part is written when the image has its symbol; "" is not written yet. */
