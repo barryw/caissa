@@ -89,7 +89,7 @@ def test_a_stop_after_some_cycles(image, position):
         for move in position.split()[2:]:
             board.push_uci(move)
     for limit, answer in zip(limits, answers):
-        assert 0 <= int(answer[9]) - limit <= 100000, answer
+        assert 0 <= int(answer[9]) - limit <= (100000 if limit < 100000 else 50000), answer
         board.parse_uci(answer[1])                  # raises if it is not legal
 
 
