@@ -38,11 +38,9 @@ move_pseudo_legal:
         and #0x77
         sta mv_to
         tay
-        lda mv_from
-        tax
-        and #0x88
-        bne pseudo_no
-        lda board,x
+        ldx mv_from
+        bmi pseudo_no
+        lda board,x                     ; off the board it is a slot, no piece of either side
         eor side
         beq pseudo_no                   ; White, no piece
         cmp #KING+1
@@ -171,8 +169,9 @@ pseudo_castling:
         cmp #0xFF                       ; the carry is set if nothing stands there
         rts
 
-; Is a pseudo-legal move quiet, one that gen_quiets makes? From an empty square: yes, if to one.
-; In:  mv_from, mv_to, ep, board.
+; Is a move quiet, one that gen_quiets makes? Any move from the hash table will do, for it need not be
+; pseudo-legal here: from an empty square to another the answer is yes.
+; In:  mv_from; mv_to, which must be set: a move from the table brings only mv_code; ep, board.
 ; Out: carry set = yes. Changes A, X, Y.
 is_quiet:
         ldy mv_to
@@ -468,7 +467,7 @@ STEPS:
         .set index, scratch+7
         .set code, scratch+7            ; the move's to byte
 
-        .macro open_list                ; A = last; the carry is set
+        .macro open_list                ; A = last
         lda losing
         clc
         adc #<STORAGE_MOVES

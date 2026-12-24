@@ -1407,6 +1407,7 @@ What makes it fast:
 |---|---|---|---|---|
 | quiet moves read through zero page pointers, not patched addresses | -33 | +9.8 | 30 | can be given back |
 | the start of both selections as a subroutine | -12 | +9.4 | 78 | can be given back |
+| no test for the first rank before `is_home` in `exchange_home` | -6 | +5.2 | 87 | can be given back |
 | the gap filled also when the last move is taken | -4 | +6.6 | 165 | can be given back |
 | no early no after the first attacker | -14 | +39.1 | 279 | can be given back |
 | taking the quiet move in line | +36 | -2.8 | | 13 bytes a cycle, over the limit of 10: not taken |

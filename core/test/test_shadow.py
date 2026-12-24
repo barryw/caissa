@@ -81,7 +81,9 @@ MOST_MOVES = "fen R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1"      # 2
 # Where it matters which of two equal pieces captures first; 3 in 40,000 of the random ones.
 EQUALS = ["fen n7/1p2nb1p/1NrrB2k/3p2N1/p7/2PP1BK1/2R5/8 w - - 0 1",
           "fen 7Q/2R5/2q1b1P1/2N2p2/2r5/P1P5/kpQK1B1p/2rb4 b - - 0 1",
-          "fen 8/r3p3/1k4bp/R2BpBP1/K2PP1q1/3n2n1/2P2bN1/3N4 b - - 1 1"]
+          "fen 8/r3p3/1k4bp/R2BpBP1/K2PP1q1/3n2n1/2P2bN1/3N4 b - - 1 1",
+          # On d8 one white pawn recaptures and promotes, and later so does the other.
+          "fen 1rQQ2rR/1pPKPn2/1PNP4/2P5/2R3N1/2b4B/8/2k5 b - - 0 1"]
 
 
 def crowded(count, seed):
@@ -165,7 +167,7 @@ def test_random_games_and_perft_and_crowded_positions(image, tmp_path):
     with ThreadPoolExecutor() as pool:
         played = pool.submit(shadow, image, "games", 200)
         counted = pool.submit(shadow, image, "perft", 3, *expected)
-        lines = [MOST_MOVES] + EQUALS + crowded(1996, 6)
+        lines = [MOST_MOVES] + EQUALS + crowded(1995, 6)
         tried = []
         for i in range(4):
             (tmp_path / str(i)).write_text("\n".join(lines[i::4]) + "\n")
@@ -428,6 +430,8 @@ ORDER_FAULTS = [
     ("        cpx ep\n        beq exchange_yes\n", "", "exchange_ok", "called losing"),
     ("        beq exchange_long               ; else", "        ; else", "exchange_ok",
      "called losing"),                      # no pawn promotes, at the first recapture
+    ("6:      jsr is_home\n        bne exchange_good\n", "6:      jmp exchange_good\n", "exchange_ok",
+     "g8d8: not called losing"),            # nor at a later one
     ("        beq 1f                          ; equals", "        ; equals", "exchange_ok", "called"),
     ("        eor #KING+BLACK\n", "        eor #QUEEN+BLACK\n", "exchange_ok", "it left 05"),
     ("        lda #NONE\n        pha\n        lda mv_from\n        pha\n",
