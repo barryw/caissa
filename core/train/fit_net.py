@@ -11,8 +11,10 @@ so that centipawns mean the same for both.
 Weights are kept within the range of 8 bits during training and rounded at the end.
 """
 import argparse
+import ctypes
 import re
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -95,30 +97,55 @@ def limit(net):
     np.clip(net.c, -BIAS_LIMIT / SCALE, BIAS_LIMIT / SCALE, out=net.c)
 
 
+def fast_gradient():
+    """gradient() of gradient.c, built when it is older than its source."""
+    source = Path(__file__).with_name("gradient.c")
+    library = source.parents[1] / "build" / "gradient.dylib"
+    if not library.exists() or library.stat().st_mtime < source.stat().st_mtime:
+        library.parent.mkdir(exist_ok=True)
+        subprocess.run(["cc", "-O3", "-ffast-math", "-mcpu=native", "-Wall", "-Wextra", "-shared",
+                        source, "-o", library], check=True)
+    function = ctypes.CDLL(str(library)).gradient
+    function.restype = None
+    function.argtypes = [ctypes.c_int, ctypes.c_int] + [
+        np.ctypeslib.ndpointer(kind, flags="C") for kind in
+        (dataset.RECORD, np.float32, np.int64, np.uint8, np.float32, np.float32)]
+    return function
+
+
+def flat(net):
+    return np.concatenate([np.ravel(p) for p in net]).astype(np.float32)
+
+
+def views(values, hidden):
+    """The Net whose arrays lie in the vector values."""
+    w, b, v, c = np.split(values, np.cumsum([768 * hidden, hidden, 2 * hidden]))
+    return Net(w.reshape(768, hidden), b, v, c.reshape(()))
+
+
 def train(records, target, hidden, epochs, batch, rate, seed, report=None):
     """target is from White's view. Half of the positions of a batch, drawn anew each
     time, are flipped left to right: apart from castling the rules stay the same, and
     a network sees twice the positions, so it learns less of single games by heart.
     report(epoch, net) is called after each epoch."""
     rng = np.random.default_rng(seed)
-    net = start(hidden, rng)
-    mean, square = ([np.zeros_like(p) for p in net] for _ in range(2))
+    gradient = fast_gradient()
+    values = flat(start(hidden, rng))
+    net, g = views(values, hidden), np.empty_like(values)
+    records = np.ascontiguousarray(records)
+    own = np.where(records["side"] == 1, 1 - target, target).astype(np.float32)
+    mean, square = np.zeros_like(values), np.zeros_like(values)
     steps, step = epochs * (len(records) // batch), 0
     for epoch in range(epochs):
         order = rng.permutation(len(records))
         for first in range(0, len(records) - batch + 1, batch):
-            chosen = order[first:first + batch]
-            some, black = records[chosen], records["side"][chosen] == 1
-            t = target[chosen]
-            x, flipped = inputs(some["board"]), rng.random(batch) < .5
-            x[flipped] = x[flipped].reshape(-1, 96, 8)[:, :, ::-1].reshape(-1, 768)
-            _, gradient = loss_and_gradient(net, x, black, np.where(black, 1 - t, t))
+            gradient(hidden, batch, records, own, order[first:first + batch],
+                     rng.integers(0, 2, batch, np.uint8), values, g)
             now = rate * (1 + np.cos(np.pi * step / steps)) / 2
             step += 1
-            for p, g, m, s in zip(net, gradient, mean, square):
-                m += .1 * (g - m)
-                s += .001 * (g * g - s)
-                p -= now * (m / (1 - .9 ** step)) / (np.sqrt(s / (1 - .999 ** step)) + 1e-8)
+            mean += .1 * (g - mean)
+            square += .001 * (g * g - square)
+            values -= now * (mean / (1 - .9 ** step)) / (np.sqrt(square / (1 - .999 ** step)) + 1e-8)
             limit(net)
         if report:
             report(epoch, net)
@@ -191,6 +218,12 @@ def header(weights, comment):
     return "\n".join(lines) + "\n"
 
 
+def read_comment(path):
+    """The comment that header() was given."""
+    lines = Path(path).read_text().split("*/")[0].split("\n")[2:-2]
+    return [line[3:] for line in lines]
+
+
 def read_header(path):
     """The Weights in a header that header() wrote."""
     text = re.sub(r"/\*.*?\*/", "", Path(path).read_text(), flags=re.S)
@@ -213,17 +246,21 @@ def main():
     parser.add_argument("--batch", type=int, default=1024)
     parser.add_argument("--rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=1, help="of the first weights and the order")
+    parser.add_argument("--share", type=float, default=.4,
+                        help="of the result in the target; the rest is the search score")
     args = parser.parse_args()
 
     records, validation = map(contested, dataset.split(dataset.load(args.data), SPLIT_SEED))
     parts = []
     for r in (records, validation):
-        t = targets(r, SCALE).astype(np.float32)
+        t = targets(r, SCALE, args.share).astype(np.float32)
         parts.append((r, t, np.where(r["side"] == 1, 1 - t, t)))
     print(f"{len(records)} + {len(validation)} positions; "
           f"best scale of the scores {best_scale(validation)}", flush=True)
 
     def report(epoch, net):
+        if (epoch + 1) % 5:
+            return
         loss = log_loss(predict(net, validation), parts[1][2])
         print(f"epoch {epoch + 1}: validation loss {loss:.5f}", flush=True)
 

@@ -3,7 +3,7 @@
     make_openings.py NAME COUNT
 
 The sets were made in this order: openings_tune.txt 400, openings_final.txt 600,
-openings_selfplay.txt 4000, openings_asm.txt 400. Each continues the same
+openings_selfplay.txt 4000, openings_asm.txt 400, openings_strength.txt 2000. Each continues the same
 random stream, leaving out every position that ends an opening of a set already
 in this directory. A set that exists is never written again: results refer to
 its lines by number.

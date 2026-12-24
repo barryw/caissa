@@ -109,9 +109,9 @@ def best_scale(records):
     return int(scales[best])
 
 
-def targets(records, scale):
-    return (RESULT_SHARE * records["result"] / 2
-            + (1 - RESULT_SHARE) * sigmoid(records["score"] / scale))
+def targets(records, scale, share=RESULT_SHARE):
+    return (share * records["result"] / 2
+            + (1 - share) * sigmoid(records["score"] / scale))
 
 
 def penalty(groups, ridge):

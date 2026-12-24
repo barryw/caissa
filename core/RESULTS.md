@@ -951,3 +951,165 @@ shrinks, and that helps only if the regions' limits are moved. One set without o
 
 **New openings:** `match/openings_asm.txt`, 400 lines, by `make_openings.py openings_asm.txt 400`. No
 final position is in another set. None has been played.
+
+## 2026-12-24: stronger `net8` weights from self-play
+
+Code: the commit that added this entry. Shape and arithmetic of `net8` are unchanged; so is every file
+of the engine but `net8_weights.h`. All matches are at 2,865 nodes per move. Three sets of openings:
+
+- **SPRT**: `openings_selfplay.txt` from offset 0, `--sprt 0 10`, at most 8,000 games. Only this accepts
+  a net; undecided is a rejection.
+- **Screening**: `build/strength/openings_screen.txt`, 10,000 random lines of `candidates()` in
+  `make_openings.py` with seed 77, none in another set, not filtered for balance. Fixed lengths from
+  offset 0. It chooses what goes on, and accepts nothing.
+- **Confirmation**: `openings_strength.txt`, new, 2,000 lines by `make_openings.py`, openings 0 to 999,
+  played once, by the final net.
+
+`base` is the engine of commit `8cd5bf7`. Matches and data generation used a build of the same sources
+with `-O3 -mcpu=native -flto` and a profile, a fifth faster; 200 games of `model gen` are the same to
+the byte.
+
+### What was wrong with the weights before
+
+Loss 0.47662, as integers 0.47666, on its 895,692 validation positions; 0.47364 and 0.47368 in training.
+
+| Suspected | Found |
+|---|---|
+| rounding to integers | costs 0.00004: no |
+| too few positions | with 13.7 million the losses in training and validation are the same (0.4792, 0.4794) |
+| no input for the phase | by material, pieces other than pawns counted 1, 1, 2, 4: the best factor on the score is 1.00 to 1.05 everywhere, only with no pieces left (0.4% of the positions) 1.40. No |
+| age of the data | games of the engine before the finished search, at 1,000 nodes: yes |
+| 0.7 of the target is the game's result | too much: see below |
+
+### Training
+
+`fit_net.py` now gets its gradient from `gradient.c`, which adds up the few pieces on each board
+instead of multiplying dense inputs. 6.5 million positions take 6 seconds an epoch. A test compares it
+with the plain gradient, which the finite differences check. The validation loss of the old recipe is
+the same (0.47679 against 0.47662, other random numbers).
+
+`port_net.py` fits a trained net to the 6502 core. Of the first nets, most were refused by `gen_tables.c`
+(tables of products over the limit, 12 to 15 overflows in a promotion) or did not link (branches of
+`eval.s` out of range, as code for overflows depends on the units). It orders the units, merges
+outputs of nearly the same size and moves a few weights on the squares of a promotion. The loss changes
+by at most 0.00004.
+
+`tune_net.py` moves a trained net by simultaneous perturbation on games against itself: 88 offsets,
+one for each piece, owner and unit on all squares, and the output bias.
+
+Data, `model gen SEED 5000 2865 OUT` unless noted, positions after leaving out bare kings:
+
+| Set | Player | Seeds | Games | Positions, training + validation |
+|---|---|---|---|---|
+| A | base | 2001-2016 | 80,000 | 5,687,111 + 626,938 |
+| B | g1 | 2101-2124 | 120,000 | the first 16 files: 5,650,935 + 628,597 |
+| C | g1, 10,000 nodes | 2201-2216 | 40,000 | 2,911,372 + 321,741 |
+| leaves | base | 3001-3008 | 20,000 | 2,234,466 + 255,941 |
+| old | earlier entries | 1701-1716, 1601-1608 | 120,000 | 8,008,464 + 895,692 |
+
+Leaves are positions drawn at random from those the search gives to `eval()`, each with the score of a
+search of 2,865 nodes and no result.
+
+### Candidates
+
+8 units, 40 epochs, seed 2, rate 0.001, batches of 1,024 unless noted. "Share" is that of the result in
+the target. The loss is on the net's own validation positions and target, as integers, so rows with
+different data or share cannot be compared.
+
+| Net | Data | Change | Validation loss | Screening against | W | D | L | Score | Elo |
+|---|---|---|---|---|---|---|---|---|---|
+| old-share1.0 | old | share 1.0 | 0.46960 | base | 1,508 | 465 | 2,027 | 43.5% | -45 |
+| old-share0.7 | old | none: the recipe before | 0.47685 | base | 1,737 | 439 | 1,824 | 48.9% | -8 |
+| old-share0.4 | old | share 0.4 | 0.48349 | base | 1,791 | 511 | 1,698 | 51.2% | +8 |
+| old-share0.1 | old | share 0.1 | 0.48982 | base | 1,754 | 520 | 1,726 | 50.3% | +2 |
+| g1only | A | share 0.4 | 0.47418 | base | 1,951 | 480 | 1,569 | 54.8% | +33 |
+| **g1** | A, old | share 0.4 | 0.47941 | base | 1,982 | 534 | 1,484 | 56.2% | +43 |
+| leaves only | leaves | scores only | 0.39670 | base | 1,502 | 436 | 2,062 | 43.0% | -49 |
+| with leaves | A, leaves | share 0.4 | 0.45218 | base | 1,951 | 490 | 1,559 | 54.9% | +34 |
+| g1, squares | A, old | squared error, not cross-entropy | 0.48019 | g1 | 2,630 | 811 | 2,559 | 50.6% | +4 |
+| g1, 0.55 | A, old | share 0.55 | 0.47563 | g1 | 2,583 | 764 | 2,653 | 49.4% | -4 |
+| g1, up to 800 | A, old | no position with a score over 800 | 0.48022 | g1 | 2,504 | 746 | 2,750 | 47.9% | -14 |
+| g1, seed 1 | A, old | other random numbers | 0.47953 | g1 | 2,538 | 838 | 2,624 | 49.3% | -5 |
+| g2 | A, B to 2116 | share 0.4 | 0.47518 | g1 | 3,580 | 972 | 3,448 | 50.8% | +6 |
+| C only | C | 60 epochs | 0.48633 | next row | 3,479 | 997 | 3,524 | 49.7% | -2 |
+| as many of B | 11 files of B | 60 epochs | 0.47298 | | | | | | |
+| g3 | A, B, C | share 0.4 | 0.48018 | g2 | 3,478 | 1,048 | 3,474 | 50.0% | 0 |
+| g2, labels 180 | A, B to 2116 | scores in the target by scale 180, not 225 | 0.45462 | g2 | 2,560 | 888 | 2,552 | 50.1% | 0 |
+| g2, unit 180 | A, B to 2116 | output in units of 180, so scores 0.8 as large | 0.47443 | g2 | 2,590 | 791 | 2,619 | 49.8% | -2 |
+| g2, unit 280 | A, B to 2116 | output in units of 280 | 0.47521 | g2 | 2,518 | 759 | 2,723 | 48.3% | -12 |
+| **g2-tuned** | g2 | tuned: 600,000 games at 1,000 nodes | | g2 | 3,543 | 1,053 | 3,404 | 50.9% | +6 |
+| g2-tuned2 | g2-tuned | 1,000,000 games at 1,000 nodes, also 176 slopes by rank and file | | g2-tuned | 3,107 | 984 | 3,909 | 45.0% | -35 |
+| g2-tuned3 | g2-tuned | 500,000 games at 2,865 nodes, lower rate | | g2-tuned | 3,518 | 1,108 | 3,374 | 50.9% | +6 |
+
+4,000 screening games have a 95% interval of about 1.5 points on each side, 6,000 of 1.3, 8,000 of 1.1.
+
+What this says:
+
+- The gain came from new games by the finished search and, less surely, from giving the search score
+  0.6 of the target instead of 0.3.
+- After that the net is full: more data (g2, g3), better labels (10,000 nodes against 2,865), the
+  scales, the loss function and other random numbers all came within a few Elo of each other.
+- Positions from inside the search are fitted better and play worse.
+- Tuning by games climbs what it plays. Those 600,000 games at 1,000 nodes gave +16 Elo at 1,000
+  nodes (7,664, 1,413 and 6,923 of 16,000 games of `duel.c`), +6 at 2,865. With three times the
+  parameters it lost: -15 at 1,000, -32 at 2,865. So it followed noise, and slopes were deleted
+  again. So were the options for squared errors and for a limit on the score, and the program
+  that takes leaves from the search.
+
+### Decisions
+
+| SPRT [0, 10], 2,865 nodes | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|
+| g1 - base | 293 | 87 | 200 | 58.0% | 54.0% to 62.0% | +56 | accept | kept |
+| g2 - g1 | 3,475 | 1,166 | 3,359 | 50.7% | 49.6% to 51.8% | +5 | continue | rejected |
+| g2-tuned - g1 | 2,151 | 676 | 1,993 | 51.6% | 50.2% to 53.0% | +11 | accept | **kept** |
+| g2-tuned2 - g2-tuned | 279 | 92 | 357 | 44.6% | 41.1% to 48.3% | -37 | reject | rejected |
+| g2-tuned3 - g2-tuned | 3,393 | 1,363 | 3,244 | 50.9% | 49.8% to 52.0% | +6 | continue | rejected |
+
+g3 equalled g2 in screening and got no SPRT. With it the last three candidates failed, which ends the
+round. g2-tuned3 may well be a little better: it scored 50.9% in screening too. The rule was fixed
+before, so it is out.
+
+**Confirmation**, g2-tuned against base, 2,000 fixed games on openings nobody had played:
+
+    python3 core/match/run_match.py model:core/build/strength/bin/final:2865 \
+        model:core/build/strength/bin/base-8cd5bf7:2865 --openings core/match/openings_strength.txt \
+        --offset 0 --count 1000 --workers 8 --out core/build/strength/match/final
+
+**+1,013 =252 -735, 57.0% (54.8% to 59.1%), about +49 Elo.** No crashes, illegal moves or void runs in
+any match of this entry.
+
+### Reading against Colossus
+
+The same 200 games as the baseline (openings 200 to 299 of `openings_tune.txt`, both colours), 2,865
+nodes. It decided nothing.
+
+| Weights | W | D | L | Score | 95% interval | Elo |
+|---|---|---|---|---|---|---|
+| base | 164 | 9 | 27 | 84.2% | 78.6% to 88.6% | +291 |
+| g2-tuned | 165 | 14 | 21 | 86.0% | 80.5% to 90.1% | +315 |
+
+The intervals overlap almost wholly: 200 games do not show whether the 49 Elo of self-play carry over.
+
+### On the 6502
+
+    make -C core core-image build/6502/shadow
+    core/build/6502/shadow core/build/6502/core core/6502/timing/positions.txt 1750
+
+All 41,721,598 calls agree with C on 200 positions. What is written takes **2,309.6 cycles a node, before
+2,340.4** (-1.3%): `make` 935.1 from 953.2, `unmake` 180.7 from 190.6, `evaluate_net` 215.3 from 220.0,
+as fewer high bytes change; the search also visits other nodes. The evaluation data takes 8,132 of 8,192
+bytes.
+
+### Commands
+
+In `core/`; the tools above fill in the rest of each row.
+
+    python3 train/fit_net.py DATA... --hidden 8 --seed 2 --share 0.4 --epochs 40 --note TEXT --out NET.h
+    python3 train/port_net.py NET.h build/task12b/data/seed1701.bin PORTED.h
+    python3 train/tune_net.py PORTED.h --games 600000 --nodes 1000 --out TUNED.h   # then port_net.py again
+
+`tune_net.py` now has the rate of g2-tuned3, 0.002; g2-tuned had 0.003. Its games run side by side, so a
+run cannot be repeated exactly. With `port_net.py` as committed, which also checks that the core links, the
+final net got its units in another order than in its matches; it gives the same score on every
+position of seed 2001, and the confirmation and Colossus games were played with the committed weights.
