@@ -1113,3 +1113,197 @@ In `core/`; the tools above fill in the rest of each row.
 run cannot be repeated exactly. With `port_net.py` as committed, which also checks that the core links, the
 final net got its units in another order than in its matches; it gives the same score on every
 position of seed 2001, and the confirmation and Colossus games were played with the committed weights.
+
+## 2026-12-24: stronger search
+
+Seven changes to the search, each played at the nodes its own cost allows: `14000000 / cycles a node`.
+Before: 4,896 cycles, 2,859 nodes. Now: **an estimated 4,359 cycles, 3,212 nodes**.
+
+**Confirmation**, 2,000 fixed games on openings nobody had played, new at 3,212 nodes against
+`final` at 2,859: **+1,005 =334 -661, 58.6% (56.4% to 60.7%), about +60 Elo.** This is the figure that counts:
+a match that SPRT stops overstates its difference.
+
+    python3 core/match/run_match.py model:core/build/strength/bin/search2:3212 \
+        model:core/build/strength/bin/final:2859 --openings core/match/openings_strength.txt \
+        --offset 1000 --count 1000 --workers 8 --out core/build/strength/match2/confirmation
+
+### What changed
+
+- **lmp is gone.** With the new net and more nodes it lost.
+- **delta**: quiescence ends when the best capture left cannot reach alpha: evaluation, plus what the
+  net thinks the piece is worth (100, 200, 480, 530, 730), plus 50, all within that table.
+- **lmr**: at depth 3 and more, quiet moves without history after the first 4 are searched a ply less, and
+  again when they beat alpha.
+- **Futile nodes** leave out every quiet move, without asking whether it checks or repeats. So
+  `quiet_gives_check` and `pos_would_repeat` are deleted.
+- **Quiescence uses the table**; deeper entries of the same search stay.
+- **Aspiration**, 50 to each side from depth 3.
+- **Two places in the table** for every position.
+
+### Reading against Colossus
+
+It decided nothing. Both engines played the same openings, both colours.
+
+Openings 200 to 299 of `openings_tune.txt`, 200 games; the first row is from the entry above:
+
+| | W | D | L | Score | 95% interval | Elo |
+|---|---|---|---|---|---|---|
+| g2-tuned, 2,865 nodes | 165 | 14 | 21 | 86.0% | 80.5% to 90.1% | +315 |
+| this search, 3,212 nodes | 173 | 8 | 19 | 88.5% | 83.3% to 92.2% | +354 |
+
+Openings 1000 to 1399 of `openings_strength.txt`, 800 games each:
+
+| | W | D | L | Score | 95% interval | Elo |
+|---|---|---|---|---|---|---|
+| `final`, 2,859 nodes | 684 | 41 | 75 | 88.1% | 85.6% to 90.1% | +347 |
+| this search, 3,212 nodes | 713 | 29 | 58 | 90.9% | 88.7% to 92.7% | +401 |
+
+Every figure rose, but the intervals overlap: 800 games show about +2.9 points and do not prove it. No crash, illegal
+move or void run in any match of this entry.
+
+### Candidates
+
+SPRT [0, 10] unless a row says otherwise, `openings_selfplay.txt` from 0, at most 8,000 games.
+Cycles are the difference between the two node limits, estimated before the match by counting operations and by
+`shadow --project` for written routines. Bytes are estimated from the C, when this table was written, not
+before the match, and are rough. Results are in `core/build/strength/match2`.
+
+**Features that might no longer pay, on 2,859 nodes; removal, SPRT [-5, 5]**
+
+| Candidate | Cycles a node | Bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| lmp off | -411 | -60 | 3,121 | 2,859 | 848 | 317 | 761 | 52.3% | 50.0% to 54.5% | +16 | accept | **deleted** |
+| killers off | +85 | -110 | 2,810 | 2,859 | 922 | 388 | 1,008 | 48.1% | 46.1% to 50.2% | -13 | reject | kept on |
+| check_ext off | -96 | -15 | 2,916 | 2,859 | 477 | 189 | 564 | 46.5% | 43.7% to 49.3% | -25 | reject | kept on |
+| rfp off | -5 | -35 | 2,862 | 2,859 | 373 | 178 | 457 | 45.8% | 42.8% to 48.9% | -29 | reject | kept on |
+
+**Against the best of the time: 2,859, then without lmp 3,121, then with delta 3,104, then with lmr 3,120**
+
+| Candidate | Cycles a node | Bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| delta, margin 50, while lmp was on | +41 | +55 | 2,835 | 2,859 | 645 | 222 | 539 | 53.8% | 51.2% to 56.4% | +26 | accept | played again, next row |
+| **delta**, margin 50, without lmp | +25 | +55 | 3,104 | 3,121 | 738 | 273 | 629 | 53.3% | 50.9% to 55.7% | +23 | accept | **kept** |
+| **lmr** after 4 moves | -23 | +70 | 3,120 | 3,104 | 1,783 | 748 | 1,639 | 51.7% | 50.2% to 53.2% | +12 | accept | **kept** |
+| lmr after 2 moves | -30 | +70 | 3,125 | 3,104 | 1,732 | 754 | 1,590 | 51.7% | 50.2% to 53.3% | +12 | accept | second setting, not taken |
+| table in quiescence, probe only | +56 | +15 | 3,066 | 3,104 | 3,388 | 1,326 | 3,286 | 50.6% | 49.5% to 51.7% | +4 | continue | rejected |
+| table in quiescence, probe and store, keep deeper entries | +72 | +60 | 3,055 | 3,104 | 1,886 | 740 | 1,738 | 51.7% | 50.2% to 53.2% | +12 | accept | played again below |
+| a ply less at depth 3 or more without a hash move | -17 | +15 | 3,116 | 3,104 | 251 | 118 | 325 | 44.7% | 41.0% to 48.4% | -37 | reject | rejected |
+| futile nodes at depth 1 without any quiet move | -169 | +10 | 3,225 | 3,104 | 3,412 | 1,366 | 3,222 | 51.2% | 50.1% to 52.3% | +8 | continue | rejected |
+| futile nodes at depth 1 and 2 without any quiet move, SPRT [-5, 5] | -293 | -280 | 3,338 | 3,120 | 1,095 | 463 | 1,010 | 51.7% | 49.7% to 53.6% | +12 | accept | accepted, see next row |
+| **the same, but not when 1,000 ahead**, SPRT [-5, 5] | -293 | -270 | 3,338 | 3,120 | 1,017 | 441 | 932 | 51.8% | 49.8% to 53.8% | +12 | accept | **kept** |
+| table in quiescence, on lmr alone | +69 | +60 | 3,073 | 3,120 | 2,032 | 896 | 1,878 | 51.6% | 50.2% to 53.0% | +11 | accept | played again, next row |
+
+**Against the best with lmr and futile nodes, 3,385, then with the table 3,335**
+
+| Candidate | Cycles a node | Bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **table in quiescence**, probe and store, keep deeper entries | +62 | +60 | 3,335 | 3,385 | 739 | 334 | 631 | 53.2% | 50.8% to 55.5% | +22 | accept | **kept** |
+| a ply less at depth 3 or more without an entry | -19 | +15 | 3,350 | 3,335 | 316 | 146 | 388 | 45.8% | 42.4% to 49.1% | -30 | reject | rejected |
+| smaller margins when the evaluation has risen | -125 | +50 | 3,437 | 3,335 | 171 | 74 | 249 | 42.1% | 37.8% to 46.5% | -55 | reject | rejected |
+| rfp to depth 4 | -4 | +0 | 3,338 | 3,335 | 1,147 | 583 | 1,188 | 49.3% | 47.5% to 51.1% | -5 | reject | rejected |
+| futility to depth 3 | +15 | +2 | 3,323 | 3,335 | 1,615 | 812 | 1,639 | 49.7% | 48.2% to 51.2% | -2 | reject | rejected |
+| lmp again, after 8 and 14 moves | +198 | +60 | 3,185 | 3,335 | 1,302 | 635 | 1,339 | 49.4% | 47.7% to 51.1% | -4 | reject | rejected |
+| null move: 3 plies less from depth 5 | -1 | +10 | 3,336 | 3,335 | 3,215 | 1,496 | 3,185 | 50.2% | 49.1% to 51.3% | +1 | reject | rejected |
+| null move: 3 plies less when 200 above beta | -1 | +20 | 3,336 | 3,335 | 2,736 | 1,212 | 2,724 | 50.1% | 48.9% to 51.3% | +1 | reject | rejected |
+| history: lower the moves tried before | -90 | +45 | 3,408 | 3,335 | 434 | 219 | 501 | 47.1% | 44.2% to 50.0% | -20 | reject | rejected |
+| reply move for the second killer | +13 | +40 | 3,325 | 3,335 | 1,770 | 875 | 1,789 | 49.8% | 48.3% to 51.3% | -1 | reject | rejected |
+| quiet moves onto attacked squares left out at depth 1 | +345 | +40 | 3,082 | 3,335 | 2,771 | 1,278 | 2,757 | 50.1% | 48.9% to 51.3% | +1 | reject | rejected |
+| losing captures left out at depth 1 | +19 | +15 | 3,320 | 3,335 | 959 | 453 | 1,008 | 49.0% | 47.0% to 51.0% | -7 | reject | rejected |
+| no extension for losing captures that check | -6 | +10 | 3,340 | 3,335 | 801 | 431 | 854 | 48.7% | 46.6% to 50.9% | -9 | reject | rejected |
+| no extension for any check that loses material | +111 | +30 | 3,249 | 3,335 | 801 | 377 | 856 | 48.6% | 46.5% to 50.8% | -9 | reject | rejected |
+| extension for recaptures | +9 | +25 | 3,328 | 3,335 | 3,249 | 1,573 | 3,178 | 50.4% | 49.3% to 51.5% | +3 | continue | rejected |
+| extension for a pawn to the seventh rank | +15 | +20 | 3,323 | 3,335 | 2,135 | 1,022 | 2,143 | 49.9% | 48.6% to 51.3% | -1 | reject | rejected |
+| razoring, 300 a ply, depth 1 and 2 | -1 | +30 | 3,336 | 3,335 | 3,288 | 1,549 | 3,163 | 50.8% | 49.7% to 51.9% | +5 | continue | rejected |
+| the table's score for the evaluation | -1 | +35 | 3,336 | 3,335 | 986 | 512 | 1,032 | 49.1% | 47.1% to 51.0% | -6 | reject | rejected |
+| lmr from depth 2 | -204 | +0 | 3,505 | 3,335 | 893 | 434 | 945 | 48.9% | 46.8% to 50.9% | -8 | reject | rejected |
+| lmr for losing captures too | -3 | +5 | 3,337 | 3,335 | 1,584 | 768 | 1,610 | 49.7% | 48.1% to 51.2% | -2 | reject | rejected |
+| quiescence: only captures that win something | +22 | +5 | 3,318 | 3,335 | 371 | 198 | 439 | 46.6% | 43.6% to 49.7% | -23 | reject | rejected |
+| delta at futile nodes too | +1 | +10 | 3,334 | 3,335 | 2,368 | 1,065 | 2,369 | 50.0% | 48.7% to 51.3% | -0 | reject | rejected |
+| **aspiration**, 50 to each side | +8 | +110 | 3,329 | 3,335 | 881 | 414 | 769 | 52.7% | 50.6% to 54.9% | +19 | accept | **kept** |
+
+**Against the best with aspiration, 3,329**
+
+| Candidate | Cycles a node | Bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| aspiration, 25 | +4 | +0 | 3,326 | 3,329 | 1,040 | 494 | 1,086 | 49.1% | 47.2% to 51.0% | -6 | reject | rejected |
+| razoring, 200 a ply | -9 | +30 | 3,336 | 3,329 | 1,570 | 764 | 1,596 | 49.7% | 48.1% to 51.2% | -2 | reject | rejected |
+| delta, margin -50 | -13 | +0 | 3,339 | 3,329 | 567 | 301 | 628 | 48.0% | 45.4% to 50.5% | -14 | reject | rejected |
+| keep deeper entries, other rule | +25 | +0 | 3,309 | 3,329 | 920 | 445 | 971 | 48.9% | 46.9% to 50.9% | -8 | reject | rejected |
+| evasions only at the first ply of quiescence | -29 | +15 | 3,352 | 3,329 | 1,510 | 713 | 1,539 | 49.6% | 48.0% to 51.2% | -3 | reject | rejected |
+| table keeps the best move of nodes below alpha | -1 | +5 | 3,330 | 3,329 | 749 | 364 | 805 | 48.5% | 46.3% to 50.8% | -10 | reject | rejected |
+| old best root move as a killer | +16 | +20 | 3,316 | 3,329 | 3,260 | 1,573 | 3,167 | 50.6% | 49.5% to 51.7% | +4 | continue | rejected |
+| history also for moves that raise alpha | +120 | +5 | 3,237 | 3,329 | 3,292 | 1,503 | 3,205 | 50.5% | 49.4% to 51.6% | +4 | continue | rejected |
+| at most 3 moves by history at depth 1 and 2 | -62 | +10 | 3,379 | 3,329 | 904 | 440 | 954 | 48.9% | 46.9% to 51.0% | -8 | reject | rejected |
+| at most 5 | -16 | +10 | 3,342 | 3,329 | 1,455 | 701 | 1,486 | 49.6% | 48.0% to 51.2% | -3 | reject | rejected |
+| history not halved between searches | +19 | -15 | 3,314 | 3,329 | 1,133 | 595 | 1,174 | 49.3% | 47.5% to 51.1% | -5 | reject | rejected |
+| 2 plies less after 10 moves at depth 4 or more | +24 | +15 | 3,310 | 3,329 | 1,179 | 559 | 1,220 | 49.3% | 47.5% to 51.1% | -5 | reject | rejected |
+| futility 150 and 300 | -39 | +0 | 3,360 | 3,329 | 997 | 497 | 1,044 | 49.1% | 47.1% to 51.0% | -6 | reject | rejected |
+| futility 75 and 150 | +32 | +0 | 3,304 | 3,329 | 3,238 | 1,578 | 3,184 | 50.3% | 49.2% to 51.4% | +2 | continue | rejected |
+| rfp 80 a ply | -31 | +0 | 3,354 | 3,329 | 3,291 | 1,487 | 3,222 | 50.4% | 49.3% to 51.5% | +3 | continue | rejected |
+| rfp 130 a ply | +36 | +0 | 3,301 | 3,329 | 1,223 | 624 | 1,261 | 49.4% | 47.6% to 51.1% | -4 | reject | rejected |
+| lmp only at depth 3, after 16 moves | +13 | +50 | 3,319 | 3,329 | 610 | 306 | 670 | 48.1% | 45.7% to 50.6% | -13 | reject | rejected |
+
+**The same engine at 3,288 (cost corrected, see below), then with the paired table 3,259**
+
+| Candidate | Cycles a node | Bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **two places in the table** | +38 | +70 | 3,259 | 3,288 | 889 | 421 | 776 | 52.7% | 50.6% to 54.8% | +19 | accept | **kept** |
+| history below 3 does not count | -75 | +5 | 3,347 | 3,288 | 907 | 450 | 957 | 48.9% | 46.9% to 51.0% | -8 | reject | rejected |
+| iterations begin at depth 2 | -5 | +0 | 3,292 | 3,288 | 3,258 | 1,530 | 3,212 | 50.3% | 49.2% to 51.4% | +2 | continue | rejected |
+| null move from 50 below beta | -18 | +10 | 3,302 | 3,288 | 1,251 | 625 | 1,288 | 49.4% | 47.7% to 51.2% | -4 | reject | rejected |
+| futile nodes: not when 1,000 ahead, SPRT [-5, 5] | -11 | +10 | 3,267 | 3,259 | 3,229 | 1,581 | 3,190 | 50.2% | 49.1% to 51.3% | +2 | continue | undecided, kept: see below |
+
+What to know about these rows:
+
+- **The guard "not when 1,000 ahead" is an exception to the rules.** Without it futile nodes
+  left out quiet mates, so that some mates in 2 and 3 were found up to several plies later, and a test
+  would have had to be weakened. On its own it was undecided (50.2%), which by the rule means delete. The futile
+  nodes were instead played again in the form that was committed, and accepted. That is a third setting of one
+  idea, where two were allowed.
+- The table in quiescence was played three times, against a different best engine each time, as others were
+  accepted first; and "keep deeper entries, other rule" is a third setting of it.
+- lmr was accepted in both settings, after 4 and after 2 moves; the first was committed. delta was accepted at margin 50
+  with and without lmp, and rejected at -50.
+- Until aspiration the limits were about 1.2% too high, for both sides alike: a shortcut in the exchange, already in
+  the budget, had been counted as a saving. 3,329 became 3,288.
+- About 60 candidates were played and all share their openings, so one or two of the accepted ones may be luck.
+  The confirmation is not touched by that.
+- While lmr, the probe and the first iir rows were played, two matches ran at once, up to 16 workers. Limits are in
+  nodes, so no result depends on it.
+
+### Cost
+
+| Cycles a node | |
+|---|---|
+| before | 4,896 |
+| written routines, by `shadow` | -345 |
+| exchanges, capture and quiet ordering, futile quiets, taking moves | -416 |
+| table, more probes and stores | +141 |
+| delta, lmr, aspiration, keeping entries, second place, and rounding | +83 |
+| now, rounded | **4,359** |
+
+`shadow --project` with the budget of the plan gives 4,333 cycles and 3,231 nodes. At 3,212 nodes all 70,335,360
+calls agree with C on 200 positions; what is written takes 1,989.3 cycles a node, before 2,327.9.
+
+**Code bytes, estimated:** lmp -60, futile nodes -270, delta +55, lmr +70, table in quiescence +60, aspiration +110, two
+places +70: about +35 together, so size is no better than it was. `square_attacked` as an entry of its own is no longer
+called by the search.
+
+**Working memory:** 3,828 of 4,096 bytes with 448 moves of storage, before 3,796.
+
+### Endings
+
+Won out of 100 random legal positions, the engine against itself, side with the pieces to move, 3,260 nodes for all:
+
+| | before | now |
+|---|---|---|
+| K+Q v K, K+R v K | 100, 100 | 100, 100 |
+| K+B+B v K | 99 | 100 |
+| K+B+N v K | 43 | 46 |
+| K+P v K | 75 | 79 |
+| K+R+P v K+R | 70 | 72 |
+| K+Q v K+R | 85 | 82 |
+| K+R+R v K+R | 85 | 81 |
+| K+R+2P v K+B+P | 93 | 90 |
+
+The differences are within chance.
