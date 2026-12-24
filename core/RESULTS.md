@@ -1836,7 +1836,7 @@ The first of the three final checks: with about four times the time the core has
 First and only run on openings 200 to 299 of `openings_asm.txt`, each with both colours. Before it 4 games on openings 0 and 1 of `openings_tune.txt` (`core/build/task11/trial-long`), and 4 there against `old:400` (`trial-old`), to look for technical faults. There were none; all 8 were won.
 
 **The score is 94.25%, but the core used 513.5G cycles and Colossus 501.5G, 2.4% more. The time rule is broken, so this match is not evidence and the check is not passed.** The runner says so too: `NOT AT EQUAL TIME`, exit code 2.
-The two checks that were to follow, against the old Caissa (openings 300 to 399 of `openings_asm.txt`) and the finish line (`openings_final.txt`), **were not played**; their openings are unused.
+The two checks that were to follow, against the old Caissa (openings 300 to 399 of `openings_asm.txt`) and the finish line (`openings_final.txt`), **were not played** then; they and a second attempt at this one are in the entry after this.
 
 +185 =7 -8; 95% interval by pairs of games 91.2% to 97.3%, about +486 Elo (+407 to +621); by single games (Wilson) 90.1% to 96.7%. Of 100 pairs 86 were won 2-0, 6 gave 1.5 points, 7 gave 1 and 1 gave half a point.
 
@@ -1896,3 +1896,107 @@ In 3 of the 7 draws, 222, 256 and 271, it had been ahead by 400 or more.
 
 Files, not in the repository, under `core/build/task11/`: `long/games.pgn` and `long/result.json` (with every answer of the core and the cycles of every move of both sides), `long.sh`, `long.out`, `trial-long/`, `trial-old/`, `stats.py`, `replay.py`, `replay-long.txt`, and in `tools/` `colside.py`,
 `adjudication.py`, `lost.py` and what they printed; each takes the directory of a match.
+
+## 2026-12-24: finish line passed: 93.6% against Colossus at equal time on 200 unseen openings
+
+The same frozen image as in the entry before (`core.bin` `c3615ad85c58...`, `core_sim` `ab4a882958aa...`; the core of `517c4d0`), nothing changed in the engine. Three matches, each played once, in this order. The match runner is that of `c058c89`.
+
+| Match | Openings | W | D | L | Score | 95%, by pairs | Pass mark | Cycles, core / opponent | |
+|---|---|---|---|---|---|---|---|---|---|
+| **Finish line:** 14,000,000 against `colossus` | `openings_final.txt` 0 to 199 | 368 | 13 | 19 | **93.6%** | 91.4% to 95.9% | 65%, and no more cycles | 263.9G / 288.1G, 91.6% | **passed** |
+| Old Caissa: 14,000,000 against `old:400` | `openings_asm.txt` 300 to 399 | 199 | 1 | 0 | **99.75%** | 97.7% to 99.97% (Wilson) | lower bound over 50% | 65.4G / 65.8G to 77.4G, estimated | **passed** |
+| Long time, second attempt: 47,000,000 against `colossus:long` | `openings_long.txt` 0 to 99 | 182 | 8 | 10 | **93.0%** | 89.7% to 96.3% | 50%, and no more cycles | 447.7G / 486.7G, 92.0% | **passed** |
+
+**The long-time check passed at the second attempt.** The first, at 52,000,000, is the entry before: 94.25%, but not at equal time and so not passed.
+
+**The goal of 90% at the finish line:** the score reaches it, and so does the lower end of the interval, 91.4% by pairs of games and 90.8% by single games (Wilson).
+
+**Equal time at the finish line holds as the rule counts it.** Take away what Colossus spends on reading our move and on rounding, and the core used 3.1% more; see the table below. In the long match it used less in both counts.
+
+No illegal move, crash, time over the limit, stall, replaced opening, retyped key or reply taken from the best line in any of the 800 games.
+
+    I=core/build/task11/image/core
+    python3 core/match/run_match.py asm:$I:14000000 colossus      --openings core/match/openings_final.txt --offset 0   --count 200 --workers 6 --out core/build/task11/finish
+    python3 core/match/run_match.py asm:$I:14000000 old:400       --openings core/match/openings_asm.txt   --offset 300 --count 100 --workers 6 --out core/build/task11/old
+    python3 core/match/run_match.py asm:$I:47000000 colossus:long --openings core/match/openings_long.txt  --offset 0   --count 100 --workers 6 --out core/build/task11/long47
+
+### Finish line
+
++368 =13 -19, about +467 Elo over Colossus (+410 to +547). Of 200 pairs 169 were won 2-0, 13 gave 1.5 points, 17 gave 1, and one, opening 170, was lost 0-2.
+
+| The core plays | W | D | L | Score |
+|---|---|---|---|---|
+| White | 187 | 6 | 7 | 95.0% |
+| Black | 181 | 7 | 12 | 92.25% |
+
+Endings: 270 material adjudications (256 won, 14 lost), 117 checkmates (112 won, 5 lost), 6 by the 50-move rule, 4 threefold repetitions, 2 insufficient material, 1 at 300 half-moves.
+
+| Cycles per move | Moves | Median | Mean | Largest | Total |
+|---|---|---|---|---|---|
+| the core, limit 14,000,000 | 18,984 | 13,904,072 | 13,902,875 | 13,922,901 | 263.93G |
+| Colossus | 19,052 | 13,000,000 | 15,121,195 | 166,500,000 | 288.09G |
+
+| The core, per move | Mean | Median | 5% | 95% | Most |
+|---|---|---|---|---|---|
+| nodes | 3,823 | 3,796 | 3,146 | 4,583 | 5,792 |
+| depth completed | 4.7 | 4 | 3 | 7 | 32 |
+| cycles from the order to end to the return | 4,249 | 4,071 | 2,789 | 6,296 | 22,900 |
+
+**The time rule is about these totals, and by them the core used 8.4% less. Adjusted for what is counted for one side only, it used more.** Colossus's side was played again on the instrumented simulator, all 19,052 replies with the recorded moves and cycles:
+
+| | Colossus | The core | Core / Colossus |
+|---|---|---|---|
+| as counted, the rule | 288.09G | 263.93G | 0.916 |
+| without the entry of our moves, 27.25G, measured | 260.84G | 263.93G | 1.012 |
+| also without rounding up, 4.76G, estimated | 256.08G | 263.93G | **1.031** |
+| also without our interrupts, 3.52G, which Colossus's search does not have | 256.08G | 260.41G | 1.017 |
+
+In the match on `openings_tune.txt` the third row was 0.984; Colossus's mean move is shorter here, 15.1M against 15.8M. A limit of about 13,580,000 would have been level in that row. What the 3% are worth was not measured.
+
+**Replay:** all 18,984 searches again beside the model: every answer the recorded one, cycles included, and everything compared the model's (at most step 5 after the last node).
+
+**Adjudications:** all 270 fulfil the rule. Stockfish at 1,000,000 nodes gives the declared winner an expected score of at least 0.99 in 267. **Three are draws:** 36 (won by the core as White) and 89 (lost by it as Black) by perpetual check, 0 at 15,000,000 nodes too, and 76 (won by it as Black),
+a bishop and two rook's pawns that cannot promote because the bishop has the wrong colour and the king is in the corner. Scored as draws the result is 93.5%.
+
+**The games not won** (Stockfish, 300,000 nodes a position; kinds only, as these openings are not for tuning): of the 19 lost ones the core had been ahead by more than 200 in 7, each time by more than 400. In 12 of the 19 the largest drop came with both queens on the board, in 17 at a completed depth of 3 or 4. 12 were lost as Black.
+Of the 13 draws it had been ahead by more than 400 in 9. In two of them it was winning a bishop ending and kept only a rook's pawn whose queening square the bishop does not cover, a dead draw, while it scored more than +1,000; others were let go by perpetual checks or by the 50-move rule.
+
+### Against the old Caissa
+
+White 100-0-0, Black 99-1-0. 150 material adjudications and 49 checkmates, all won, and one threefold repetition. By pairs 99.3% to 100%, an interval that means little with 99 of 100 pairs alike; Wilson's is in the table. The core: 4,704 moves, 13,904,318 cycles on average, 3,737 nodes, depth 4.3.
+
+**Equal time rests on an estimate here**, and `result.json` has `equal_time: null`: the old Caissa does not count cycles. The 400 nodes are 14,000,000 at 35,000 cycles a node, from `docs/performance.md`, where it is 35,140 at depth 3 with 853 nodes a move. At depth 2 with 262 nodes a move it is 41,189. With 400 nodes,
+between the two, the old Caissa probably has more than 14M a move, up to 16.5M, so the estimate favours it. Its 1,879,355 nodes are 65.8G cycles at the one figure and 77.4G at the other.
+
+All 4,704 searches were replayed beside the model without a difference (at most step 3). All 150 adjudicated games are won by Stockfish too.
+
+### Long time, second attempt
+
+`openings_long.txt` is new: 100 lines, `make_openings.py openings_long.txt 100 20261224`, committed before play. No final position is in another set; 4 stand inside a line of another set, none of `openings_final.txt` or `openings_asm.txt`.
+The limit of 47,000,000 was chosen from the first attempt's cycles, not from its score.
+
++182 =8 -10, about +449 Elo (+376 to +565); Wilson 88.6% to 95.8%. Of 100 pairs 83 were won 2-0, 7 gave 1.5 points, 9 gave 1 and 1 gave half a point. White 92-5-3 (94.5%), Black 90-3-7 (91.5%). That score and interval equal those of the match on `openings_tune.txt` is chance.
+Endings: 131 material adjudications (122 won, 9 lost), 61 checkmates (60 won, 1 lost), 6 by the 50-move rule, 1 threefold repetition, 1 at 300 half-moves.
+
+| Cycles per move | Moves | Median | Mean | Largest | Total |
+|---|---|---|---|---|---|
+| the core, limit 47,000,000 | 9,549 | 46,904,269 | 46,884,115 | 46,920,804 | 447.70G |
+| Colossus, `colossus:long` | 9,576 | 44,500,000 | 50,828,008 | 427,000,000 | 486.73G |
+
+Nodes per move 12,754 (median 12,666, 5% 10,500, 95% 15,427), depth 5.9, largest overrun 20,803 cycles. Adjusted, with 13.72G for the entry of our moves (measured) and 2.39G for rounding (estimated), Colossus has 470.6G and the core used 95.1% of that: the rule holds in both counts.
+All 9,549 searches were replayed beside the model without a difference (at most step 3), and all 9,576 replies of Colossus came again with the same cycles. All 131 adjudicated games are won by Stockfish too.
+
+Of the 10 lost games the core had been ahead by more than 200 in 4; 7 were lost as Black. Of the 8 draws, 6 by the 50-move rule, it had been ahead by more than 200 in 5. One was a won rook against a pawn.
+
+### Limits of these results
+
+- Colossus's book and its thinking on our time are off, as in all matches here; both may make it stronger.
+- Its long level is one setting (`$B469` = `$B46E` = 45), about 3.4 times its default in cycles. Longer ones were not played.
+- About two thirds of the games are adjudicated. The rule treats both sides alike; the draws it took for wins are named above.
+- Cycles of the screen (badlines) are counted for neither side.
+- An Elo difference to Colossus is no rating: nothing here was played against an opponent with a known one.
+
+Files, not in the repository, under `core/build/task11/`: `finish/`, `old/`, `long47/` with `games.pgn` and `result.json`, `*.sh`, `*.out`, `replay-*.txt`; in `tools/` `costs.py` (cycles by game and by move in the game), `colside.py`, `adjudication.py`, `deep.py`, `lost.py` and their output.
+
+    for d in finish old long47; do python3 core/build/task11/stats.py core/build/task11/$d; python3 core/build/task11/replay.py core/build/task11/$d 7; done
+    python3 core/build/task11/tools/colside.py core/build/task11/finish 7       # and long47
