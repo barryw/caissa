@@ -2,7 +2,8 @@
 #
 # Needed from outside the repository:
 # - Python 3 with python-chess, numpy and pytest (PY=).
-# - llvm-mos, for the 6502 timing kernels and their tests (MOS= is its bin directory).
+# - llvm-mos, for the 6502 core, the timing kernels and their tests (MOS= is its bin
+#   directory).
 # - To run Colossus, in matches and in the tests that play it:
 #   - build/colossus_extract/runtime/ready.ram.bin and ready_cpu.ram.bin in the
 #     repository root, git-ignored memory snapshots of Colossus waiting for input. They
@@ -73,6 +74,65 @@ $(B)/kernel.bin: $(B)/kernel.elf
 
 $(B)/kernel.size: $(B)/kernel.elf
 	$(MOS)/llvm-size -A $< > $@.tmp && mv $@.tmp $@
+
+# The 6502 core: build/6502/core.bin and core.sym. BASE, WORK, TT and ZP place it (numbers as
+# 0x2000), TT_KB is 0, 2 or 4, and BOOK=1 will add the opening book.
+#   make core-image build/6502/shadow
+#   build/6502/shadow build/6502/core 6502/timing/positions.txt 1750
+BASE := 0x2000
+WORK := 0x8000
+TT := 0x9000
+TT_KB := 4
+ZP := 0x02
+BOOK := 0
+STORAGE_MOVES := 576
+ASM := 6502
+IMAGE := build/6502
+CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack tables)
+
+.PHONY: core-image FORCE
+core-image: $(IMAGE)/core.bin
+
+# Changes when a variable does, so that the image is built again.
+$(IMAGE)/variables: FORCE
+	@mkdir -p $(@D)
+	@echo '$(CORE_VARIABLES)' | cmp -s - $@ || echo '$(CORE_VARIABLES)' > $@
+
+$(IMAGE)/gen_tables: $(ASM)/gen_tables.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $< -o $@
+
+$(IMAGE)/tables.s: $(IMAGE)/gen_tables
+	$< > $@.tmp && mv $@.tmp $@
+
+$(IMAGE)/%.o: $(ASM)/%.s $(ASM)/layout.inc $(IMAGE)/variables
+	$(ASSEMBLE)
+$(IMAGE)/tables.o: $(IMAGE)/tables.s
+	$(ASSEMBLE)
+
+# Without --mos-force-pcrel-reloc, llvm-mc cuts the distance of a branch that is too long and
+# says nothing; with it the linker refuses.
+define ASSEMBLE
+@test -x $(MOS)/llvm-mc && test -x $(MOS)/ld.lld || \
+    { echo "the 6502 core needs the llvm-mos toolchain, not found in $(MOS)" >&2; exit 1; }
+$(MOS)/llvm-mc -triple=mos -mcpu=mos6502x --mos-force-pcrel-reloc -filetype=obj \
+    -I$(ASM) $(CORE_VARIABLES) $< -o $@
+endef
+
+$(IMAGE)/core.elf: $(CORE_OBJECTS) $(ASM)/link.ld
+	$(MOS)/ld.lld $(CORE_VARIABLES) -T $(ASM)/link.ld $(CORE_OBJECTS) -o $@
+
+# The symbols without -g: layout.inc defines its names in every object.
+$(IMAGE)/core.bin: $(IMAGE)/core.elf
+	$(MOS)/llvm-nm $< | sort -u > $(IMAGE)/core.sym
+	$(MOS)/llvm-objcopy -O binary $< $@
+
+SIM := 6502/sim/nmos6502.c ../tools/fast6502_bridge/cpu6502.c
+build/6502/shadow: 6502/sim/shadow.c 6502/sim/nmos6502.h ../tools/fast6502_bridge/cpu6502.h $(SIM) \
+                   model/main.c $(MODEL_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDES) -I../tools/fast6502_bridge $< $(SIM) $(SOURCE).c -o $@
 
 # test and test-san run every C test with the default and test_eval with the others,
 # whatever EVAL is, side by side. c-test runs every C test with EVAL.

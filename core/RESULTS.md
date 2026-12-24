@@ -634,3 +634,27 @@ Strength, against the binary of `b8727d5`, built from `git archive` outside the 
 | overlapping keys - old | 427 | 139 | 434 | 49.7% | 46.6% to 52.7% | -2 | kept |
 
 No crashes, illegal moves or void runs.
+
+## 2026-12-23: attacks and legality in 6502 code
+
+Code: the commit that added this entry. The early warning of the assembly plan: legality and
+`in_check` together were budgeted at about 940 cycles a node (estimate), and over 1,400 would have
+meant changing the approach. They cost **293**. Measured on the 200 positions of
+`6502/timing/positions.txt` with 1,750 nodes each, twice, JSR and RTS included, every answer equal
+to the model's:
+
+    make -C core core-image build/6502/shadow
+    core/build/6502/shadow core/build/6502/core core/6502/timing/positions.txt 1750
+
+| Routine | Calls per node | Cycles per call | Cycles per node |
+|---|---|---|---|
+| `move_legal` | 2.660 | 87.2 | 231.9 |
+| `in_check_after` a move | 0.967 | 60.8 | 58.8 |
+| `in_check`, at the root | 0.003 | 775.9 | 2.6 |
+
+Not in it: `quiet_gives_check`, which still asks for 0.29 full scans a node (67 cycles), and the
+test whether an en passant capture is legal, which belongs to making a move.
+
+The speed costs room: 2,039 bytes of code and 496 of tables, against 800 and 256 planned. Two parts
+can be given back if room runs out, both measured: one scan for both colours instead of two saves
+about 440 bytes for 11 cycles a node, and walking pin lines in a loop saves about 230 for 32.

@@ -1,0 +1,43 @@
+/* Places the 6502 core and checks the limits of its memory. BASE, WORK, TT, TT_KB, ZP and
+ * BOOK come from the command line. A region counts with its whole limit, so that a build
+ * that fits today still fits when later code fills it. */
+
+CODE_LIMIT = 14336;
+EVAL_LIMIT = 8192;
+BOOK_LIMIT = 2048;
+WORK_LIMIT = 4096;
+
+ENTRY(image_start)
+
+SECTIONS
+{
+    . = BASE;
+    image_start = .;
+    .text : { *(.text .text.*) *(SORT_BY_ALIGNMENT(.rodata) SORT_BY_ALIGNMENT(.rodata.*)) }
+    code_end = .;
+    .eval BASE + CODE_LIMIT : { *(.eval) }
+    eval_end = .;
+    /DISCARD/ : { *(.comment) }
+}
+
+ASSERT(BASE % 256 == 0 && WORK % 256 == 0 && TT % 256 == 0, "BASE, WORK and TT must begin a page")
+ASSERT(TT_KB == 0 || TT_KB == 2 || TT_KB == 4, "TT_KB must be 0, 2 or 4")
+ASSERT(BOOK == 0, "BOOK=1 needs the opening book, which does not exist yet")
+ASSERT(code_end - BASE <= CODE_LIMIT, "code and fixed tables exceed 14336 bytes")
+ASSERT(eval_end - (BASE + CODE_LIMIT) <= EVAL_LIMIT, "evaluation data exceeds 8192 bytes")
+
+/* The BASIC ROM, then the I/O and the KERNAL ROM. */
+ASSERT(BASE + CODE_LIMIT <= 0xA000 || (BASE >= 0xC000 && BASE + CODE_LIMIT <= 0xD000),
+       "code touches $A000-$BFFF or $D000-$FFFF")
+ASSERT(BASE + CODE_LIMIT + EVAL_LIMIT <= 0xA000,
+       "evaluation data touches $A000-$BFFF or $D000-$FFFF")
+ASSERT(BOOK == 0 || BASE + CODE_LIMIT + EVAL_LIMIT + BOOK_LIMIT <= 0xA000,
+       "book touches $A000-$BFFF or $D000-$FFFF")
+ASSERT(WORK + WORK_LIMIT <= 0xA000 || (WORK >= 0xC000 && WORK + WORK_LIMIT <= 0xD000),
+       "working memory touches $A000-$BFFF or $D000-$FFFF")
+ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= 0xA000 || (TT >= 0xC000 && TT + TT_KB * 1024 <= 0xD000),
+       "transposition table touches $A000-$BFFF or $D000-$FFFF")
+
+/* A taken branch to another page costs a cycle, and the hottest code has none. */
+ASSERT(move_legal / 256 == legality_end / 256, "move_legal crosses a page: slower, move it")
+ASSERT(in_check_after / 256 == check_end / 256, "in_check_after crosses a page: slower, move it")
