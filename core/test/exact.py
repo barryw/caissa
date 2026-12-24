@@ -78,6 +78,11 @@ CLOCK_100 = "fen 8/8/8/8/8/3k4/5Q2/2K5 w - - 93 100 moves f2f1 d3c3 f1f2 c3d3"
 CROWDED = ["fen q2Q1N1k/1nBP1b2/q3qnPN/q1r1RN1P/N1NB4/K1nqB1R1/Qnrb4/2br4 b - - 0 1",
            "fen 1kqrBr2/2qPq2P/QB2NN2/1pbn2NK/qn2PQ2/nq4RP/1b1P1q2/4QbR1 w - - 0 1",
            "fen 1rQ2qnQ/nbqqbn1K/1P5Q/4qN1Q/1RR1N2R/1Bq3qP/1k2br1Q/1B1Qq3 b - - 0 1"]
+# The first legal move comes late, and with it the end of a search that is told to end: after 272,000, 108,000
+# and 311,000 cycles. The first has one legal move, in double check; the third no game reaches.
+LATE = ["fen 2bQrB2/QB3r1P/Pq5P/1Pq2Rk1/3NR3/2nKn2b/pppppp1p/1BBN2N1 b - - 0 1",
+        "fen Nq1R1N1R/2q1BPK1/1q5B/bn1n1rB1/p3qB1r/1nPkB3/QPp2P2/1n2bbB1 b - - 0 1",
+        "fen 1n1q1b1b/P1PRP1P1/2NQp3/n1bQrQ2/1Q1b3R/1pQN1pB1/4K1kp/2n1brB1 w - - 0 1"]
 SHUT_IN = [f"fen {board.fen()}" for board in
            (chess.Board("k7/8/p1p1p1p1/P1P1P1P1/8/p1p1p1p1/P1P1P1P1/K7 w - - 0 1"),
             chess.Board("k7/8/p1p1p1p1/P1P1P1P1/8/p1p1p1p1/P1P1P1P1/K7 w - - 0 1").mirror())]

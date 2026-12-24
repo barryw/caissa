@@ -1687,9 +1687,28 @@ There are 2.27 looks a node. Calling the host at every second look only would sa
 50,000 allowed; over three 81,373, over four 107,175. Every kind of step has looks that take 30,000 cycles, so none can be left out by its kind either. **The host is called at every look.** A host that can
 should use an interrupt that calls `stop`: that costs nothing.
 
-**Longest times:** 33,337 cycles without a look, the first and last stretch of a call included; 88,910 from an order to end in the first instruction of a search to its return, and
-31,929 from a later one, both with the exchange, without what the callback or interrupts take. Stack: 29 bytes with the host's return address.
+**Longest times:** 33,337 cycles without a look, the first and last stretch of a call included; 88,910 from an order to end in the first instruction of a search to its return, the most over the
+positions tested here (not a bound: see the next entry), and 31,929 from a later one, both with the exchange, without what the callback or interrupts take. Stack: 29 bytes with the host's return address.
 
 **Size: 13,801 bytes of 14,336 in the code region, 535 left.** `fen.s` takes 774 and `api.s` 368, the header of 128 among
 them: the 1,142 that the region has grown. What `search.s` and the tables gained went into gaps: `search_clear` lies before `moves.s` and `any_nodes` before `JOINED`, where 1 byte each is left.
 The first version had 451 left. Zero page: 75 of 96.
+
+## 2026-12-24: how late a search can end, and 14 bytes
+
+Code: the commit that added this entry.
+
+**A search that is told to end has no bound until it knows a legal move.** Until then the order is only remembered, for a legal move has to come back. The 88,910 cycles of the entry before were the most over the
+positions tested there. A review found positions with many captures that turn out illegal; cycles from an interrupt in the first instruction to the return:
+
+| Position | Cycles |
+|---|---|
+| `2bQrB2/QB3r1P/Pq5P/1Pq2Rk1/3NR3/2nKn2b/pppppp1p/1BBN2N1 b - - 0 1`, valid, double check, one legal move | 272,517 |
+| `Nq1R1N1R/2q1BPK1/1q5B/bn1n1rB1/p3qB1r/1nPkB3/QPp2P2/1n2bbB1 b - - 0 1`, valid | 108,261 |
+| `1n1q1b1b/P1PRP1P1/2NQp3/n1bQrQ2/1Q1b3R/1pQN1pB1/4K1kp/2n1brB1 w - - 0 1`, three checkers, reached by no game | 311,117 |
+
+With `stop` called before the search the review measured 272,415, 108,135 and 311,014. They may be exceeded: nothing proves a bound. **From the moment a legal move is known the 100,000 cycles hold**; `core_sim` counts them
+from the later of the two and gives the whole time separately. Matches are not affected: at 13,900,000 cycles a move is long known.
+
+**Size: 13,787 bytes of 14,336, 549 left**, 14 more than before. `make` sets up no evaluation any more, which only the search needs (3 bytes); one table with the keys of castling, en passant and side for
+one routine (7); four times a byte for values that registers held already or a `BIT` (4). Mean cycles a node over the 1,000 searches: 3,537 without a callback, 3,779 with one of 16 cycles and a time.

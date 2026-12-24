@@ -10,6 +10,18 @@
 ; Only stop may be called while another call runs, and the parameter block is to be left alone until then.
 ; A search that is not made (status 4 or 5) leaves the other answers as they were.
 ;
+; The text at IN must not lie in the core's zero page: it is read when that is the core's.
+;
+; To save a game between calls, a host saves WORK, 4,096 bytes, and the two flags STOPPED and VALID at
+; PARAMETERS+34 and +35; without VALID there is no position. The table it may save too, or else fill with 0
+; before it goes on: then the next moves may differ, for the core has forgotten what it searched.
+;
+; A search that is told to end returns at most 100,000 cycles after that, once it knows a legal move; what
+; the callback and interrupts take comes on top. Until then it goes on, and for that there is no
+; bound: a position can have many captures that turn out illegal. From the first instruction of a search it
+; took 88,910 cycles at most in the positions tested first, but 272,000 in a valid one made for this and
+; 311,000 in one that no game reaches: see RESULTS.md.
+;
 ; The callback, if its address has a high byte, is called by JSR when a search begins and then at least
 ; every 50,000 cycles. It may change A, X, Y and all flags but I. D is clear when it is called. It returns
 ;   A = 0, or anything else to end the search;
@@ -41,6 +53,12 @@ header:
 
 ; Ends the search that runs, or the next one if none does. For an interrupt or the callback, at any moment:
 ; one instruction sets the flag. Changes C, N and Z.
+;
+; The flag is cleared by search when it returns, whatever its status, and by any call but init and set_fen
+; that is refused with status 4. Nothing else clears it: a stop that comes when no search runs ends the
+; next one as soon as that knows a legal move, also after init and set_fen. So a host that stops by a
+; timer's interrupt has to disarm the timer when search has returned, and then may write 0 to
+; PARAMETERS+34, to drop a stop that came too late.
 stop:
         sec
         ror STOPPED
@@ -84,7 +102,7 @@ leave:                                  ; A = the status
 left:   rts
 
 enter:  cld
-; The core's zero page for the host's, or back. Changes A, X, Y, N, Z.
+; The core's zero page for the host's, or back. Out: X = $FF. Changes A, Y, N, Z.
 exchange:
         ldx #zp_end-ZP-1
 1:      lda ZP,x
@@ -137,7 +155,6 @@ ask:    jsr 1f
 make_move:
         php
         jsr enter_game
-        jsr eval_reset
         lda MOVE
         sta mv_from
         lda MOVE+1
@@ -150,7 +167,7 @@ make_move:
         bcc 1f
         jsr commit
         lda #DONE
-        beq leave_far                   ; always
+        .byte 0x2C                      ; BIT, to skip the next
 1:      lda #BAD_MOVE
 leave_far:
         jmp leave
@@ -197,13 +214,13 @@ search:
 search_ends:
         sta STATUS
         jsr exchange
-        lda #0
-        sta STOPPED
+        inx                             ; 0
+        stx STOPPED
 stop_cleared:
         plp
         rts
 
-        .text                           ; the last before JOINED's page, which it helps to fill
+        .section .text.front,"ax"       ; what fills the page of the header
 ; Out: A = 0, and Z set, if NODES is 0. Changes nothing else.
 any_nodes:
         lda NODES

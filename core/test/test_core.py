@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import chess
 import pytest
 
-from exact import CALL, CLOCK_100, CROWDED, NODES, ask, compare, fens, try_fens
+from exact import CALL, CLOCK_100, CROWDED, LATE, NODES, ask, compare, fens, try_fens
 from test_shadow import BUILD, CORE, MOST_MOVES, POSITIONS, RARE_LINES, altered, bare_kings, make, symbols
 
 MODEL = CORE / "build/net8/model"
@@ -119,6 +119,16 @@ def test_a_stop_after_some_cycles(image, position):
         assert 0 <= int(answer[9]) - limit <= (100000 if limit < 100000 else 50000), answer
     for answer in answers:
         board.parse_uci(answer[1])                  # raises if it is not legal
+
+
+@pytest.mark.parametrize("position", LATE)
+def test_a_stop_before_a_legal_move_is_known(image, position):
+    """It has no bound, but from the move on core_sim allows 100,000 cycles, as anywhere."""
+    lines = ["new", f"position {position}"] + [f"go nodes 0 cycles {c}" for c in (1, 50000, 150000, 400000)]
+    answers = [a.split() for a in ask([BUILD / "core_sim", image], lines + ["go nodes 0 calls 1"])]
+    for answer in answers:
+        chess.Board(position[4:]).parse_uci(answer[1])
+    assert 100000 < int(answers[0][11]) <= 312000
 
 
 @pytest.mark.parametrize("name, variables", [("tt0", ("TT_KB=0",)), ("small", ("STORAGE_MOVES=330",))])

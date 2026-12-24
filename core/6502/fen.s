@@ -299,9 +299,8 @@ bad_board:
         bne bad_board                   ; a king is missing
         lda last
         sta others
-        lda last+BLACK
-        sec
-        sbc #BLACK_LIST
+        lda last+BLACK                  ; the carry is clear
+        sbc #BLACK_LIST-1
         sta others+1
         lda #<JOINED_CENTRE             ; the carry is set, and stays so
         sbc list_sq
@@ -335,15 +334,16 @@ bad_board:
 2:      dex
         bpl 1b
 
-        ldy castle
         .irp k, 0,1,2,3
         lda key+\k
-        eor HASH_CASTLE_\k,y
         sta now_hash+PAST*\k
         .endr
-        ldx ply
-        ldy side
+        inx                             ; the ply, 0
+        ldy castle
+        jsr key_state
+        lda side
         beq 1f
+        ldy #KEY_BLACK
         jsr key_state
 1:
 
@@ -429,6 +429,7 @@ HOME:   .byte 0x00, 0x04, 0x07, 0x70, 0x74, 0x77
 AT_HOME:
         .byte ROOK, KING, ROOK, ROOK+BLACK, KING+BLACK, ROOK+BLACK
 
+        .text                           ; the last before JOINED's page, which it fills
 ; Reads one that must be there. In and Out: Y.
 read_space:
         lda (text),y

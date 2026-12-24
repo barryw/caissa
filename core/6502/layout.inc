@@ -14,6 +14,9 @@
         .set QUEEN, 5
         .set KING, 6
         .set BLACK, 8
+; Places in HASH_STATE, after the 16 castling states.
+        .set KEY_EP, 16                 ; and the file
+        .set KEY_BLACK, 24
 
 ; ---- the parameter block ----
 
@@ -39,7 +42,9 @@
         .set LIST, PARAMETERS+30
         .set LOG_COUNT, PARAMETERS+32
 ; Its own, but part of what a host saves with a game:
-        .set STOPPED, PARAMETERS+34     ; not 0: the search has to end
+        .set STOPPED, PARAMETERS+34     ; not 0: the search has to end, or the next one if none runs. Cleared
+                                        ;   by search on return and by a call refused with status 4, not
+                                        ;   by init or set_fen; a host may write 0 when no call runs
         .set VALID, PARAMETERS+35       ; not 0: there is a position
 
         .set DONE, 0

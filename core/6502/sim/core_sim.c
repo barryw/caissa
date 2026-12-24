@@ -13,7 +13,7 @@
  *                                           chance: taken or refused as by the model, and the same position
  *   core_sim IMAGE --host                   what the interface promises, but for the play
  *
- * IMAGE.bin and IMAGE.sym are the linked core and its symbols. An answer ends with the cycles of the
+ * IMAGE.bin and IMAGE.sym are the linked core and its symbols. An answer has the cycles of the
  * search, from the host's JSR to the RTS. A position line that goes on from the last one plays only its new
  * moves; any other begins a new game, as set_fen does, where the model would keep its table. FILE of
  * --compare has a line for each position, as shadow's: startpos|fen FEN [moves MOVE...]; the position two
@@ -26,7 +26,11 @@
  * With the environment variable CALL=N searches have a callback that takes N cycles, RTS included, and
  * --compare sets a time that does not run out. The callback leaves junk in A, X, Y and the flags, but A = 0
  * and the time where the search wants it. Its own cycles count as the search's, but not in the time between
- * two calls. A search that is told to end and takes 100,000 cycles for it is an error.
+ * two calls.
+ *
+ * A search that is told to end may go on until it knows a legal move, however long that takes; it is an error if
+ * it plays another move after the next look at the stop flag, or returns more than 100,000 cycles after both.
+ * An answer of the protocol has at its end the cycles from the order to the return, or 0.
  *
  * Every call is made with junk in the registers and the zero page, and must leave zero page, flags and stack as
  * they were. Before each search all of working memory but the game, and every operand that any
@@ -63,14 +67,14 @@ enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT, NO
 
 static struct {
     uint16_t make, run, end, exchange, cleared, table;
-    uint16_t killer_from, killer_to;
+    uint16_t killer_from, killer_to, best_from;
     uint16_t last_rank[2];
     uint8_t last[2];
 } the;
 
 typedef struct {
     Result result;
-    uint64_t cycles, before_first;
+    uint64_t cycles, before_first, after_order;     /* order: to end the search; 0 = none */
 } Answer;
 
 static int image_start, image_end, parameters;
@@ -91,6 +95,8 @@ static struct {
     uint32_t cancel, calls;         /* the call that ends the search, 0 = none; calls so far */
     uint16_t clock;                 /* the callback's time when the host's call begins */
     uint64_t told;                  /* cycle of the callback's or the interrupt's order to end; 0 = none yet */
+    uint64_t known;                 /* and of the first legal move the search knows */
+    bool seen;                      /* the search has looked at the flag after both */
 } during;
 static uint64_t steps;              /* instructions of the last call */
 static uint16_t at_pc;              /* the instruction under way */
@@ -109,7 +115,10 @@ static bool is_answer(int place)
 
 static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
 {
-    if (address >= at.zp && address < at.zp_end) ;
+    if (address >= at.zp && address < at.zp_end) {
+        if ((address == the.best_from || address == the.best_from + 1) && value && !during.known
+            && at_pc >= the.run && at_pc < the.end) during.known = c->cycles;
+    }
     else if (address >= at.work && address < at.work_end) ;
     else if (TT_ENTRIES && address >= at.table_first && address < at.table_first + 8 * TT_ENTRIES) ;
     else if (address >= parameters && address < image_start + PARAMETERS_END) {
@@ -127,6 +136,7 @@ static uint8_t read_byte(cpu6502_t *c, uint16_t address)
         fail("a read of %04x from %s", address, place(c->pc));
     if (address == image_start + STOPPED && c->mem[at_pc] == 0xAD) {
         last_look = steps;
+        if (during.told && during.known && c->mem[address]) during.seen = true;
         if (!during.call_cycles) {
             if (c->cycles - looked > longest) longest = c->cycles - looked;
             looked = c->cycles;
@@ -149,6 +159,7 @@ static void find_search(void)
     the.cleared = symbol("stop_cleared");
     the.killer_from = symbol("killer_from");
     the.killer_to = symbol("killer_to");
+    the.best_from = symbol("best_from");
 }
 
 /* After load_image, which fills all of memory first. */
@@ -202,7 +213,8 @@ static int call(int entry, Answer *answer)
     push((CALLER + 2) & 0xFF);
     cpu.pc = image_start + entry;
     cpu.cycles = 6;
-    looked = steps = during.calls = during.told = 0;
+    looked = steps = during.calls = during.known = during.seen = 0;
+    during.told = entry == SEARCH && cpu.mem[image_start + STOPPED];
     answer->before_first = 0;
     memset(step_of, 0, sizeof step_of);
     while (cpu.pc != CALLER + 3) {
@@ -229,6 +241,7 @@ static int call(int entry, Answer *answer)
                 began = cpu.cycles;
             }
         }
+        if (pc == the.make && during.seen) fail("a move is played after the order to end was seen");
         if (pc == the.make && !answer->before_first) answer->before_first = cpu.cycles;
         if (before == 0xFF) step_of[pc] = ++steps;
         if (before == 0xFF && ((during.cycle && cpu.cycles >= during.cycle) || during.step == steps)) {
@@ -251,8 +264,13 @@ static int call(int entry, Answer *answer)
     if (entry == SEARCH && cpu.cycles - looked > longest) longest = cpu.cycles - looked;
     if (0xFFu - lowest > deepest) deepest = 0xFF - lowest;
     answer->cycles = cpu.cycles;
-    if (during.told && cpu.cycles - during.told > 100000)
-        fail("%llu cycles from the order to end to the return", (unsigned long long)(cpu.cycles - during.told));
+    answer->after_order = during.told ? cpu.cycles - during.told : 0;
+    if (during.told && during.known) {
+        uint64_t both = during.told > during.known ? during.told : during.known;
+        if (cpu.cycles - both > 100000)
+            fail("%llu cycles from the order to end and a legal move to the return",
+                 (unsigned long long)(cpu.cycles - both));
+    }
     during.cycle = during.step = 0;
     if ((cpu.status ^ host_flags) & 0xCF) fail("entry %02x changes the flags: %02x", entry, cpu.status);
     if (cpu.sp != 0xFF) fail("entry %02x leaves the stack at %02x", entry, cpu.sp);
@@ -442,8 +460,9 @@ static void core_go(const Position *p, char *args)
     during.call_cycles = call_cycles;
     during.cancel = 0;
     if (answer.result.best) move_text(p, answer.result.best, best);
-    printf("move %s score %d nodes %lu depth %d cycles %llu\n", best, answer.result.score,
-           (unsigned long)answer.result.nodes, answer.result.depth, (unsigned long long)answer.cycles);
+    printf("move %s score %d nodes %lu depth %d cycles %llu after %llu\n", best, answer.result.score,
+           (unsigned long)answer.result.nodes, answer.result.depth, (unsigned long long)answer.cycles,
+           (unsigned long long)answer.after_order);
     if (fflush(stdout)) fail("cannot write the answer");
 }
 
@@ -704,6 +723,10 @@ static void check_moves(void)
             Move m = j < n ? moves[j] : j < n + 50 ? (moves[chance(n)] ^ 1 << chance(16)) : chance(65536);
             bool legal = is_legal(&p, m);
             before = cpu;
+            /* The evaluation as no search leaves it: a move played in the game does not depend on it. */
+            cpu.mem[the.exchange + at.log_top - at.zp] = chance(256);
+            for (int k = 0; k < 16; k++) cpu.mem[the.exchange + at.acc_high + k - at.zp] = chance(256);
+            for (int k = 0; k < 8 * plies; k++) cpu.mem[at.acc_own + k] = cpu.mem[at.acc_other + k] = chance(256);
             q = p;
             if (legal) play_move(&q, m);
             else {
@@ -809,6 +832,61 @@ static void check_flags(void)
     host_flags = kept;
 }
 
+/* A stop that comes when no search runs ends the next one, also in a new game; but the host can drop it. Of
+ * the calls only search and those refused for want of a position clear it. */
+static void check_late_stop(const Position *p, const Result *plain)
+{
+    Answer a;
+
+    must_stop();
+    must(INIT, DONE);
+    must(STATE, NOT_YET);
+    CHECK(make_in_core(0) == ILLEGAL_MOVE);
+    CHECK(!set_text(MIDDLE));
+    CHECK(!search_with(12, 0, 0, &a) && is_legal(p, a.result.best) && a.result.nodes == 1);
+    CHECK(!search_with(12, 0, 0, &a) && a.result.nodes == 12);
+
+    CHECK(!set_text(MIDDLE));
+    must_stop();
+    cpu.mem[image_start + STATUS + 34] = 0;
+    CHECK(!search_with(12, 0, 0, &a) && same(&a.result, plain));
+
+    must_stop();
+    int call_cycles = during.call_cycles;
+    during.call_cycles = 0;
+    CHECK(search_with(0, 0, 0, &a) == NO_LIMIT && !cpu.mem[image_start + STOPPED]);
+    during.call_cycles = call_cycles;
+    must_stop();
+    CHECK(set_text("") == BAD_POSITION && cpu.mem[image_start + STOPPED]);
+    must(MAKE_MOVE, NO_POSITION);
+    CHECK(!cpu.mem[image_start + STOPPED]);
+}
+
+/* What api.s tells a host to save is all of a game. */
+static void check_saving(void)
+{
+    static uint8_t kept[4096];
+    uint8_t flags[2];
+    Position p;
+    Answer a;
+
+    begin(&p, MIDDLE);
+    play_move(&p, find_legal_move(&p, "e1g1"));
+    CHECK(!search_with(60, 0, 0, &a));
+    memcpy(kept, &cpu.mem[at.work], sizeof kept);
+    memcpy(flags, &cpu.mem[image_start + STATUS + 34], 2);
+    must(INIT, DONE);
+    CHECK(!search_with(60, 0, 0, &a));
+    CHECK(set_text("") == BAD_POSITION);
+    memcpy(&cpu.mem[at.work], kept, sizeof kept);
+    memcpy(&cpu.mem[image_start + STATUS + 34], flags, 2);
+    if (TT_ENTRIES) memset(&cpu.mem[at.table_first], 0, 8 * TT_ENTRIES);
+    wrong_name = NULL;
+    check_position(&p);
+    CHECK(!wrong_name);
+    CHECK(!search_with(60, 0, 0, &a) && is_legal(&p, a.result.best) && a.result.nodes == 60);
+}
+
 /* Stop, from an interrupt before each instruction on the way into the search and out of it, and before some
  * of the others. Until there is a move, it is remembered; and none outlives the search it was for. */
 static void check_stops(int call_cycles)
@@ -817,6 +895,7 @@ static void check_stops(int call_cycles)
     Position p;
     Answer plain, stopped, a;
     uint64_t in, last, cleared, all, tried = 0;
+    uint32_t nodes = 0;
 
     during.call_cycles = call_cycles;
     begin(&p, MIDDLE);
@@ -839,6 +918,10 @@ static void check_stops(int call_cycles)
         during.step = step;
         CHECK(!search_with(12, 0, 0, &a));
         CHECK(is_legal(&p, a.result.best));
+        /* In the middle it ends the search early: nothing is played after the next look. */
+        CHECK(during.seen == (step <= last));
+        CHECK(a.result.nodes >= nodes && (step > all / 2 || a.result.nodes < 12));
+        nodes = a.result.nodes;
         if (step <= in) CHECK(same(&a.result, &stopped.result));
         if (step > last) CHECK(same(&a.result, &plain.result));
         CHECK(!cpu.mem[image_start + STOPPED] == (step < cleared));
@@ -849,6 +932,8 @@ static void check_stops(int call_cycles)
     /* The last one came after the search: it is for the next. */
     CHECK(!search_with(12, 0, 0, &a) && a.result.nodes == 1);
     CHECK(!search_with(12, 0, 0, &a) && a.result.nodes == 12);
+
+    check_late_stop(&p, &plain.result);
 
     /* The callback says so, at each of its calls. */
     for (uint32_t call = 1; call_cycles && call < 60; call++, tried++) {
@@ -877,6 +962,7 @@ static void check_host(void)
     check_limits();
     check_no_move();
     check_flags();
+    check_saving();
     check_stops(0);
     check_stops(16);
     printf("stack %u\n", deepest);

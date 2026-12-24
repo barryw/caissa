@@ -312,7 +312,7 @@ static void print_network(void)
 static void print_keys(const char *name, const uint32_t *keys, int count)
 {
     for (int k = 0; k < 4; k++) {
-        uint8_t plane[16];
+        uint8_t plane[25];
         char label[32];
         for (int i = 0; i < count; i++) plane[i] = keys[i] >> 8 * k;
         snprintf(label, sizeof label, "%s_%d", name, k);
@@ -356,7 +356,7 @@ int main(int argc, char **argv)
     };
     static const uint8_t BONUS[8] = { 0, 1, 4, 9, 16, 25, 36, 49 };     /* depth squared */
     uint8_t toward[40] = { 0 };
-    uint32_t ep_and_side[9];
+    uint32_t state_keys[25];
 
     if (argc == 2 && !strcmp(argv[1], "constants")) {
         print_constants();
@@ -399,10 +399,11 @@ int main(int argc, char **argv)
 
     puts("        .section .rodata.hash,\"a\"\n        .p2align 8");
     print_bytes("HASH_KEYS", HASH_BYTES, sizeof HASH_BYTES);
-    print_keys("HASH_CASTLE", HASH_CASTLE, 16);
-    memcpy(ep_and_side, HASH_EP, sizeof HASH_EP);
-    ep_and_side[8] = HASH_BLACK;            /* for one routine that changes the hash by either */
-    print_keys("HASH_EP", ep_and_side, 9);
+    /* For one routine that changes the hash by any: KEY_EP and KEY_BLACK in layout.inc are places here. */
+    memcpy(state_keys, HASH_CASTLE, sizeof HASH_CASTLE);
+    memcpy(state_keys + 16, HASH_EP, sizeof HASH_EP);
+    state_keys[24] = HASH_BLACK;
+    print_keys("HASH_STATE", state_keys, 25);
     print_castle_keys();
     print_network();
     return 0;

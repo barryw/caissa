@@ -438,7 +438,7 @@ castling_rights:
         ldy castle
 2:      .irp k, 0,1,2,3
         lda now_hash+PAST*\k+1,x
-        eor HASH_CASTLE_\k,y
+        eor HASH_STATE_\k,y
         sta now_hash+PAST*\k+1,x
         .endr
 1:      rts
@@ -484,11 +484,12 @@ key_out_ep:                             ; the square that could be taken on is f
         lda undo_ep-1,x
 key_ep:                                 ; A = the square, X = ply
         and #7
+        ora #KEY_EP
         tay
-key_state:                              ; Y = a file, or BLACK for a change of side
+key_state:                              ; Y = a place in HASH_STATE
         .irp k, 0,1,2,3
         lda now_hash+PAST*\k,x
-        eor HASH_EP_\k,y
+        eor HASH_STATE_\k,y
         sta now_hash+PAST*\k,x
         .endr
         rts
