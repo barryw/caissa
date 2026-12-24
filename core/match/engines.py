@@ -32,6 +32,7 @@ class Engine:
     void_errors: tuple[type[Exception], ...] = ()  # voids the game, no loss
     unit = "nodes"
     binary: str | Path | None = None    # the file that plays, if it is one
+    runner: str | Path | None = None    # the program that runs it and counts, if that is another
     answers: list[str] = []     # what it said to each go of this game, if that is worth keeping
 
     def new_game(self, opening: list[str], fen: str | None = None) -> None:
@@ -208,6 +209,7 @@ class AsmEngine(ModelEngine):
     def __init__(self, image: str, cycles: int) -> None:
         super().__init__(str(Path(image).with_name("core_sim")), 0, {})
         self.command = [self.binary, image]
+        self.runner = self.binary
         self.binary = image + ".bin"
         self.limit = f"cycles {cycles}"
 

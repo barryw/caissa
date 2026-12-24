@@ -1779,8 +1779,29 @@ What is counted for one side only:
 | Colossus's cycles are rounded up to 500,000 | us | about 0.25M a move, 1.6%, estimated |
 | Interrupts, charged to us, off in Colossus's search | Colossus | 0.185M a move, 1.3% of ours |
 | Our host fills in the parameters and compares the time in its interrupt | us | under 0.02M a move, estimated |
+| Colossus works on after its reply is listed, within 10M cycles that are not charged to it | Colossus | about 1.4M a move, measured in 4 games; its count of positions did not move, so it is no search |
 
-Without the first two Colossus's total is about 114.8G, still more than our 113.0G with the interrupts. Moves of the opening are counted for neither side, nor are the cycles that the screen takes from the processor (badlines), which slow both down on a real C64.
+Without the first two Colossus's total is about 114.8G, still more than our 113.0G with the interrupts. **That margin is thin, 1.6%, and comes from Colossus's long moves:** its median move, 13.5M with about 1.45M of reading ours in it, is shorter
+than our 13.9M; the rule is about totals. Moves of the opening are counted for neither side, nor are the cycles that the screen takes from the processor (badlines), which slow both down on a real C64.
+
+### Commands of the measurements beside the match
+
+Run from the repo root. The files are not in the repository.
+
+    python3 core/build/task10/stats.py core/build/task10/gate               # the numbers above
+    python3 core/build/task10/replay.py core/build/task10/gate 7            # every search beside the model
+    cc -O2 -I tools/fast6502_bridge core/build/task10/tools/irqcolossus.c \
+        tools/fast6502_bridge/cpu6502.c -o core/build/task10/tools/irqcolossus
+    cd core/build/task10/tools
+    python3 irq.py          # the interrupt, in 6 games of the model against Colossus
+    python3 colside.py      # Colossus's side of the 200 games again
+    python3 lost.py         # the lost games, with Stockfish
+
+`irqcolossus.c` is `tools/fastcolossus/fastcolossus.c` with counters: at each interrupt it notes the cycle, the return address and the stack pointer, and when both are back it adds the cycles in between; for each instruction it adds the cycles, those with
+interrupts off and the undocumented opcodes. A command `I` prints the counters and clears them. Nothing else is changed. The two Python files use it in place of the simulator.
+
+`core/build/task10/bin/core_sim`, which ran the core and counted its cycles, has SHA-256 `ab4a882958aa...`, `core.bin` `c3615ad85c58...`. From the next match on `result.json` holds both hashes, and the cycles of every move of both sides; for this match it
+has only the sums of Colossus's.
 
 ### Limits of this result
 

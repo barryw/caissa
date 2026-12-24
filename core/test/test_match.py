@@ -319,6 +319,22 @@ class Costly(Random):
         return super().go()[0], self.cost
 
 
+def test_every_cost_of_both_sides_is_kept(tmp_path):
+    result = run_match.run_match("a", "b", OPENINGS, 0, 1, workers=1, out=tmp_path,
+                                 make={"a": Costly(11), "b": Costly(10)}.__getitem__)
+    kept = json.loads((tmp_path / "result.json").read_text())["games"]
+    for side, cost, a in (("a_cost", 11, True), ("b_cost", 10, False)):
+        costs = [c for g in kept for c in g["white_costs" if g["a_white"] == a else "black_costs"]]
+        assert set(costs) == {cost} and sum(costs) == result[side]["total"] and len(costs) == result[side]["moves"]
+
+
+def test_what_counts_the_cycles_is_hashed_with_the_image(core, tmp_path):
+    result = run_match.run_match(f"asm:{IMAGE}:1000000", "old:1", OPENINGS, 0, 1, workers=1, out=tmp_path)
+    assert result["a_sha256"] == hashlib.sha256((BUILD / "core.bin").read_bytes()).hexdigest()
+    assert result["a_runner_sha256"] == hashlib.sha256((BUILD / "core_sim").read_bytes()).hexdigest()
+    assert result["b_sha256"] and result["b_runner_sha256"] is None
+
+
 @pytest.mark.parametrize("a, b, equal", [(Costly(11), Costly(10), False), (Costly(10), Costly(10), True),
                                          (Costly(11), Random(), None)])
 def test_more_cycles_than_the_opponent_is_not_equal_time(tmp_path, a, b, equal):

@@ -244,11 +244,12 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     for name in ("games.pgn", "result.json"):
         if (out / name).exists():
             raise FileExistsError(f"{out / name} exists; choose another --out")
-    hashes, units = [], []      # taken before play: a rebuild may replace a file
+    hashes, runners, units = [], [], []     # taken before play: a rebuild may replace a file
     for spec in (a, b):
         engine = make(spec)     # bad spec or failed build: stop before playing
         engine.close()
         hashes.append(_sha256(engine.binary))
+        runners.append(_sha256(engine.runner))
         units.append(engine.unit)
     openings_hash = _sha256(openings_file)
     started = time.time()
@@ -360,12 +361,13 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     a_costs, b_costs, games = [], [], []
     for pair in pairs:
         for game in pair["games"]:
-            white, black = game.pop("white_costs"), game.pop("black_costs")
+            white, black = game["white_costs"], game["black_costs"]
             a_costs += white if game["a_white"] else black
             b_costs += black if game["a_white"] else white
             games.append({"opening": pair["index"], **game})
     result = {
         "a": a, "b": b, "a_sha256": hashes[0], "b_sha256": hashes[1],
+        "a_runner_sha256": runners[0], "b_runner_sha256": runners[1],
         "openings_file": str(openings_file) if openings_file else None,
         "openings_sha256": openings_hash,
         "w": wdl[0], "d": wdl[1], "l": wdl[2],
