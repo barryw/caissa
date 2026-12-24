@@ -564,7 +564,7 @@ static void test_table_with_checks(void)
         }
     }
     printf("table with checks: %d of %d scores differ\n", differ, 2 * positions);
-    CHECK(differ <= 2 * N / 100);
+    CHECK(differ <= N / 100);
 }
 
 /* ---- storage and state ---- */
@@ -844,7 +844,8 @@ static const struct {
     bool exact;             /* gives the score of minimax() above */
 } FEATURES[] = {
     { "see_prune", true, true }, { "delta", true, false }, { "qtable", true, true },
-    { "pvs", true, true }, { "aspiration", true, true }, { "nullmove", true, false }, { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
+    { "pvs", true, true }, { "aspiration", true, true }, { "nullmove", true, false },
+    { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
     { "rfp", true, false }, { "futility", true, false }, { "lmr", true, false },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
@@ -895,6 +896,16 @@ static int quiescence_moves(const char *fen, bool checked, int alpha, int16_t *b
     while (next_move()) tried++;
     *best = node.best[1];
     return tried;
+}
+
+/* Taking the last piece besides the king can be worth more than the piece: what is left
+ * may be a draw, as here once both pawns are gone. */
+static void test_delta_and_the_last_piece(void)
+{
+    Position p = from_fen("8/8/5K1p/8/6kP/8/8/8 w - - 0 1");
+
+    for (uint8_t depth = 1; depth <= 2; depth++)
+        CHECK(run_fresh(&p, (Limits){ .depth = depth }).score == 0);
 }
 
 /* Quiescence leaves out a capture that cannot reach alpha, and all that win less. The
@@ -1273,8 +1284,9 @@ static bool see_root_window(void *unused)
     return false;
 }
 
-/* A window about the last score changes neither what the search returns nor, should the
- * limit fall in the search with the wrong window, that this is a legal move. */
+/* Depths 3 and 4 are searched to the end, also when a score lies outside the window, and
+ * the result is that of the last search of the root. That the score is the one without a
+ * window is for test_minimax, that a limit leaves a legal move for test_limits. */
 static void test_aspiration(void)
 {
     static const char *const JUMPS[] = {        /* a deeper search sees far more or less */
@@ -1355,6 +1367,7 @@ static void test_rules(void)
     test_history();
     test_see_prune();
     test_delta();
+    test_delta_and_the_last_piece();
     test_qtable();
     test_nullmove();
     test_check_ext();

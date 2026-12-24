@@ -236,12 +236,13 @@ static struct {
 
 static Move storage[STORAGE_MOVES];
 
-/* Of the current search. 6502 size: 2 + 9 + 9 bytes. */
+/* Of the current search. 6502 size: 2 + 9 + 9 bytes; with search_bit, and what deepen()
+ * keeps while iterate() runs, 27. */
 static Position *pos;
 static Limits limits;
 static Result result;
 
-_Static_assert(sizeof(Position) + sizeof node + sizeof storage + sizeof refuted + 20 <= 4096,
+_Static_assert(sizeof(Position) + sizeof node + sizeof storage + sizeof refuted + 27 <= 4096,
                "working memory has 4 KB");
 
 /* The most pseudo-legal moves a piece can have, by type. A pawn has 4, or 12
@@ -314,14 +315,16 @@ static Move take_best_capture(uint8_t ply)
 static const int16_t DELTA[QUEEN] = { 100, 200, 480, 530, 730 };
 
 /* Can this capture in quiescence, the best one left, not reach alpha? The others win no
- * more, so the node can end; its score is the most they could have reached. Queens and
- * promotions to a queen, whose gain is a queen's or more, are always tried. */
+ * more, so the node can end; its score is the most they could have reached. It counts from
+ * the best score so far, so once a capture has raised alpha nothing more is left out.
+ * Queens and promotions to a queen, whose gain is a queen's or more, are always tried, and
+ * so is taking the last piece besides the king: evaluate() then judges in another way. */
 static bool wins_too_little(uint8_t ply, Move m)
 {
     uint8_t gain = capture_key(m) >> 3;
     int16_t most;
 
-    if (gain >= QUEEN) return false;
+    if (gain >= QUEEN || pos->others[pos->side ^ 1] == 1) return false;
     most = node.best[ply] + DELTA[gain];
     if (most > node.alpha[ply]) return false;
     node.best[ply] = most;
