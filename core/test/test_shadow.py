@@ -62,6 +62,7 @@ RARE = [
     "7k/8/8/8/8/8/K7/n7 w - - 0 1",
     "7k/8/8/4K3/3n4/8/8/8 w - - 0 1",
     *(fen for fen, _ in PERFT),
+    "1Q1r1BnK/PPPPPPPP/R1N2rnb/3N3R/8/6k1/pppppppp/1bq1B3 w - - 0 1",   # promotions fill the log
 ]
 RARE_LINES = [f"fen {b.fen(en_passant='fen')}" for fen in RARE
               for b in (chess.Board(fen), chess.Board(fen).mirror())]
@@ -162,6 +163,61 @@ def test_a_missing_routine_is_reported(image, tmp_path):
         for name in ROUTINES:
             assert (f"{name}: not in the image" in result.stdout) == (name in names)
     assert "nothing was checked" in result.stderr
+
+
+def projection(image, positions):
+    """What shadow --project prints: the routines' cycles a node, the lines of its two budgets as
+    [budget, measured, left], and its results by name."""
+    result = subprocess.run([BUILD / "shadow", "--project", image, positions, "50"],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    measured, text = result.stdout.split("\nBudget, ")
+    routines = {name: float(cycles) for name, cycles in
+                re.findall(r"^(\w+) +[\d.]+ +[\d.]+ +([\d.]+) +\d+$", measured, re.M)}
+    cycles, size = text.split("\nSize, ")
+    lines = [{name: [float(n) for n in numbers.split()] for name, numbers in
+              re.findall(r"^(\S.*?)  +([\d.]+ .* [\d.]+)$", part, re.M)}
+             for part in (cycles, size)]
+    results = {name: float(n) for name, n in re.findall(r"^(.+?): ([\d.]+)$", text, re.M)}
+    return routines, *lines, results
+
+
+def test_the_projection_adds_up(image, tmp_path):
+    (tmp_path / "positions").write_text("\n".join(POSITIONS[:2]) + "\n")
+    routines, cycles, size, results = projection(image, tmp_path / "positions")
+    assert {*routines} == {*ROUTINES, *OUTSIDE_SEARCH}
+    total, left = cycles.pop("sum"), {name: line[2] for name, line in cycles.items()}
+    assert total[0] == sum(line[0] for line in cycles.values()) == 7870
+    assert total[1] == pytest.approx(sum(routines.values()), abs=1)
+    assert total[2] == pytest.approx(sum(left.values()), abs=0.3)
+    assert left == pytest.approx({
+        "make, unmake, evaluation": 0, "generation, legality, in_check": 0, "ordering": 800,
+        "pruning": 340 - routines["square_attacked"],
+        "hash table, repetition": 500 - routines["is_repetition"], "control flow": 1000}, abs=0.11)
+    projected = results["projected cycles per node"]
+    assert projected == pytest.approx(total[1] + total[2], abs=0.11)
+    assert results["node limit"] == pytest.approx(14_000_000 / projected, abs=1)
+
+    names = symbols(image)
+    total = size.pop("sum")
+    written = [line[0] for line in size.values() if not line[-1]]
+    assert total[0] == sum(line[0] for line in size.values()) == 12079
+    assert total[1] == names["code_end"] - names["image_start"]
+    assert total[2] == 12079 - sum(written) == 6028
+    assert results["projected bytes, estimates as they are"] == total[1] + 6028
+    assert results["projected bytes, estimates off as before"] == pytest.approx(
+        total[1] + 6028 * total[1] / sum(written), abs=1)
+
+    # What is not in the image is still to be written.
+    copy = altered(image, tmp_path, names["image_start"], 0)
+    text = copy.with_suffix(".sym").read_text()
+    copy.with_suffix(".sym").write_text(
+        re.sub(r" (gen_captures|is_repetition)$", r" \1x", text, flags=re.M))
+    routines, cycles, size, _ = projection(copy, tmp_path / "positions")
+    assert cycles["generation, legality, in_check"][2] == pytest.approx(2200 - sum(
+        routines[name] for name in ("gen_quiets", "move_legal", "in_check_after", "in_check")), abs=0.3)
+    assert cycles["hash table, repetition"] == [500, 0, 500]
+    assert size["moves.s"] == [900, 900] and size["sum"][2] == 6928
 
 
 # Code put behind a label, the routine it spoils, and what is said of it.
@@ -265,6 +321,8 @@ STATE_FAULTS = [
      "        lda log_top\n        bmi", "unmake is wrong"),
     ("position.s", "        bpl make_ep\n", "        bpl make_ep\n        stx nodes\n",
      "in nodes+0"),
+    ("eval.s", "        bpl 2f\n1:      jmp update_deep\n", "        bne 2f\n1:      jmp update_deep\n",
+     "unit+"),                              # goes on with a full log
 ]
 GAME_FAULTS = [                             # noticed in random games
     ("position.s", "        inc fullmove\n", "", "fullmove+0"),
@@ -293,8 +351,8 @@ GAME_FAULTS = [                             # noticed in random games
 
 def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
     for i, (file, all_faults, positions, number) in enumerate((
-            ("position.s", STATE_FAULTS, RARE_LINES, 50), ("position.s", GAME_FAULTS, None, 20),
-            ("eval.s", GAME_FAULTS, None, 20))):
+            ("position.s", STATE_FAULTS, RARE_LINES, 50), ("eval.s", STATE_FAULTS, RARE_LINES, 50),
+            ("position.s", GAME_FAULTS, None, 20), ("eval.s", GAME_FAULTS, None, 20))):
         faults = [fault for fault in all_faults if fault[0] == file]
         (tmp_path / str(i)).mkdir()
         results = with_faults(image, tmp_path / str(i), positions, number, file,

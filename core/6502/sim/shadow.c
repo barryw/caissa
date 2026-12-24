@@ -1,6 +1,7 @@
 /* The 6502 core against the model, routine by routine, during the model's own searches.
  *
  *   shadow IMAGE POSITIONS NODES       in searches of the model
+ *   shadow --project IMAGE POSITIONS NODES     the same, and what the whole engine would cost
  *   shadow IMAGE games COUNT           in random games, played with commit
  *   shadow IMAGE perft DEPTH FEN...    the core alone counts the moves
  *
@@ -1035,6 +1036,81 @@ static void count_positions(int depth, char *const *fens, int count)
     }
 }
 
+/* ---- projection ---- */
+
+enum { MOVE_CYCLES = 14000000, CODE_LIMIT = 14336 };
+
+/* The budgets of the plan. A routine is measured in the line that planned for it. When all the
+ * routines of a line are in the image and nothing else belongs to it, the line is written and
+ * nothing is left of its budget; until then what they do not use of it is still to come. */
+static const struct { const char *name; int budget; uint32_t routines; bool all_listed; }
+cycle_lines[] = {
+    { "make, unmake, evaluation", 1200 + 1830,
+      BOTH_WAYS | PASSES | 1 << EVAL_RESET | 1 << EVALUATE_NET, true },
+    { "generation, legality, in_check", 2200,
+      1 << GEN_CAPTURES | 1 << GEN_QUIETS | 1 << MOVE_LEGAL | 1 << IN_CHECK_AFTER | 1 << IN_CHECK, true },
+    { "ordering", 800, 0, false },
+    { "pruning", 340, 1 << SQUARE_ATTACKED, false },            /* for the gives-check test */
+    { "hash table, repetition", 500, 1 << IS_REPETITION, false },
+    { "control flow", 1000, 0, false },
+};
+
+/* The size table. A part is written when the image has its symbol; "" is not written yet. */
+static const struct { const char *name; int estimate; const char *symbol; } size_parts[] = {
+    { "hash keys", 871, "HASH_KEYS" },
+    { "small tables", 480, "JOINED" },
+    { "eval.s", 1500, "evaluate_net" },
+    { "position.s", 1500, "make" },
+    { "attack.s, attacks and legality", 800, "move_legal" },
+    { "moves.s", 900, "gen_captures" },
+    { "attack.s, gives check", 500, "" },
+    { "exchange.s", 750, "" },
+    { "search.s, table.s", 2900, "" },
+    { "bareking.s", 300, "" },
+    { "api.s, fen.s", 1350, "" },
+    { "book.s", 100, "" },
+    { "jump table, header, parameters", 128, "" },
+};
+
+static void project(uint64_t searched)
+{
+    double budget = 0, measured = 0, left = 0;
+    int estimate = 0, unwritten = 0, size = symbol("code_end") - symbol("image_start");
+
+    printf("\nBudget, cycles per node            planned   measured       left\n");
+    for (size_t i = 0; i < sizeof cycle_lines / sizeof *cycle_lines; i++) {
+        bool written = cycle_lines[i].all_listed;
+        double cycles = 0, rest;
+        for (int k = 0; k < ROUTINES; k++) {
+            if (!(cycle_lines[i].routines >> k & 1)) continue;
+            if (present(k)) cycles += (double)routines[k].cycles / searched;
+            else written = false;
+        }
+        rest = written || cycles > cycle_lines[i].budget ? 0 : cycle_lines[i].budget - cycles;
+        printf("%-31s %10d %10.1f %10.1f\n", cycle_lines[i].name, cycle_lines[i].budget, cycles, rest);
+        budget += cycle_lines[i].budget;
+        measured += cycles;
+        left += rest;
+    }
+    printf("%-31s %10.0f %10.1f %10.1f\n", "sum", budget, measured, left);
+    printf("projected cycles per node: %.1f\n", measured + left);
+    printf("node limit: %d\n", (int)(MOVE_CYCLES / (measured + left)));
+
+    printf("\nSize, bytes                       estimate   measured  unwritten\n");
+    for (size_t i = 0; i < sizeof size_parts / sizeof *size_parts; i++) {
+        bool written = find_symbol(size_parts[i].symbol) >= 0;
+        int rest = written ? 0 : size_parts[i].estimate;
+        printf("%-31s %10d %10s %10d\n", size_parts[i].name, size_parts[i].estimate, "", rest);
+        estimate += size_parts[i].estimate;
+        unwritten += rest;
+    }
+    printf("%-31s %10d %10d %10d\n", "sum", estimate, size, unwritten);
+    printf("projected bytes, estimates as they are: %d\n", size + unwritten);
+    printf("projected bytes, estimates off as before: %.0f\n",
+           size + (double)unwritten * size / (estimate - unwritten));
+    printf("limit: %d\n", CODE_LIMIT);
+}
+
 /* ---- main ---- */
 
 static long number(const char *text)
@@ -1048,7 +1124,12 @@ static long number(const char *text)
 
 int main(int argc, char **argv)
 {
-    bool games = argc == 4 && !strcmp(argv[2], "games");
+    bool projecting = argc == 5 && !strcmp(argv[1], "--project");
+    if (projecting) {
+        argc--;
+        argv++;
+    }
+    bool games = !projecting && argc == 4 && !strcmp(argv[2], "games");
     bool counts = argc > 4 && !strcmp(argv[2], "perft");
     uint64_t searched = 0;
     int positions = 0;
@@ -1056,7 +1137,8 @@ int main(int argc, char **argv)
 
     if (argc != 4 && !counts) {
         fprintf(stderr, "usage: shadow IMAGE POSITIONS NODES | shadow IMAGE games COUNT"
-                        " | shadow IMAGE perft DEPTH FEN...\n");
+                        " | shadow IMAGE perft DEPTH FEN...\n"
+                        "       shadow --project IMAGE POSITIONS NODES\n");
         return 2;
     }
     read_symbols(argv[1]);
@@ -1095,5 +1177,6 @@ int main(int argc, char **argv)
     printf("%-18s %10s %10s %10.1f\n", "all", "", "", all);
     printf("%d positions, %llu nodes, %llu calls agree\n", positions / 2,
            (unsigned long long)searched / 2, (unsigned long long)checks);
+    if (projecting) project(searched);
     return 0;
 }

@@ -435,7 +435,7 @@ rebuild_high:                           ; N as in event; Y = place in the row. K
 ; same order and additions where the other has subtractions; an event then patches the same
 ; place in both. The carry stays clear while terms are added and set while they are subtracted.
 ;
-; In a deep position evaluate_deep does the work. It takes up to 22,000 cycles, not 250, all of
+; In a deep position evaluate_deep does the work. It takes up to 22,600 cycles, not 250, all of
 ; scratch and 22 bytes of the stack.
 ;
 ; Patched: the low byte of each unit's LDY by eval_reset, event, undo_events and evaluate_deep;

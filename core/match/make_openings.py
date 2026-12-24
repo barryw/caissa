@@ -3,9 +3,10 @@
     make_openings.py NAME COUNT
 
 The sets were made in this order: openings_tune.txt 400, openings_final.txt 600,
-openings_selfplay.txt 4000. Each continues the same random stream, leaving out
-every position that ends an opening of a set already in this directory. A set
-that exists is never written again: results refer to its lines by number.
+openings_selfplay.txt 4000, openings_asm.txt 400. Each continues the same
+random stream, leaving out every position that ends an opening of a set already
+in this directory. A set that exists is never written again: results refer to
+its lines by number.
 
 Stockfish only rejects lopsided positions; no book or database is used. Output
 depends on the seed, the node budget and the Stockfish version (built with 19),

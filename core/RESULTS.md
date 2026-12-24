@@ -657,7 +657,7 @@ test whether an en passant capture is legal, which belongs to making a move.
 
 The speed costs room: 2,039 bytes of code and 496 of tables, against 800 and 256 planned. Two parts
 can be given back if room runs out, both measured: one scan for both colours instead of two saves
-about 440 bytes for 11 cycles a node, and walking pin lines in a loop saves about 230 for 32.
+about 440 bytes for 11 cycles a node (done since, in the entry of the pilot gate), and walking pin lines in a loop saves about 230 for 32.
 
 What each trick gains, in cycles a node of the three routines together. The version before the first
 row's change cost 293.3; the other tricks were each taken out of that one:
@@ -835,7 +835,7 @@ back, most of them from positions of up to 32 pieces with up to 30 queens, at ev
 | `unmake` | 40,979 | 1,638 | 2,500 |
 | `make_null` | 40,926 | 532 | 2,500 |
 | `unmake_null` | 40,801 | 76 | 2,500 |
-| `evaluate_net` | | 21,753 | 25,000 |
+| `evaluate_net` | | 22,592 | 25,000 |
 | unwinding from ply 32 | 643,185 | 8,032 | |
 
 A promotion does not keep to 2,500. It changes nearly every high byte, up to three times each. In
@@ -854,3 +854,100 @@ Ordinary nodes, 200 positions at 1,750 nodes as above:
 
 A promotion with capture is now one update, not two. That needs room for 27 changes of high bytes
 in the log, not 22, which costs 0.4 cycles a node.
+
+## 2026-12-23: the pilot gate, passed on cycles, not on size
+
+Code: the commit that added this entry. The plan stops the port if a node is projected to cost over
+10,000 cycles, and asks for fallbacks and a new match over 8,000. **Projected: 4,886.** So neither was
+needed. The projection is what the finished routines take, measured, plus what is left of the budgets
+for the rest, which are estimates and targets:
+
+    make -C core core-image build/6502/shadow
+    core/build/6502/shadow --project core/build/6502/core core/6502/timing/positions.txt 2865
+
+The first run had 1,750 nodes and allows 2,874 in 14,000,000 cycles; at 2,874 it allows 2,865, and at
+2,865 the same.
+
+| Budget line | Planned | Measured, 1,750 nodes | Left | Measured, 2,865 nodes | Left | What is left |
+|---|---|---|---|---|---|---|
+| make, unmake, evaluation | 3,030 | 1,380.0 | 0 | 1,380.5 | 0 | written |
+| generation, legality, `in_check` | 2,200 | 849.8 | 0 | 865.5 | 0 | written |
+| ordering | 800 | | 800 | | 800 | all of it, estimate |
+| pruning | 340 | 67.2 | 272.8 | 77.8 | 262.2 | estimate, but for the scans of the gives-check test |
+| hash table, repetition | 500 | 43.4 | 456.6 | 42.4 | 457.6 | target, but for `is_repetition` |
+| control flow | 1,000 | | 1,000 | | 1,000 | all of it, target |
+| **sum** | 7,870 | 2,340.4 | 2,529.4 | 2,366.1 | 2,519.8 | |
+| **cycles a node** | 7,870 | | **4,869.8** | | **4,885.9** | |
+
+`square_attacked` and `is_repetition` are finished but were planned in lines that are not, so they are
+taken off those lines and counted once. The budget of the unwritten lines is 2,640; it does not have the
+10 cycles planned for the test for a bare king, which stood in the evaluation's line and is not
+written yet. If the unwritten lines cost twice their budget, a node would still take under 8,000.
+
+**Size does not fit yet.** The code region has 14,336 bytes and holds 9,331, measured, padding and
+tables included. The rest is estimated at 6,028.
+
+| Projection | Bytes | Over the limit |
+|---|---|---|
+| measured + the estimates of the rest | 15,359 | 1,023 |
+| the same, the estimates as much too low as those of the written parts (6,051 planned, 9,331 taken) | 18,627 | 4,291 |
+
+The second is the plan's formula. The written parts are over because bytes were spent on speed, where
+it paid, so it says what happens if that goes on. Decided: one cut now, the others when the next
+routines show their real size.
+
+**The cut: one scan for attackers, not one for each colour.** It gives back 512 bytes for 1.3 cycles a
+node. The estimate from an earlier version was 440 for 11. The scan now keeps the attacked side in A
+and compares it with a table entry for the piece it meets, so neither colour needs constants.
+
+| 1,750 nodes | Two scans | One scan |
+|---|---|---|
+| `move_legal`, cycles a node | 224.6 | 225.7 |
+| `square_attacked` | 67.0 | 67.2 |
+| the whole core so far | 2,339.1 | 2,340.4 |
+| `attack.s`, bytes | 2,048 | 1,536 |
+| tables, bytes | 496 | 496 |
+
+Five other orders of the eight lines took 2,340.3 to 2,340.6, so the order does not matter.
+
+**What else can be given back.** Every choice of speed over size that was measured and is still
+open, cheapest first. Rows with the same letter overlap: their savings do not add up, and most of them
+exclude each other. Combinations were not measured. Rows of D and the last row were measured before the fix for
+deep positions, those marked * on still earlier versions, so measure again before taking one. Left out: capture rays with 4
+steps and a shared loop, 17.5 cycles for 4 bytes.
+
+| Smaller variant | File | Overlap | Bytes saved | Cycles a node lost | Lost per 100 bytes |
+|---|---|---|---|---|---|
+| quiet rays up without `SBX` right after `TXA` | moves | B | 8 | 0.2 | 2.5 |
+| all capture code once for both sides * | moves | A | 411 | 35.7 | 8.7 |
+| one patched walk to a capture | moves | A | 62 | 5.5 | 8.9 |
+| knight's targets off the own first rank looked at | moves | A | 8 | 0.8 | 10 |
+| capture rays once for both sides | moves | A | 327 | 35.6 | 10.9 |
+| capture rays as loops, for each side | moves | A | 432 | 52.9 | 12.2 |
+| one centre, 0, for all units: 640 bytes of evaluation data, but 32 more of code | eval | D | 608 | 76.3 | 13 |
+| pin rays as a loop * | attack | | 230 | 31.7 | 14 |
+| king's and knight's hits from a table | moves | A | 147 | 25.7 | 17.5 |
+| king's targets off the own first rank looked at | moves | A | 8 | 1.4 | 17.5 |
+| capture rays: 4 steps for each side, the rest shared, unrolled | moves | A | 48 | 9.1 | 19.0 |
+| the same with 3 steps | moves | A | 88 | 16.8 | 19.1 |
+| events of an update called in line | eval | D | 110 | 21.1 | 19.2 |
+| the same capture rays with 2 steps | moves | A | 128 | 25.7 | 20.1 |
+| quiet rays in one loop, patched step | moves | B | 130 | 26.8 | 20.6 |
+| quiet steps of king and knight from a table | moves | | 164 | 33.8 | 20.6 |
+| capture rays: 1 step for each side, the rest shared, unrolled | moves | A | 168 | 45.8 | 27.3 |
+| capture rays: 2 steps, the rest a shared loop | moves | A | 164 | 56.1 | 34.2 |
+| one loop for both sides in `gen_quiets`, king's captures once * | moves | A, B | 26 | 9.7 | 37 |
+| capture rays: 1 step, the rest a shared loop | moves | A | 244 | 96.3 | 39.5 |
+| capture rays: 3 steps, the rest a shared loop | moves | A | 84 | 33.5 | 39.9 |
+| rays off the own first rank looked at | moves | A | 16 | 6.5 | 41 |
+| quiet update as two loops of 8 | eval | D | 263 | 149.6 | 57 |
+| a capture as two quiet updates | eval | D | 482 | 342.4 | 71 |
+| one block for the moving piece's hash keys | position | | 89 | 80.5 | 90 |
+
+The centre row saves nothing in the code region, which is the one that is over: only its data
+shrinks, and that helps only if the regions' limits are moved. One set without overlap that would do
+(capture code once, pin rays, events in line, both quiet rows, the hash keys' block) is 1,134 bytes for about
+230 cycles, if the rows added up, against 1,023 needed by the lower projection.
+
+**New openings:** `match/openings_asm.txt`, 400 lines, by `make_openings.py openings_asm.txt 400`. No
+final position is in another set. None has been played.
