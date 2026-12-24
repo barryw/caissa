@@ -15,10 +15,10 @@ from test_timing import CORE
 
 BUILD = CORE / "build/6502"
 POSITIONS = (CORE / "6502/timing/positions.txt").read_text().splitlines()
-ROUTINES = ("move_legal", "in_check_after", "in_check", "square_attacked", "gen_captures",
+ROUTINES = ("move_legal", "in_check_after", "in_check", "gen_captures",
             "gen_quiets", "make", "unmake", "make_null", "unmake_null", "is_repetition",
             "evaluate_net")
-OUTSIDE_SEARCH = ("commit", "eval_reset")
+OUTSIDE_SEARCH = ("square_attacked", "commit", "eval_reset")
 
 
 # What games seldom show; each is also searched with the colours exchanged.
@@ -187,12 +187,12 @@ def test_the_projection_adds_up(image, tmp_path):
     routines, cycles, size, results = projection(image, tmp_path / "positions")
     assert {*routines} == {*ROUTINES, *OUTSIDE_SEARCH}
     total, left = cycles.pop("sum"), {name: line[2] for name, line in cycles.items()}
-    assert total[0] == sum(line[0] for line in cycles.values()) == 7870
+    assert total[0] == sum(line[0] for line in cycles.values()) == 7620
     assert total[1] == pytest.approx(sum(routines.values()), abs=1)
     assert total[2] == pytest.approx(sum(left.values()), abs=0.3)
     assert left == pytest.approx({
         "make, unmake, evaluation": 0, "generation, legality, in_check": 0, "ordering": 800,
-        "pruning": 340 - routines["square_attacked"],
+        "pruning": 90,
         "hash table, repetition": 500 - routines["is_repetition"], "control flow": 1000}, abs=0.11)
     projected = results["projected cycles per node"]
     assert projected == pytest.approx(total[1] + total[2], abs=0.11)
@@ -201,12 +201,12 @@ def test_the_projection_adds_up(image, tmp_path):
     names = symbols(image)
     total = size.pop("sum")
     written = [line[0] for line in size.values() if not line[-1]]
-    assert total[0] == sum(line[0] for line in size.values()) == 12079
+    assert total[0] == sum(line[0] for line in size.values()) == 11879
     assert total[1] == names["code_end"] - names["image_start"]
-    assert total[2] == 12079 - sum(written) == 6028
-    assert results["projected bytes, estimates as they are"] == total[1] + 6028
+    assert total[2] == 11879 - sum(written) == 5828
+    assert results["projected bytes, estimates as they are"] == total[1] + 5828
     assert results["projected bytes, estimates off as before"] == pytest.approx(
-        total[1] + 6028 * total[1] / sum(written), abs=1)
+        total[1] + 5828 * total[1] / sum(written), abs=1)
 
     # What is not in the image is still to be written.
     copy = altered(image, tmp_path, names["image_start"], 0)
@@ -217,7 +217,7 @@ def test_the_projection_adds_up(image, tmp_path):
     assert cycles["generation, legality, in_check"][2] == pytest.approx(2200 - sum(
         routines[name] for name in ("gen_quiets", "move_legal", "in_check_after", "in_check")), abs=0.3)
     assert cycles["hash table, repetition"] == [500, 0, 500]
-    assert size["moves.s"] == [900, 900] and size["sum"][2] == 6928
+    assert size["moves.s"] == [900, 900] and size["sum"][2] == 6728
 
 
 # Code put behind a label, the routine it spoils, and what is said of it.

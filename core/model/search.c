@@ -187,7 +187,7 @@ static struct {
     bool narrow[MAX_PLY];            /* the move being searched has a window of 1 */
     bool reduced[MAX_PLY];           /* the move being searched has a ply less */
     uint8_t tried[MAX_PLY];          /* moves searched */
-    bool futile[MAX_PLY];            /* quiet moves are left out unless they check or repeat */
+    bool futile[MAX_PLY];            /* quiet moves are left out */
 } node;
 
 #define MOST_MOVES_EVER 321     /* nine queens, two each of the others, a king */
@@ -327,11 +327,20 @@ static bool is_quiet(Move m)
         || (to != pos->ep && (to & 0x70) != 0x00 && (to & 0x70) != 0x70);
 }
 
+/* Leaves out the quiet moves of a futile node, once it is known to have a legal move:
+ * with none it would be mate or stalemate. Its score is one no better than alpha. */
+static void leave_out_quiets(uint8_t ply)
+{
+    if (node.best[ply] < node.alpha[ply]) node.best[ply] = node.alpha[ply];
+    node.end[ply] = node.losing[ply];
+    node.stage[ply] = LOSING_CAPTURES;
+}
+
 /* The next legal move to try, or 0 after the last: hash move, captures that
  * lose nothing, killers, quiet moves with history, the others from the last
  * generated to the first, losing captures. Unless in check, quiescence leaves
  * out the quiet moves, with see_prune the losing captures, and with delta those that
- * win too little. */
+ * win too little. A futile node, never in check, leaves out the quiet moves too. */
 static Move next_move(void)
 {
     uint8_t ply = pos->ply;
@@ -369,11 +378,18 @@ static Move next_move(void)
         case KILLER_2:
             m = node.killer[node.stage[ply]++ - KILLER_1][ply];
             if (m && m != node.hash_move[ply] && move_pseudo_legal(pos, m) && is_quiet(m)
-                && move_legal_if(pos, m, checked)) return m;
+                && move_legal_if(pos, m, checked)) {
+                if (!node.futile[ply]) return m;
+                leave_out_quiets(ply);
+            }
             break;
 
         case MAKE_QUIETS:
-            /* A futile node drops nearly all of them: not worth ordering. */
+            if (node.futile[ply] && node.best[ply] != -INFINITE) {
+                leave_out_quiets(ply);
+                break;
+            }
+            /* A futile node needs any one of them: no order. */
             node.stage[ply] = history && !node.futile[ply] ? KNOWN_QUIETS : QUIETS;
             node.end[ply] += gen_quiets(pos, storage + node.end[ply]);
             break;
@@ -389,7 +405,10 @@ static Move next_move(void)
             }
             m = storage[--node.end[ply]];
             if (m != node.hash_move[ply] && m != node.killer[0][ply] && m != node.killer[1][ply]
-                && move_legal_if(pos, m, checked)) return m;
+                && move_legal_if(pos, m, checked)) {
+                if (!node.futile[ply]) return m;
+                leave_out_quiets(ply);
+            }
             break;
 
         default:    /* LOSING_CAPTURES, known to be legal and not the hash move */
@@ -481,15 +500,9 @@ static bool may_pass(uint8_t depth, int16_t beta, int16_t static_eval)
  * for every ply that is not searched. */
 static const int16_t MARGIN[4] = { 0, 100, 200, 300 };
 
-/* May a futile node do without the move just taken from next_move? Not if it is a
- * capture or the hash move, or gives check, or draws. */
-static bool may_leave_out(Move m)
-{
-    uint8_t stage = node.stage[pos->ply];
-
-    return stage > KILLER_1 && stage <= QUIETS && !quiet_gives_check(pos, m)
-        && !pos_would_repeat(pos, m);
-}
+/* A side this far ahead needs its quiet moves even when they cannot reach alpha: they
+ * may be what mates, and no evaluation says so. */
+#define WINNING 1000
 
 /* Moves to search at full depth before the others are reduced. */
 #define LMR_MOVES 4
@@ -553,7 +566,8 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
                 return true;
             }
             pass = may_pass(depth, beta, static_eval);
-            futile = futility && depth <= 2 && static_eval + MARGIN[depth] <= alpha;
+            futile = futility && depth <= 2 && static_eval < WINNING
+                && static_eval + MARGIN[depth] <= alpha;
         }
     } else if (!checked) {
         best = evaluate();
@@ -678,11 +692,6 @@ static bool iterate(uint8_t depth)
         }
         if (!scored) {
             Move m = next_move();
-            if (m && node.futile[ply] && may_leave_out(m)) {
-                /* Not zero moves, which would be stalemate: one no better than alpha. */
-                if (node.best[ply] < node.alpha[ply]) node.best[ply] = node.alpha[ply];
-                continue;
-            }
             if (m == 0) {
                 score = close_node();
                 scored = true;

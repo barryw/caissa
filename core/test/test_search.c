@@ -1028,14 +1028,37 @@ static void test_rfp(void)
     CHECK(!open_node(1, false, 0, 1, &score));          /* the root */
 }
 
+/* Ends a futile node with killer as its first killer, once its captures, which have no
+ * score here, are through. Gives the score and counts the moves tried. */
+static int16_t futile_score(const char *fen, Move killer, int *tried)
+{
+    Position p = from_fen(fen);
+    int16_t score;
+
+    search_clear();
+    pos = &p;
+    pos_make_null(&p);                  /* the same side moves, away from the root */
+    p.side ^= 1;
+    node.end[0] = 0;
+    node.move[0] = 1;
+    memset(node.killer, 0, sizeof node.killer);
+    node.killer[0][1] = killer;
+    CHECK(!open_node(1, false, 10, 11, &score));
+    CHECK(node.futile[1]);
+    *tried = 0;
+    while (next_move()) ++*tried;
+    return close_node();
+}
+
 /* A side far behind near the leaves leaves out its quiet moves, but that is neither
- * stalemate nor mate, and a check or a repetition is never left out. */
+ * stalemate nor mate. */
 static void test_futility(void)
 {
     static const struct { const char *fen; int alpha, beta; bool futile; } NODES[] = {
         { "7k/8/8/8/8/8/8/K2QR3 b - - 0 1", 0, 1, true },
         { "7k/8/8/8/8/8/8/K2QR3 b - - 0 1", -5000, 5000, false },
         { "7k/8/8/8/8/8/8/K2QR3 b - - 99 90", 0, 1, false },
+        { "7k/8/8/8/8/8/8/K2QR3 w - - 0 1", 9000, 9001, false },     /* it may mate */
     };
     for (size_t i = 0; i < sizeof NODES / sizeof *NODES; i++) {
         Position p = from_fen(NODES[i].fen);
@@ -1053,22 +1076,26 @@ static void test_futility(void)
     /* After the bishop takes the rook Black is far behind, but not stalemated. */
     Position p = from_fen("8/8/2K5/q7/3r4/2k1B3/7P/8 w - - 0 1");
     CHECK(run_fresh(&p, (Limits){ .depth = 2 }).best == read_move("e3d4"));
-    /* Mate by two quiet checks, the second at depth 1. */
+    /* Mate by two quiet checks. The second is left out with the other quiet moves at depth
+     * 1 and 2; from depth 3 it is found. */
     p = from_fen("7k/2K5/7P/Q7/q7/8/3r4/8 w - - 0 1");
-    CHECK(run_fresh(&p, (Limits){ .depth = 3 }).score == MATE_SCORE - 3);
+    CHECK((run_fresh(&p, (Limits){ .depth = 3 }).score == MATE_SCORE - 3) == !futility);
+    CHECK(run_fresh(&p, (Limits){ .depth = 5 }).score == MATE_SCORE - 3);
 
-    /* The lone king may repeat. */
-    p = from_fen("8/8/8/3k4/8/8/8/KQ6 b - - 0 1");
-    static const char *const SHUFFLE[] = { "d5d6", "b1b2", "d6d5", "b2b1" };
-    for (int i = 0; i < 6; i++) pos_commit(&p, read_move(SHUFFLE[i % 4]));
-    pos = &p;
-    node.stage[0] = QUIETS;
-    CHECK(!may_leave_out(read_move("d6d5")));
-    CHECK(may_leave_out(read_move("d6d7")));
-    node.stage[0] = LOSING_CAPTURES;
-    CHECK(!may_leave_out(read_move("d6d7")));
+    if (futility) {
+        int tried;
+        /* No quiet move is tried, but the score is alpha: there is one, be it a killer. */
+        CHECK(futile_score("7k/8/7K/8/8/8/8/2Q5 b - - 0 1", 0, &tried) == 10 && tried == 0);
+        CHECK(futile_score("7k/8/7K/8/8/8/8/2Q5 b - - 0 1", read_move("h8g8"), &tried) == 10);
+        CHECK(tried == 0);
+        /* With none it is stalemate. */
+        CHECK(futile_score("7k/5K2/6Q1/8/8/8/8/8 b - - 0 1", 0, &tried) == 0 && tried == 0);
+        /* A capture is tried, even one that loses the knight for a pawn. */
+        CHECK(futile_score("7k/8/8/8/6n1/8/5P2/K3QR2 b - - 0 1", 0, &tried) == 10 && tried == 1);
+    }
 
     /* Nothing is left out where a line of MAX_PLY half-moves could reach 100. */
+    pos = &p;
     p.halfmove = 100 - MAX_PLY - 1;
     CHECK(fifty_out_of_reach());
     p.halfmove++;

@@ -180,8 +180,7 @@ static void test_exchange(void)
 
 /* ---- random positions ---- */
 
-/* The generators, both legality tests, quiet_gives_check and exchange_sign against
- * the oracle. */
+/* The generators, both legality tests and exchange_sign against the oracle. */
 static void check_position(Position *p, int seen[3])
 {
     static bool listed[65536];
@@ -203,12 +202,6 @@ static void check_position(Position *p, int seen[3])
         listed[m] = true;
         n_legal += move_legal(p, m);
         CHECK(move_legal_if(p, m, checked) == move_legal(p, m));
-        if (!noisy && move_legal(p, m)) {
-            Position after = *p;
-            pos_make(&after, m);
-            CHECK(quiet_gives_check(p, m) == (king_attacked(after.board, after.side)
-                  || (type == KING && abs((to & 7) - (from & 7)) == 2)));
-        }
 
         int sign = exchange_sign(p, m);
         if (sign != slow_exchange(p, m)) {

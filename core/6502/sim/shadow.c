@@ -1050,7 +1050,7 @@ cycle_lines[] = {
     { "generation, legality, in_check", 2200,
       1 << GEN_CAPTURES | 1 << GEN_QUIETS | 1 << MOVE_LEGAL | 1 << IN_CHECK_AFTER | 1 << IN_CHECK, true },
     { "ordering", 800, 0, false },
-    { "pruning", 340, 1 << SQUARE_ATTACKED, false },            /* for the gives-check test */
+    { "pruning", 90, 0, false },    /* 340 in the plan, with tests for checks and repetitions */
     { "hash table, repetition", 500, 1 << IS_REPETITION, false },
     { "control flow", 1000, 0, false },
 };
@@ -1063,7 +1063,7 @@ static const struct { const char *name; int estimate; const char *symbol; } size
     { "position.s", 1500, "make" },
     { "attack.s, attacks and legality", 800, "move_legal" },
     { "moves.s", 900, "gen_captures" },
-    { "attack.s, gives check", 500, "" },
+    { "attack.s, pseudo-legal", 300, "" },
     { "exchange.s", 750, "" },
     { "search.s, table.s", 2900, "" },
     { "bareking.s", 300, "" },
