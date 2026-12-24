@@ -1500,3 +1500,135 @@ the rest, 4,178, it comes to 15,301, 965 over; if those 131 are filled, 834. By 
 
 **Working memory:** one byte more, `other_search`, which tells the entries of this search from those of the one before. `node_move_from`, `node_move_to` and
 `node_depth` are the next 96 bytes of `node_arrays`. **Zero page:** two bytes less, as the table needs one pointer: 64 of 96.
+
+## 2026-12-24: the search in 6502 code, and the whole core against the model
+
+Code: the commit that added this entry, `search.s` and the simulator program `sim/core_sim.c`. The core now searches by itself:
+
+    make -C core test-exact     # 1,200 positions, twice: every answer the model's; the tables below
+    make -C core core-speed     # nodes in 14,000,000 cycles
+
+**No difference** in move, score, nodes, depth, killers, history, table, position or evaluation state, with all of zero page, working memory
+and patched operands set to 0xAA and to 0x55 before each search. 1,000 positions are from 100 games of the model with itself, at 3,590
+nodes; 198 are directed (perft, mates, endless checks, clocks from 68 to 100, repetitions, bare kings, 218 moves), at 1, 50, 300 and 5,000 nodes in
+turn; 2 have the kings shut in and reach ply 32 with 40,000 nodes. Before each comes the search that the same side made two moves earlier, compared
+as well. A run takes about 50 seconds.
+
+**Speed: 3,502 cycles a node, 4,039 nodes in 14,000,000 cycles.** The projection was 3,898 and 3,591. All figures are over whole
+searches, iterations and their start included.
+
+| | Median | Mean | 5% | 95% |
+|---|---|---|---|---|
+| cycles a node, 1,000 searches of 3,590 nodes | 3,447 | 3,502 | 2,859 | 4,319 |
+| nodes in 14,000,000 cycles | 4,047 | 4,039 | 3,277 | 4,875 |
+| iterations completed in that time | 5 | 5 | 3 | 7 |
+
+By routine, over the 2,000 searches with those two moves earlier, which are a little cheaper. A routine's own calls are part of it:
+
+| Routine | Calls a node | Cycles a call | Cycles a node | Most |
+|---|---|---|---|---|
+| `make` | 0.972 | 937.2 | 911.1 | 3,378 |
+| `gen_captures` | 0.399 | 867.8 | 346.3 | 2,740 |
+| `find_best_quiet` | 0.234 | 1,005.5 | 234.8 | 2,148 |
+| `evaluate` | 0.863 | 267.2 | 230.5 | 16,582 |
+| `unmake` | 0.972 | 178.6 | 173.7 | 1,441 |
+| `exchange_ok` | 0.447 | 378.0 | 168.9 | 3,720 |
+| `table_store` | 0.436 | 333.7 | 145.6 | 456 |
+| `move_legal` | 1.728 | 83.2 | 143.8 | 552 |
+| `take_best_capture` | 0.556 | 223.2 | 124.1 | 1,587 |
+| `gen_quiets` | 0.060 | 1,288.1 | 77.5 | 2,654 |
+| `in_check_after` | 0.972 | 59.1 | 57.4 | 385 |
+| `table_find` | 1.000 | 55.3 | 55.3 | 157 |
+| `wins_too_little` | 0.320 | 77.2 | 24.7 | 107 |
+| `is_repetition` | 0.211 | 99.0 | 20.8 | 362 |
+| `move_pseudo_legal` | 0.169 | 109.6 | 18.5 | 253 |
+| `table_read` | 0.152 | 91.5 | 13.9 | 121 |
+| `make_null`, `unmake_null` | 0.022 | 500.5 | 11.0 | 532 |
+| `is_quiet` | 0.213 | 32.5 | 6.9 | 46 |
+| `add_history`, `halve_history` | 0.046 | | 5.4 | 6,748 |
+| `eval_reset`, `in_check` | 0.001 | | 4.3 | 19,786 |
+| `has_piece`, `fifty_out_of_reach`, `has_room` | 0.121 | | 7.0 | 854 |
+| `search.s` itself | | | 699.3 | |
+| **all** | | | **3,480.9** | |
+
+The projection had 905 for control flow, 133 for the rest of pruning and 15 for comparing what the table has with the window: 1,053, where `search.s`
+takes 699.
+
+**A search costs 22,944 cycles before its first move**, on average (clearing the killers, halving the history, `eval_reset`, evaluation, generation): 6.4 cycles a node.
+
+**Stack: 26 bytes at most** below the call of `search_run`, its return address included; the limit is 48. One loop goes over all plies, so depth costs none.
+
+**Stop flag:** 49,227 cycles at most between two looks at it, the plan's limit 50,000, from the first look on. The first look comes with the first legal move at the root, or its first quiet one,
+after up to 81,177 cycles; before that there is no move to play. The long gaps were nodes in check, one after the other, whose quiet moves are nearly all
+illegal: 50,000 to 73,000 cycles, until the loop over quiet moves with history got a look of its own. With the flag set after 14,000,000 cycles the search ended
+at most 21,553 later; set at once, it returned a legal move in all 1,000 positions after at most 42,392, in the directed ones 81,281.
+
+What makes it short and fast:
+
+- **A score is kept as score + 0x8000.** Two scores can be 60,002 apart, which a signed compare must correct by the V flag, 4 bytes and 3 or 4 cycles each time. So all compares are
+  unsigned, and a negative is still 0 less the number.
+- **What comes next in a node is a branch distance**, kept by ply and written into the operand of one branch. No table and no indirect jump. `link.ld` checks the distances.
+- **No start of a list by ply:** it is the end of the ply before.
+- Repetition and room are tested in line as far as the first compare; `is_repetition` and `has_room` no longer make it, and take only the rest.
+
+`shadow` no longer has `--project`, as there is nothing left to project. The commands of the entries before need commit `302e930`.
+
+**Size: 12,915 bytes of 14,336 in the code region**, 3 of them free before the page of `JOINED`.
+
+| | Bytes | | Bytes |
+|---|---|---|---|
+| `attack.s` | 1,536 | `table.s` | 298 |
+| `moves.s` | 2,336 | `bareking.s` | 301 |
+| `position.s` | 2,091 | `search.s` | 1,944 |
+| `eval.s` | 1,851 | tables | 1,395 |
+| `exchange.s` | 1,160 | | |
+
+1,421 bytes are left, and the 3. What is still to come was estimated at 1,578: **154 too many**. The plan's estimate for `search.s` was 2,600.
+A first version had 1,892 bytes in `search.s` and took 3,694 cycles a node; 52 more bytes, and 19 fewer elsewhere, took off 213.
+
+**What can be given back**, measured anew with the finished search: one part of the 1,000 positions, 125 with the searches before them, at 3,590 nodes; the core as it is takes 3,495.7 there. Every
+variant gave the model's answers. Rows with the same letter overlap.
+
+| Smaller variant | File | Overlap | Bytes saved | Cycles a node lost | Lost per 100 bytes |
+|---|---|---|---|---|---|
+| `fifty_out_of_reach` in line in both places | search | | 6 | -0.7 | faster |
+| one patched walk to a capture | moves | A | 62 | 4.4 | 7.2 |
+| capture rays once for both sides | moves | A | 327 | 25.3 | 7.8 |
+| **pin rays as a loop** | attack | | 255 | 21.0 | 8.2 |
+| capture rays as loops, for each side | moves | A | 432 | 39.7 | 9.2 |
+| quiet rays up without `SBX` right after `TXA` | moves | B | 8 | 1.0 | 12.3 |
+| quiet rays in one loop, patched step | moves | B | 130 | 18.9 | 14.5 |
+| capture rays: 2 steps for each side, the rest shared, unrolled | moves | A | 128 | 19.7 | 15.4 |
+| the same with 4 steps | moves | A | 48 | 7.4 | 15.5 |
+| the same with 3 steps | moves | A | 88 | 14.3 | 16.3 |
+| king's and knight's hits from a table | moves | A | 147 | 26.5 | 18.0 |
+| knight's targets off the own first rank looked at | moves | A | 8 | 1.5 | 18.2 |
+| events of an update called in line | eval | | 102 | 20.4 | 20.0 |
+| quiet steps of king and knight from a table | moves | | 164 | 34.5 | 21.0 |
+| capture rays: 1 step for each side, the rest shared, unrolled | moves | A | 168 | 36.6 | 21.8 |
+| king's targets off the own first rank looked at | moves | A | 8 | 1.9 | 23.6 |
+| rays off the own first rank looked at | moves | A | 16 | 3.8 | 23.8 |
+| capture rays: 1 step, the rest a shared loop | moves | A | 244 | 69.9 | 28.7 |
+| the same with 2 steps | moves | A | 164 | 48.9 | 29.8 |
+| quiet moves read through zero page pointers | exchange | | 33 | 10.1 | 30.6 |
+| the same capture rays with 3 steps | moves | A | 84 | 26.4 | 31.4 |
+| the start of both selections as a subroutine | exchange | | 12 | 9.8 | 81.5 |
+| one block for the moving piece's hash keys | position | | 89 | 83.2 | 93.5 |
+| `fifty_out_of_reach` called in both places | search | | 4 | 4.0 | 100 |
+| the test for no captures left as a call | search | | 9 | 10.9 | 121 |
+| the test for no quiet moves left as a call | search | | 10 | 15.4 | 154 |
+| the gap filled also when the last move is taken | exchange | | 4 | 7.1 | 177 |
+| nodes counted by a call | search | | 6 | 15.2 | 253 |
+| no early no after the first attacker | exchange | | 14 | 41.6 | 297 |
+| a look by the pointer alone | table | | 11 | 57.8 | 526 |
+
+Together: pin rays and capture rays once for both sides, 582 bytes for 46.4; pin rays and quiet rays in one loop, 385 for 39.9; pin rays and capture rays as loops, 687 for 60.7. So the savings of rows
+without overlap add up.
+
+Not measured again: a quiet update as two loops and a capture as two quiet updates, which lost 57 and 71 per 100 bytes and no longer fit the code; all capture code once
+for both sides (411 bytes), of which only an early version exists, and the capture rays alone give most of it; one loop for both sides in `gen_quiets`; one centre for all units,
+which saves nothing in this region. The first test in `exchange_home`, 6 bytes, neither.
+
+**The pin rays alone are enough**: 255 bytes against 154, for 0.6% of the speed.
+
+**Working memory:** the arrays by ply take 770 of the 832 bytes set aside for them, so 67 bytes are free. **Zero page:** 74 of 96.

@@ -45,11 +45,22 @@
         zp mv_code, 1           ; the move's high byte: mv_to and the promotion bits
         zp end, 2               ; where the next move goes: its address in storage_from
         zp losing, 2            ; the node's first move not yet tried: its address in storage_from
-        zp storage_ptr, 4
         zp table_ptr, 2         ; the entry that table_find found: see table.s
+; Scores are kept as the score + 0x8000, so that an unsigned compare is right, and a negative is
+; still 0 less the number. Every score of the search has a high byte from 0x0A to 0xF5.
+        zp value, 2             ; of the node just ended, or what the table has
+; The node that is opened: its window and depth; its first move goes to end, its checker is checker.
+        zp alpha, 2
+        zp beta, 2
+        zp depth, 1
+; The search: see search.s.
+        zp window, 4            ; of the root: alpha, beta
+        zp best_from, 1         ; the move to play; both 0 while none is known
+        zp best_to, 1
+        zp best_score, 2
+        zp reached, 1           ; iterations completed
         zp nodes, 4
-        zp dispatch, 2
-        zp poll, 1
+        zp stop, 1              ; not 0: end the search. An interrupt may set it
         zp scratch, 16          ; attacks, generation, exchanges; no value but victim outlives a
                                 ;   routine
 ; end of zero page
@@ -86,6 +97,8 @@
 
 ; Between calls.
         .set between_calls, WORK+0x300  ; 24 bytes for the host calls
+        .set node_limit, between_calls  ; 4 bytes; 0xFFFFFFFF = none
+        .set depth_limit, between_calls+4 ; 1 to 32
         .set start_position, WORK+0x318 ; 38 bytes: the position a take-back starts from
 
 ; The board lies in its page so that neither board+d,x nor slots+d,x crosses a page for a step
@@ -173,14 +186,32 @@
         .endif
 
         .set work_next, WORK+0xA00
-        .set node_alpha_low, work_next          ; the first of node_arrays
-        .set node_alpha_high, node_alpha_low+32
-        .set node_best_low, node_alpha_low+64
-        .set node_best_high, node_alpha_low+96
-        .set node_move_from, node_alpha_low+128 ; the model's best_move
-        .set node_move_to, node_alpha_low+160
-        .set node_depth, node_alpha_low+192
-        work node_arrays, 832
+        .set node_arrays, work_next
+        work node_alpha_low, 32
+        work node_alpha_high, 32
+        work node_best_low, 32
+        work node_best_high, 32         ; 0: no score yet
+        work node_move_from, 32         ; the model's best_move
+        work node_move_to, 32
+        work node_depth, 32
+        work node_flags, 32             ; see search.s
+        work node_try, 32
+        work node_beta_low, 32
+        work node_beta_high, 32
+        work node_hash_from, 32
+        work node_hash_to, 32
+        work killer_from, 64            ; the first of every ply, then the second
+        work killer_to, 64
+        work node_stage, 32
+        work node_tried, 32
+        work node_checker, 32
+        work node_losing_low, 32
+        work node_losing_high, 32
+; Where a node's list ends and that of the next ply starts; so the first byte is for ply 0's start.
+        work start_low, 33
+        work start_high, 33
+        .set node_end_low, start_low+1
+        .set node_end_high, start_high+1
         work zp_exchange, 96
 ; Hashes of earlier positions and, at GAME_PLIES+ply, of the one on the board: a plane for
 ; each byte. Those of the game end at GAME_PLIES-1, whatever their number.

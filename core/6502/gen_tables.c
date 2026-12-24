@@ -336,7 +336,7 @@ static void print_constants(void)
 {
     puts("; Written by gen_tables.c.");
     for (int k = 0; k < 4; k++) printf("        .set HASH_BLACK_%d, %u\n", k, HASH_BLACK >> 8 * k & 0xFF);
-    printf("        .set OUTPUT_BIAS, %d\n", OUTPUT_BIAS);
+    printf("        .set OUTPUT_BIAS, %d\n", OUTPUT_BIAS + 0x8000);
     for (int u = 0; u < 8; u++) {
         /* evaluate_net adds a unit for one side and subtracts it for the other. */
         if ((OUTPUT[0][u] < 0) == (OUTPUT[1][u] < 0)) fail("both outputs of a unit have one sign");

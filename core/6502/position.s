@@ -947,18 +947,15 @@ commit:
         rts
 
 ; Has the position on the board been there since the last capture, pawn move or pass?
-; In: ply, reversibles, past_hash. Out: carry set = yes. Changes A, X, Y, V, 1 byte of scratch.
+; In: X = ply, A = its reversibles, 4 or more, for with less the answer is no; past_hash. Out: carry
+; set = yes. Changes A, X, Y, V, 1 byte of scratch.
 ;
 ; Only every second position has the same side to move, and two plies cannot return. Four are
 ; compared in a pass; those too old are found out only when one seems to match.
 is_repetition:
-        ldx ply
-        lda reversibles,x
-        cmp #4
-        bcs 1f
-        rts                             ; the carry is clear
-1:      eor #0xFF                       ; oldest = GAME_PLIES + ply - reversibles
-        adc #GAME_PLIES                 ; the carry is set
+        eor #0xFF                       ; oldest = GAME_PLIES + ply - reversibles
+        clc
+        adc #GAME_PLIES+1
         clc
         adc ply
         sta oldest

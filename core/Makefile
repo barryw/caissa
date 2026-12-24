@@ -89,7 +89,7 @@ STORAGE_MOVES := 448
 ASM := 6502
 IMAGE := build/6502
 CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
-CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking tables)
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search tables)
 
 .PHONY: core-image FORCE
 core-image: $(IMAGE)/core.bin
@@ -134,6 +134,10 @@ $(IMAGE)/core.bin: $(IMAGE)/core.elf
 SHADOWS := build/6502/shadow build/6502/shadow-tt0 build/6502/shadow-tt2
 build/6502/shadow-tt0: TABLE := $(SIZE_tt0)
 build/6502/shadow-tt2: TABLE := $(SIZE_tt256)
+# core_sim runs the finished core beside a model of the same sizes: -small with 330 moves of storage.
+CORE_SIMS := build/6502/core_sim build/6502/core_sim-tt0 build/6502/core_sim-small
+build/6502/core_sim-tt0: TABLE := $(SIZE_tt0)
+build/6502/core_sim-small: TABLE := $(SIZE_s330)
 SIM := 6502/sim/nmos6502.c ../tools/fast6502_bridge/cpu6502.c
 # The core has the network of net8, so shadow is built with it whatever EVAL is.
 ifeq ($(EVAL),net8)
@@ -144,10 +148,15 @@ build/6502/search_for_shadow.c: model/search.c Makefile
 	sed -E -e 's/^(static [a-zA-Z0-9_]+ \*?)($(SHADOWED))\(/\1model_\2(/' \
 	    -e 's/^\} TableEntry;$$/& static TableEntry *table_entry(uint32_t, uint8_t *, bool *);/' \
 	    $< > $@.tmp && mv $@.tmp $@
-$(SHADOWS): 6502/sim/shadow.c 6502/sim/nmos6502.h ../tools/fast6502_bridge/cpu6502.h $(SIM) \
+$(SHADOWS): 6502/sim/shadow.c 6502/sim/state.h 6502/sim/nmos6502.h ../tools/fast6502_bridge/cpu6502.h $(SIM) \
                    model/main.c build/6502/search_for_shadow.c $(MODEL_DEPS)
 	$(CC) $(CFLAGS) $(INCLUDES) -Ibuild/6502 -I../tools/fast6502_bridge $(TABLE) $< $(SIM) $(SOURCE).c -o $@
+$(CORE_SIMS): 6502/sim/core_sim.c 6502/sim/state.h 6502/sim/nmos6502.h ../tools/fast6502_bridge/cpu6502.h $(SIM) \
+              model/main.c $(MODEL_DEPS)
+	$(CC) $(CFLAGS) $(INCLUDES) -I../tools/fast6502_bridge $(TABLE) $< $(SIM) $(SOURCE).c -o $@
 else
+$(CORE_SIMS): FORCE
+	@$(MAKE) --no-print-directory EVAL=net8 $@
 $(SHADOWS): FORCE
 	@$(MAKE) --no-print-directory EVAL=net8 $@
 endif
@@ -210,6 +219,14 @@ size-limits: build/hash_keys.h
 test: $(SHARED)
 	@$(MAKE) --no-print-directory -j4 c-test-of-default $(OTHERS:%=eval-test-of-%)
 	$(PY) -m pytest test -q
+
+# Whole searches of the 6502 core and of the model, 1,200 positions twice, and what a node costs: about
+# a minute with 8 processes. core-speed: how many nodes it reaches in the time of a move.
+.PHONY: test-exact core-speed
+test-exact: $(SHARED)
+	$(PY) test/exact.py
+core-speed: $(SHARED)
+	$(PY) test/exact.py measure
 
 c-test-of-default:
 	@$(MAKE) --no-print-directory c-test EVAL=$(DEFAULT)

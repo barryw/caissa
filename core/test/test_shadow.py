@@ -243,7 +243,7 @@ def test_the_table_is_the_models_after_every_store(other_tables, size):
 
 def test_a_shadow_for_another_table_is_refused(other_tables):
     result = shadow(other_tables[0][1], "table", 1)
-    assert result.returncode == 1 and "a table of 0 KB, this shadow one of 4" in result.stderr
+    assert result.returncode == 1 and "a table of 0 KB, this program one of 4" in result.stderr
 
 
 def test_bare_kings(image, tmp_path):
@@ -308,64 +308,6 @@ def test_a_missing_routine_is_reported(image, tmp_path):
         for name in ROUTINES:
             assert (f"{name}: not in the image" in result.stdout) == (name in names)
     assert "nothing was checked" in result.stderr
-
-
-def projection(image, positions):
-    """What shadow --project prints: the routines' cycles a node, the lines of its two budgets as
-    [budget, measured, left], and its results by name."""
-    result = subprocess.run([BUILD / "shadow", "--project", image, positions, "50"],
-                            capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    measured, text = result.stdout.split("\nBudget, ")
-    routines = {name: float(cycles) for name, cycles in
-                re.findall(r"^(\w+) +[\d.]+ +[\d.]+ +([\d.]+) +\d+$", measured, re.M)}
-    cycles, size = text.split("\nSize, ")
-    lines = [{name: [float(n) for n in numbers.split()] for name, numbers in
-              re.findall(r"^(\S.*?)  +([\d.]+ .* [\d.]+)$", part, re.M)}
-             for part in (cycles, size)]
-    results = {name: float(n) for name, n in re.findall(r"^(.+?): ([\d.]+)$", text, re.M)}
-    return routines, *lines, results
-
-
-def test_the_projection_adds_up(image, tmp_path):
-    (tmp_path / "positions").write_text("\n".join(POSITIONS[:2]) + "\n")
-    routines, cycles, size, results = projection(image, tmp_path / "positions")
-    assert {*routines} == {*ROUTINES, *OUTSIDE_SEARCH}
-    total, left = cycles.pop("sum"), {name: line[2] for name, line in cycles.items()}
-    assert total[0] == sum(line[0] for line in cycles.values()) == 7600
-    assert total[1] == pytest.approx(sum(routines.values()), abs=1)
-    assert total[2] == pytest.approx(sum(left.values()), abs=0.3)
-    assert left == pytest.approx({
-        "make, unmake, evaluation": 0, "generation, legality, in_check": 0, "ordering": 0,
-        "delta pruning": 0,
-        "rest of pruning": 145 - routines["has_piece"] - routines["fifty_out_of_reach"],
-        "hash table, repetition": 0, "bound and window of an entry": 15, "bare-king test": 0,
-        "control flow": 895 - routines["has_room"]}, abs=0.21)
-    projected = results["projected cycles per node"]
-    assert projected == pytest.approx(total[1] + total[2], abs=0.11)
-    assert results["node limit"] == pytest.approx(14_000_000 / projected, abs=1)
-
-    names = symbols(image)
-    total = size.pop("sum")
-    written = [line[0] for line in size.values() if not line[-1]]
-    assert total[0] == sum(line[0] for line in size.values()) == 11879
-    assert total[1] == names["code_end"] - names["image_start"]
-    assert total[2] == 11879 - sum(written) == 4178
-    assert results["projected bytes, estimates as they are"] == total[1] + 4178
-    assert results["projected bytes, estimates off as before"] == pytest.approx(
-        total[1] + 4178 * total[1] / sum(written), abs=1)
-
-    # What is not in the image is still to be written.
-    copy = altered(image, tmp_path, names["image_start"], 0)
-    text = copy.with_suffix(".sym").read_text()
-    copy.with_suffix(".sym").write_text(
-        re.sub(r" (gen_captures|is_repetition)$", r" \1x", text, flags=re.M))
-    routines, cycles, size, _ = projection(copy, tmp_path / "positions")
-    assert cycles["generation, legality, in_check"][2] == pytest.approx(2200 - sum(
-        routines[name] for name in ("gen_quiets", "move_legal", "in_check_after", "in_check")), abs=0.3)
-    assert cycles["hash table, repetition"][2] == pytest.approx(678 - sum(
-        routines[name] for name in ("table_find", "table_read", "table_store")), abs=0.3)
-    assert size["moves.s"] == [900, 900] and size["sum"][2] == 5078
 
 
 # Code put behind a label, the routine it spoils, and what is said of it.
@@ -473,7 +415,7 @@ STATE_FAULTS = [
 ]
 GAME_FAULTS = [                             # noticed in random games
     ("position.s", "        inc fullmove\n", "", "fullmove+0"),
-    ("position.s", "        cmp #4\n        bcs 1f\n", "        cmp #8\n        bcs 1f\n", "not seen"),
+    ("position.s", "        adc #GAME_PLIES-4\n", "        adc #GAME_PLIES-6\n", "not seen"),
     ("eval.s", "2:      patch_unit\n        txa\n", "2:      txa\n", "evaluate_white+"),
     ("eval.s", "2:      patch_unit\n        ldx ply\n", "2:      ldx ply\n", "evaluate_white+"),
     ("eval.s", "#0x0F\n        tax\n        dec acc_high,x\n",
@@ -555,7 +497,7 @@ TABLE_FAULTS = [
     ("        cmp least\n        bcc 9f\n", "", "table_store", "of entry+"),
     ("        bcc 1f\n        lda #MOST_DEPTH\n", "        bcc 1f\n", "table_store", "of entry+"),
     ("        eor other_search                ;", "        ;", "table_store", "of entry+"),
-    ("        sta found_score+1\n        .byte 0x2C ", "        sta found_score+1\n        ; ", "table_read",
+    ("        sta found_score+1\n        eor #0x80\n", "        sta found_score+1\n", "table_read",
      "found_score"),                        # a mate moved the wrong way
 ]
 # And for what is asked of the lists, against bare kings or from every start.

@@ -69,7 +69,7 @@ mate_end:
 1:      cmp #3
         bcs can_mate
         lda #0
-        tax
+        ldx #0x80
         rts
 mate_knight:
         inc pieces
@@ -154,17 +154,11 @@ axis:
 
 ; ---- limits of a node ----
 
-        .set MOST_MOVES_EVER, 321
-
-; Is there room for all moves of the position, whatever they are, from end on?
+; Is there room for all moves of the position, whatever they are, from end on? Only for an end with
+; fewer than 321 places after it, the most moves of any position: with more the answer is yes.
 ; In:  end, side, lists. Out: carry set = yes. Changes A, X, Y, V, 2 bytes of scratch.
         .set needed, scratch            ; where they would end
 has_room:
-        lda #<(storage_to-MOST_MOVES_EVER)
-        cmp end
-        lda #>(storage_to-MOST_MOVES_EVER)
-        sbc end+1
-        bcs 9f
         lda end
         sta needed
         lda end+1
@@ -201,7 +195,7 @@ has_room:
         cmp needed
         lda #>storage_to
         sbc needed+1
-9:      rts
+        rts
 
 MOST_MOVES:                             ; by type, from the knight on; that of a pawn is above
         .byte 8, 13, 14, 27, 8

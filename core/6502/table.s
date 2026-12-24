@@ -112,8 +112,8 @@ find_rest:
 
 ; What the table has of the position just found.
 ; In:  Y, table_ptr as table_find left them; ply. Out: mv_from, mv_code, mv_to; found_score, a mate
-;      counted from the root. Changes A, C, V, table_ptr, 3 bytes of scratch.
-        .set found_score, scratch+2     ; 2 bytes; the two before are move_pseudo_legal's
+;      counted from the root. Changes A, C, V, table_ptr, 1 byte of scratch.
+        .set found_score, value
         .set flip, scratch+4
         .set new, scratch
         .set least, scratch+1
@@ -133,13 +133,13 @@ table_read:
         inc table_ptr+1
         lda (table_ptr),y
         sta found_score+1
-        .byte 0x2C                      ; BIT, to skip the next
+        eor #0x80
 
 ; Moves a mate in found_score ply away from 0; table_read, which comes from above, toward 0. No
 ; score lies between the evaluations, within 11,000, and the mates, from 29,900 on, where the model
-; draws the line at 20,000: so a mate is one whose two highest bits differ. In: A = high byte.
+; draws the line at 20,000: so a mate is one whose two highest bits are
+; equal, as 0 is 0x8000. In: A = high byte.
 mate_away:
-        eor #0x80
         asl
         lda #0xFF
         adc #0
@@ -147,7 +147,7 @@ mate_away:
         lda found_score+1
         asl
         eor found_score+1
-        bpl 1f
+        bmi 1f
         lda found_score
         eor flip
         clc
@@ -166,7 +166,7 @@ mate_away:
 ; of this search that is deeper gives way neither to the same position nor to quiescence.
 ; In:  A = bound, with bit 5 set: 0x60 upper, 0xA0 lower, 0xE0 exact; ply, now_hash, other_search; at ply
 ;      node_best, node_move and node_depth.
-; Out: the table. Changes A, X, Y, V, table_ptr, 5 bytes of scratch.
+; Out: the table; X = ply. Changes A, Y, V, table_ptr, found_score, 5 bytes of scratch.
 table_store:
         sta new
         ldx ply

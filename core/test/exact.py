@@ -1,0 +1,172 @@
+"""The finished 6502 core against the model in whole searches, and what a search costs.
+
+    python3 test/exact.py           1,200 positions with both memory fills; make test-exact
+    python3 test/exact.py measure   nodes in 14,000,000 cycles in the 1,000 positions of games
+
+1,000 positions are from games that the model plays against itself from openings_selfplay.txt,
+searched with the node limit of real play; 200 are chosen for what games seldom show, with 1, 50,
+300 and 5,000 nodes in turn, two of them with 40,000, which reach the last ply. Before each comes the
+search the same side made two moves earlier. Ends with an error at the first difference in move, score, nodes, depth, killers,
+history, table or position.
+"""
+import re
+import statistics
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from random import Random
+
+import chess
+
+from test_shadow import BUILD, CORE, EQUALS, MOST_MOVES, PERFT, POSITIONS, RARE_LINES, bare_kings, make
+
+NODES = 3590            # what 14,000,000 cycles were to allow; measured since: about 4,040
+CYCLES = 14_000_000
+WORKERS = 8
+FILES = CORE / "build/exact"
+
+
+def ask(program, lines):
+    result = subprocess.run(program, input="\n".join(lines) + "\n", capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return result.stdout.splitlines()
+
+
+def game(opening):
+    """Moves of a game of the model against itself, up to 160."""
+    model = subprocess.Popen([CORE / "build/net8/model"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             text=True)
+    board, moves = chess.Board(), opening.split()
+    for move in moves:
+        board.push_uci(move)
+    while len(moves) < 160 and not board.is_game_over(claim_draw=True):
+        model.stdin.write(f"position startpos moves {' '.join(moves)}\ngo nodes 500\n")
+        model.stdin.flush()
+        moves.append(model.stdout.readline().split()[1])
+        board.push_uci(moves[-1])
+    model.stdin.close()
+    model.wait()
+    return moves
+
+
+def from_games(count):
+    openings = (CORE / "match/openings_selfplay.txt").read_text().splitlines()
+    with ThreadPoolExecutor(WORKERS) as pool:
+        games = list(pool.map(game, openings[::len(openings) // 100][:100]))
+    random, lines = Random(8), []
+    while len(lines) < count:
+        moves = games[len(lines) % len(games)]
+        lines.append("startpos moves " + " ".join(moves[:random.randrange(6, len(moves))]))
+    return lines
+
+
+# Endless checks, and what reaches the last ply when it is searched long enough: two kings shut in, who
+# need not repeat for 32 half-moves.
+CHECKS = ["fen 2q4k/1p2P3/8/3K4/4Q3/8/8/8 w - - 0 1", "fen 8/K1p5/8/1k5q/8/3Q4/1P6/R7 b - - 0 1",
+          "fen 8/4Q1R1/8/P7/8/8/3p1k1q/2K5 w - - 0 1", "fen K7/8/4P3/6p1/8/8/8/1kq2Q2 b - - 0 1"]
+SHUT_IN = [f"fen {board.fen()}" for board in
+           (chess.Board("k7/8/p1p1p1p1/P1P1P1P1/8/p1p1p1p1/P1P1P1P1/K7 w - - 0 1"),
+            chess.Board("k7/8/p1p1p1p1/P1P1P1P1/8/p1p1p1p1/P1P1P1P1/K7 w - - 0 1").mirror())]
+
+
+def directed():
+    lines = [f"fen {fen}" for fen, _ in PERFT] + [MOST_MOVES] + CHECKS + EQUALS + RARE_LINES
+    lines += bare_kings(40, 5)
+    for clock in range(68, 101):                    # drawn soon, or now
+        board = chess.Board()
+        for move in POSITIONS[clock].split()[2:]:
+            board.push_uci(move)
+        board.halfmove_clock, board.fullmove_number = clock, 100
+        lines.append(f"fen {board.fen()}")
+    there, back = "g1f3 g8f6", "f3g1 f6g8"
+    for n in range(1, 8):                           # a repetition is near
+        lines.append("startpos moves " + " ".join([there, back] * 4).rsplit(" ", n)[0])
+    queens = "fen q5k1/5ppp/8/8/8/8/5PPP/Q5K1 w - - 0 1 moves a1b1 a8b8 b1a1 b8a8"
+    lines += [queens, queens + " a1b1", queens + " a1b1 a8b8"]
+    more = 200 - len(SHUT_IN) - len(lines)
+    assert more >= 0, len(lines)
+    return lines + POSITIONS[:more]
+
+
+def compare(image, lines, nodes, name, fill, program="core_sim"):
+    """Searches the lines with both. Returns what core_sim prints."""
+    FILES.mkdir(parents=True, exist_ok=True)
+    path = FILES / name
+    path.write_text("\n".join(lines) + "\n")
+    return subprocess.run([BUILD / program, image, "--compare", path, nodes], env={"FILL": str(fill)},
+                          capture_output=True, text=True)
+
+
+def spread(name, numbers):
+    cuts = statistics.quantiles(numbers, n=20)
+    print(f"{name}: median {statistics.median(numbers):.0f}, mean {statistics.mean(numbers):.0f}, "
+          f"5% {cuts[0]:.0f}, 95% {cuts[-1]:.0f}")
+
+
+def measure(games):
+    """Without the model beside it, the time runs out and the search ends."""
+    def run(lines):
+        commands = []
+        for line in lines:
+            commands += ["new", f"position {line.rsplit(' ', 2)[0]}", f"go nodes 0 cycles {CYCLES}",
+                         f"position {line}", f"go nodes 0 cycles {CYCLES}"]
+        return ask([BUILD / "core_sim", BUILD / "core"], commands)[1::2]
+    with ThreadPoolExecutor(WORKERS) as pool:
+        answers = [a.split() for part in pool.map(run, (games[i::WORKERS] for i in range(WORKERS)))
+                   for a in part]
+    spread(f"nodes in {CYCLES} cycles", [int(a[5]) for a in answers])
+    spread("depth", [int(a[7]) for a in answers])
+    print("most cycles past the limit:", max(int(a[9]) for a in answers) - CYCLES)
+
+
+def main():
+    made = make("core-image", "build/6502/core_sim", "build/net8/model")
+    assert made.returncode == 0, made.stdout + made.stderr
+    games = from_games(1000)
+    if sys.argv[1:] == ["measure"]:
+        return measure(games)
+    jobs = [(part, fill) for fill in (0xAA, 0x55) for part in range(WORKERS + 2)]
+
+    def run(job):
+        part, fill = job
+        lines, nodes = [*((games[i::WORKERS], str(NODES)) for i in range(WORKERS)),
+                        (directed(), "1,50,300,5000"), (SHUT_IN, "40000")][part]
+        return compare(BUILD / "core", lines, nodes, f"{part}-{fill:02x}", fill)
+    with ThreadPoolExecutor(WORKERS) as pool:
+        results = list(pool.map(run, jobs))
+    for result in results:
+        if result.returncode:
+            sys.exit(result.stderr)
+    text = "".join(r.stdout for (part, _), r in zip(jobs, results) if part < WORKERS)
+    searches = [[int(n) for n in line] for line in
+                re.findall(r"^nodes (\d+) cycles (\d+) before (\d+)$", text, re.M)]
+    nodes, cycles, before = (sum(column) for column in zip(*searches))
+    everything = "".join(r.stdout for r in results)
+    ends = [[int(n) for n in line] for line in
+            re.findall(r"^stack (\d+) polls (\d+) ply (\d+)$", everything, re.M)]
+    stack, polls, ply = (max(column) for column in zip(*ends))
+    assert len(searches) == 2000 and everything.count("before") == 2400
+    calls = {}                      # over both searches of every line, so by the node of both
+    for name, *numbers in re.findall(r"^call (\w+) calls (\d+) cycles (\d+) most (\d+)$", text, re.M):
+        n, total, most = map(int, numbers)
+        old = calls.get(name, (0, 0, 0))
+        calls[name] = old[0] + n, old[1] + total, max(old[2], most)
+    both = sum(map(int, re.findall(r"^all nodes (\d+)", text, re.M)))
+    all_cycles = sum(map(int, re.findall(r"^all nodes \d+ cycles (\d+)", text, re.M)))
+    print(f"{'':20}{'calls/node':>11}{'cycles':>9}{'per node':>10}{'most':>8}")
+    for name, (n, total, most) in sorted(calls.items(), key=lambda item: -item[1][1]):
+        print(f"{name:20}{n / both:11.4f}{total / n:9.1f}{total / both:10.1f}{most:8}")
+    inside = all_cycles - sum(total for _, total, _ in calls.values())
+    print(f"{'search.s itself':20}{'':20}{inside / both:10.1f}")
+    print(f"{'all':20}{'':20}{all_cycles / both:10.1f}")
+    print(f"counted searches: {cycles / nodes:.1f} cycles a node, {before / len(searches):.0f} of a search "
+          "before its first move")
+    spread("cycles a node by search", [c / n for n, c, _ in searches if n > 1000])
+    print("most before the first move:", max(int(n) for n in re.findall(r" before (\d+)$", everything, re.M)))
+    print(f"stack {stack} bytes, {polls} cycles between looks at the stop flag, highest ply {ply}")
+    assert stack <= 48 and polls <= 50000 and ply == 32
+    print("1200 positions with fills 0xAA and 0x55: no difference")
+
+
+if __name__ == "__main__":
+    main()

@@ -436,7 +436,7 @@ evaluate:
         beq 1b                          ; else on into evaluate_net
 
 ; What the network says of the position, for the side to move.
-; In:  ply, side, the state of the evaluation. Out: A = score, low byte; X = high byte.
+; In:  ply, side, the state of the evaluation. Out: A = score + 0x8000, low byte; X = high byte.
 ;      Changes Y, V, 1 byte of scratch.
 ;
 ; A unit counts for its own side with one sign and for the other side with the opposite one
