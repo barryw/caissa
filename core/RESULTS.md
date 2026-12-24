@@ -692,12 +692,12 @@ model's, byte by byte and in order:
 
 | Routine | Calls per node | Cycles per call | Cycles per node |
 |---|---|---|---|
-| `gen_captures` | 0.537 | 833.0 | 447.4 |
-| `gen_quiets` | 0.088 | 1,304.9 | 115.3 |
+| `gen_captures` | 0.537 | 833.2 | 447.5 |
+| `gen_quiets` | 0.088 | 1,304.0 | 115.2 |
 | both | | | 562.7 |
 | with legality and `in_check` (budget 2,200) | | | 848.7 |
 
-`moves.s` is 2,340 bytes; 900 were planned. What a call meets on average, counted in the model
+`moves.s` is 2,336 bytes; 900 were planned. What a call meets on average, counted in the model
 over the same searches: 9.2 living pieces (4.8 pawns) and 6.8 dead slots; for captures 12.6 rays
 with 13.8 empty squares, and 2.0 moves found; for quiet moves 24.5 moves.
 
@@ -720,9 +720,33 @@ the second was measured as it was added, so the rows do not add up.
 | no knight's targets off the own first rank | 563.5 | 562.7 | 8 |
 | `TAX` and `INC` when a move is stored | 563.7 | 562.7 | -4 |
 | `SBX` right after `TXA`, quiet rays up | 562.9 | 562.7 | 8 |
-| capture code for each side, against one with the side in zero page | 621.3 | 585.6 | 411 |
+| all capture code for each side, against one with the side in zero page | 621.3 | 585.6 | 411 |
 | a loop for each side in `gen_quiets`, pieces read from the board; the king's captures for each side | 585.6 | 575.9 | 26 |
-| walking to a capture by code for each direction, against a patched step | 569.1 | 564.9 | 62 |
+
+Where speed was bought with bytes, each choice taken back alone in the final code (2,340 bytes, 562.7
+cycles; four bytes went later at no cost). Every variant gave the model's lists:
+
+| Smaller variant | Bytes saved | Cycles a node | Lost per 100 bytes |
+|---|---|---|---|
+| one patched walk to a capture, not one for each direction | 62 | 568.2 | 8.9 |
+| capture rays once for both sides | 327 | 598.3 | 10.9 |
+| capture rays as loops, for each side | 432 | 615.6 | 12.2 |
+| the king's and knight's hits found with a table | 147 | 588.4 | 17.5 |
+| quiet rays in one loop with a patched step | 130 | 589.5 | 20.6 |
+| quiet steps of king and knight from a table | 164 | 596.5 | 20.6 |
+
+They overlap, so their savings do not add up. Also tried: only the first steps of a capture ray for
+each side, the rest once for both, unrolled or as a loop.
+
+| Steps for each side | Rest unrolled: bytes saved, cycles | Rest as a loop: bytes saved, cycles |
+|---|---|---|
+| 1 | 168, 608.5 | 244, 659.0 |
+| 2 | 128, 588.4 | 164, 618.8 |
+| 3 | 88, 579.5 | 84, 596.2 |
+| 4 | 48, 571.8 | 4, 580.2 |
+
+The best of these loses 19 cycles for 100 bytes and the limit was 5, so the rays stay unrolled. Every
+ray that goes on pays 12 cycles for the call.
 
 Rejected on estimates from the counts above: rook lines of the queen's own (8 cycles for 330 bytes),
 a way out for each distance of a ray instead of walking it again (16 for 1,000), an unrolled loop

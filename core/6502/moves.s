@@ -31,6 +31,9 @@
         .set target, scratch+2
         .set push, scratch+3
 
+        .set LAST_W, 0x60               ; White's pawns from here up promote,
+        .set LAST_B, 0x20               ;   Black's below here
+
 ; All of these keep Y, the slot, and X, the piece's square.
 
         .macro or_slots first, steps:vararg
@@ -135,7 +138,7 @@ dead_\c:                                ; captured or unused; no test for the en
         iny
         ldx list_sq,y
         bmi dead_\c
-        jmp piece_\c
+        bpl piece_\c                   ; always
 loop_end_\c:
 
         ray_hit down_right, \c
@@ -166,7 +169,7 @@ small_\c:                               ; a knight, or the 0 at the end of the l
 1:      iny
         ldx list_sq,y
         bpl piece_\c
-        jmp dead_\c
+        bmi dead_\c                    ; always
 done_\c:
         rts
 
@@ -190,8 +193,8 @@ pawn_takes_\c:                          ; put keeps the carry, and so does each 
 2:      jmp next_\c
         .endm
 
-        captures w, 0, 0, BLACK_SLOT, 0x11, 0x0F, 0x60, bcs, 0
-        captures b, BLACK, BLACK_LIST, WHITE_SLOT, -0x0F, -0x11, 0x20, bcc, 1
+        captures w, 0, 0, BLACK_SLOT, 0x11, 0x0F, LAST_W, bcs, 0
+        captures b, BLACK, BLACK_LIST, WHITE_SLOT, -0x0F, -0x11, LAST_B, bcc, 1
 
 ; The king, always the first in the list; then into the loop with the second slot.
         .macro king_captures c, list, enemy_slot
@@ -250,9 +253,9 @@ with_ep:
         lda #0x80
         sta last_rank_b+1
         jsr captures_go
-        lda #0x60
+        lda #LAST_W
         sta last_rank_w+1
-        lda #0x20
+        lda #LAST_B
         sta last_rank_b+1
         rts
 
@@ -470,49 +473,6 @@ quiet_next_\c:
         bne quiet_next_\c               ; always
         .endm
 
-quiets_done:
-        tya
-        clc
-        adc end
-        sta end
-        bcc 1f
-        inc end+1
-1:      rts
-
-        quiets w, 0, 0x10, 0x60, bcs, 0x20, bcs, 0
-
-quiet_other:                            ; A = piece, X = square
-        asl
-        bcs quiets_done
-        stx origin
-        and #0x0F                       ; twice the type
-        cmp #2*BISHOP
-        beq 1f
-        bcs quiet_ortho
-        jmp quiet_knight
-1:      jmp quiet_diagonal
-
-quiet_exit:
-        lda side
-        beq quiet_next_w
-        quiets b, BLACK, -0x10, 0x20, bcc, 0x60, bcc, 1
-
-quiet_ortho:
-        quiet_ray 0x01
-        quiet_ray_down -0x01
-        quiet_ray 0x10
-        quiet_ray_down -0x10
-        lda board,x
-        lsr                             ; QUEEN is odd, ROOK even
-        bcs quiet_diagonal
-        jmp quiet_exit
-quiet_diagonal:
-        quiet_ray 0x11
-        quiet_ray 0x0F
-        quiet_ray_down -0x0F
-        quiet_ray_down -0x11
-        jmp quiet_exit
-
 quiet_knight:                           ; the carry as in knight_takes_up and _down
         clc
         .irp d, 0x21, 0x1F, 0x12, 0x0E
@@ -532,6 +492,49 @@ quiet_knight:                           ; the carry as in knight_takes_up and _d
         put_quiet
 1:
         .endr
+        jmp quiet_exit
+
+quiets_done:
+        tya
+        clc
+        adc end
+        sta end
+        bcc 1f
+        inc end+1
+1:      rts
+
+        quiets w, 0, 0x10, LAST_W, bcs, 0x20, bcs, 0
+
+quiet_other:                            ; A = piece, X = square
+        asl
+        bcs quiets_done
+        stx origin
+        and #0x0F                       ; twice the type
+        cmp #2*BISHOP
+        beq 1f
+        bcs quiet_ortho
+        jmp quiet_knight
+1:      jmp quiet_diagonal
+
+quiet_exit:
+        lda side
+        beq quiet_next_w
+        quiets b, BLACK, -0x10, LAST_B, bcc, 0x60, bcc, 1
+
+quiet_ortho:
+        quiet_ray 0x01
+        quiet_ray_down -0x01
+        quiet_ray 0x10
+        quiet_ray_down -0x10
+        lda board,x
+        lsr                             ; QUEEN is odd, ROOK even
+        bcs quiet_diagonal
+        jmp quiet_exit
+quiet_diagonal:
+        quiet_ray 0x11
+        quiet_ray 0x0F
+        quiet_ray_down -0x0F
+        quiet_ray_down -0x11
         jmp quiet_exit
 
 ; Appends all other pseudo-legal moves, castling included, even out of or through check.

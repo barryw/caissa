@@ -194,8 +194,8 @@ GENERATOR_FAULTS = [
     ("d, 0x0E, 0x12,", "d, 0x12, 0x0E,", "gen_quiets", "move "),
     ("        ora #0x80\n        jsr put_known\n", "", "gen_captures", "move "),   # no bishop
     ("        bpl with_ep\n", "", "gen_captures", "move "),
-    ("        lda #0x60\n", "        lda #0x50\n", "gen_captures", "in last_rank_w+1"),
-    ("        inc put_to+2\n", "", "gen_captures", ""),
+    ("        lda #LAST_W\n", "        lda #0x50\n", "gen_captures", "in last_rank_w+1"),
+    ("        inc put_to+2\n", "", "gen_captures", "move "),
     ("        ora board-3,x\n", "", "gen_quiets", "move "),
     ("        cpx #\\home\n", "        cpx #0x40\n", "gen_quiets", " moves, not "),
     ("\ndone_\\c:\n", "\ndone_\\c:\n        ldx end\n        sta storage_to,x\n", "gen_captures",
