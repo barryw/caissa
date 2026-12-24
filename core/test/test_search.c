@@ -781,7 +781,7 @@ static const struct {
 } FEATURES[] = {
     { "see_prune", true, true }, { "delta", true, false }, { "pvs", true, true }, { "nullmove", true, false },
     { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
-    { "rfp", true, false }, { "futility", true, false },
+    { "rfp", true, false }, { "futility", true, false }, { "lmr", true, false },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -1075,6 +1075,37 @@ static void test_futility(void)
     CHECK(!fifty_out_of_reach());
 }
 
+/* Looks at the late quiet moves being searched. All that give no check are reduced at
+ * first; one that is not beat alpha when it was, and is being searched again. */
+static long reduced, again;
+static bool see_late_moves(void *unused)
+{
+    (void)unused;
+    for (uint8_t ply = 0; ply < pos->ply; ply++) {
+        bool late = node.move[ply] && node.stage[ply] == QUIETS && node.depth[ply] >= 3
+            && node.tried[ply] > LMR_MOVES && !node.checked[ply];
+        uint8_t child = ply + 1;
+        if (node.reduced[ply]) CHECK(late);
+        if (child == pos->ply || node.checked[child]) continue;
+        CHECK(node.depth[child] == (node.depth[ply] ? node.depth[ply] - 1 - node.reduced[ply] : 0)
+              || !node.move[ply]);
+        reduced += node.reduced[ply];
+        again += late && !node.reduced[ply];
+    }
+    return false;
+}
+
+static void test_lmr(void)
+{
+    reduced = again = 0;
+    for (int i = 0; i < N_PERFT; i++) {
+        Position p = from_fen(PERFT[i].fen);
+        run_fresh(&p, (Limits){ .depth = 5, .nodes = 100000, .stop = see_late_moves });
+    }
+    if (lmr) CHECK(reduced > 0 && again > 0);
+    else CHECK(reduced == 0);
+}
+
 /* The root tries every legal move in every iteration, whatever is left out below. */
 static long root_moves;
 static bool see_root_moves(void *unused)
@@ -1200,6 +1231,7 @@ static void test_rules(void)
     test_check_ext();
     test_rfp();
     test_futility();
+    test_lmr();
     test_root_tries_all();
     test_result_is_the_roots();
     test_claimed_mates();

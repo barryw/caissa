@@ -32,11 +32,12 @@ static uint8_t history = 1;     /* then those that refuted nodes anywhere */
 static uint8_t check_ext = 1;   /* a move that gives check costs no depth */
 static uint8_t rfp = 1;         /* near the leaves, being far above beta is enough */
 static uint8_t futility = 1;    /* and far below alpha, quiet moves are not worth trying */
+static uint8_t lmr = 1;         /* late quiet moves must beat alpha with a ply less first */
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "delta", &delta }, { "pvs", &pvs }, { "nullmove", &nullmove },
     { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
-    { "rfp", &rfp }, { "futility", &futility },
+    { "rfp", &rfp }, { "futility", &futility }, { "lmr", &lmr },
 };
 
 bool search_set_option(const char *name, int value)
@@ -184,6 +185,8 @@ static struct {
     bool checked[MAX_PLY];
     bool raised[MAX_PLY];            /* alpha was raised here */
     bool narrow[MAX_PLY];            /* the move being searched has a window of 1 */
+    bool reduced[MAX_PLY];           /* the move being searched has a ply less */
+    uint8_t tried[MAX_PLY];          /* moves searched */
     bool futile[MAX_PLY];            /* quiet moves are left out unless they check or repeat */
 } node;
 
@@ -488,6 +491,17 @@ static bool may_leave_out(Move m)
         && !pos_would_repeat(pos, m);
 }
 
+/* Moves to search at full depth before the others are reduced. */
+#define LMR_MOVES 4
+
+/* Is the move just taken from next_move and counted in tried so unlikely to be the best
+ * that a shallower search may refute it? A quiet one without history, after some others. */
+static bool may_reduce(uint8_t ply)
+{
+    return lmr && node.depth[ply] >= 3 && node.stage[ply] == QUIETS
+        && node.tried[ply] > LMR_MOVES && !node.checked[ply] && fifty_out_of_reach();
+}
+
 /* Begins the node for the current position. True when its score is known
  * without trying a move; it is then in *score. */
 static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, int16_t *score)
@@ -560,6 +574,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
     node.futile[ply] = futile;
     node.checked[ply] = checked;
     node.raised[ply] = false;
+    node.tried[ply] = 0;
     return false;
 }
 
@@ -630,7 +645,9 @@ static bool open_child(uint8_t ply, int16_t *score)
     uint8_t depth = node.depth[ply];
     bool checked = in_check(pos);
 
+    if (checked) node.reduced[ply] = false;
     if (depth && !(check_ext && checked)) depth--;
+    if (node.reduced[ply]) depth--;
     return open_node(depth, checked, -beta, -node.alpha[ply], score);
 }
 
@@ -653,7 +670,7 @@ static bool iterate(uint8_t depth)
             node.stage[ply] = HASH_MOVE;
             if (!may_search()) return false;
             node.move[ply] = 0;
-            node.narrow[ply] = false;
+            node.narrow[ply] = node.reduced[ply] = false;
             pos_make_null(pos);
             scored = open_node(node.depth[ply] > 3 ? node.depth[ply] - 3 : 0, false,
                                -node.beta[ply], 1 - node.beta[ply], &score);
@@ -676,6 +693,8 @@ static bool iterate(uint8_t depth)
                 if (!result.best) result.best = m;      /* better than none */
                 if (!may_search()) return false;
                 node.move[ply] = m;
+                node.tried[ply]++;
+                node.reduced[ply] = may_reduce(ply);
                 /* The first move has nothing to compare with yet. */
                 node.narrow[ply] = pvs && node.depth[ply] && node.best[ply] != -INFINITE;
                 pos_make(pos, m);
@@ -690,6 +709,12 @@ static bool iterate(uint8_t depth)
         }
         ply--;
         score = -score;
+        if (node.reduced[ply] && score > node.alpha[ply]) {
+            if (!may_search()) return false;
+            node.reduced[ply] = false;
+            scored = open_child(ply, &score);
+            continue;
+        }
         if (node.narrow[ply] && score > node.alpha[ply] && score < node.beta[ply]) {
             /* Better than the best so far: search it again for its score. */
             if (ply == 0) {
