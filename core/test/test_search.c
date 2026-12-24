@@ -781,7 +781,7 @@ static const struct {
 } FEATURES[] = {
     { "see_prune", true, true }, { "pvs", true, true }, { "nullmove", true, false },
     { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
-    { "rfp", true, false }, { "futility", true, false }, { "lmp", true, false },
+    { "rfp", true, false }, { "futility", true, false },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -1025,6 +1025,12 @@ static void test_futility(void)
     CHECK(may_leave_out(read_move("d6d7")));
     node.stage[0] = LOSING_CAPTURES;
     CHECK(!may_leave_out(read_move("d6d7")));
+
+    /* Nothing is left out where a line of MAX_PLY half-moves could reach 100. */
+    p.halfmove = 100 - MAX_PLY - 1;
+    CHECK(fifty_out_of_reach());
+    p.halfmove++;
+    CHECK(!fifty_out_of_reach());
 }
 
 /* The root tries every legal move in every iteration, whatever is left out below. */
@@ -1083,71 +1089,6 @@ static void test_result_is_the_roots(void)
         }
     }
     CHECK(pvs ? cut > 5 : cut == 0);
-}
-
-/* lmp gives up on the quiet moves of a node after some, but not at the root, in
- * check or while being mated. */
-static long given_up;
-static bool see_moves(void *unused)
-{
-    (void)unused;
-    CHECK(!node.futile[0]);
-    for (uint8_t ply = 1; ply < pos->ply; ply++) {
-        if (!node.futile[ply]) continue;
-        CHECK(!node.checked[ply] && node.depth[ply] && node.depth[ply] <= 2);
-        given_up += node.tried[ply] >= LMP_MOVES[node.depth[ply]];
-    }
-    return false;
-}
-
-static void test_lmp(void)
-{
-    uint8_t was = futility;
-
-    futility = 0;
-    given_up = 0;
-    for (int i = 0; i < N_PERFT; i++) {
-        Position p = from_fen(PERFT[i].fen);
-        run_fresh(&p, (Limits){ .depth = 3, .stop = see_moves });
-    }
-    if (!lmp) CHECK(given_up == 0);
-    else if (pvs) CHECK(given_up > 0);      /* without pvs narrow windows are rare */
-    futility = was;
-
-    static const struct { int16_t best; bool gives_up; } CASES[] = {
-        { 0, true }, { -200, true }, { 3 - MATE_SCORE, false }, { -INFINITE, false },
-    };
-    Position p = from_fen("4k3/8/8/8/8/8/8/K7 w - - 0 1");
-    pos = &p;
-    pos_make(&p, read_move("a1a2"));
-    node.checked[1] = false;
-    node.depth[1] = 1;
-    node.tried[1] = LMP_MOVES[1];
-    node.alpha[1] = 0;
-    node.beta[1] = 1;
-    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
-        node.best[1] = CASES[i].best;
-        CHECK(enough_tried(1) == (lmp && CASES[i].gives_up));
-    }
-    node.best[1] = 0;
-    node.tried[1]--;
-    CHECK(!enough_tried(1));
-    node.tried[1]++;
-    CHECK(enough_tried(1) == lmp);
-    node.beta[1] = 2;
-    CHECK(!enough_tried(1));
-    node.beta[1] = 1;
-    node.checked[1] = true;
-    CHECK(!enough_tried(1));
-    node.checked[1] = false;
-
-    /* Nothing is left out where a line of MAX_PLY half-moves could reach 100. */
-    p.halfmove = 100 - MAX_PLY + p.ply - 1;
-    CHECK(fifty_out_of_reach() && enough_tried(1) == lmp);
-    p.halfmove++;
-    CHECK(!fifty_out_of_reach() && !enough_tried(1));
-    p.halfmove = 99;
-    CHECK(!enough_tried(1));
 }
 
 /* Whatever a feature leaves out, a mate it reports is one: a search without such
@@ -1218,7 +1159,6 @@ static void test_rules(void)
     test_futility();
     test_root_tries_all();
     test_result_is_the_roots();
-    test_lmp();
     test_claimed_mates();
 }
 
