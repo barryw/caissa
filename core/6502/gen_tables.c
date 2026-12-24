@@ -132,24 +132,63 @@ static bool is_wide(int i)
 
 /* An update takes the old square's weight from the new one's, then a captured piece's from that.
  * Each may overflow, and each overflow is an entry in the log. No more than this many in one
- * update: LOG_MOST in layout.inc counts on it, with one more for each unit. */
-static void check_overflows(void)
+ * update: LOG_MOST in layout.inc counts on it, with one more for each unit. The captured piece's
+ * row has its halves exchanged. left is the piece that leaves the old square. */
+static void check_overflows(const char *what, int left, int type, int from, int to, int taken,
+                            int square)
 {
-    enum { MOST = 6 };
+    enum { MOST = 11 };
+    int count = 0;
 
+    for (int i = 0; i < 16; i++) {
+        int moved = row_weight(type, to, i) - row_weight(left, from, i);
+        int rest = (int8_t)moved - row_weight(taken, square ^ 56, i ^ 8);
+        count += (moved != (int8_t)moved) + (rest != (int8_t)rest);
+    }
+    if (count > MOST) fail(what);
+}
+
+static void check_updates(void)
+{
+    for (int type = PAWN; type <= KING; type++)
+        for (int square = 0; square < 64; square++)
+            for (int i = 0; i < 16; i++)
+                if (on_board(type, square) && row_weight(type, square, i) == -128)
+                    fail("a weight is -128, which cannot be taken from 0");
     for (int type = PAWN; type <= KING; type++)
         for (int from = 0; from < 64; from++)
             for (int to = 0; to < 64; to++)
-                for (int taken = PAWN; taken < KING; taken++) {
-                    int count = 0;
-                    if (!on_board(type, from) || !on_board(taken, to)) continue;
-                    for (int i = 0; i < 16; i++) {
-                        int moved = row_weight(type, to, i) - row_weight(type, from, i);
-                        int rest = (int8_t)moved - row_weight(taken, to ^ 56, i ^ 8);
-                        count += (moved != (int8_t)moved) + (rest != (int8_t)rest);
-                    }
-                    if (count > MOST) fail("too many overflows in an update: see LOG_MOST");
+                for (int taken = PAWN; taken < KING; taken++)
+                    if (on_board(type, from) && on_board(type, to) && on_board(taken, to))
+                        check_overflows("too many overflows in a capture: see LOG_MOST",
+                                        type, type, from, to, taken, to);
+    for (int type = KNIGHT; type <= QUEEN; type++)
+        for (int from = 48; from < 56; from++)
+            for (int to = from + 7 + (from == 48); to <= from + 9 && to < 64; to++)
+                for (int taken = KNIGHT; taken <= QUEEN; taken++)
+                    check_overflows("too many overflows in a promotion: see LOG_MOST",
+                                    PAWN, type, from, to, taken, to);
+    for (int from = 32; from < 40; from++)
+        for (int file = 0; file < 8; file++)
+            check_overflows("too many overflows in an en passant capture: see LOG_MOST",
+                            PAWN, PAWN, from, 40 + file, PAWN, 32 + file);
+}
+
+/* The units, up to a negative one, where a promotion can overflow though no is_wide says so. */
+static void print_promotion_units(void)
+{
+    puts("        .globl PROMOTION_UNITS\nPROMOTION_UNITS:");
+    for (int i = 0; i < 16; i++) {
+        bool wide = false;
+        for (int type = KNIGHT; type <= QUEEN; type++)
+            for (int from = 48; from < 56; from++)
+                for (int to = from + 7 + (from == 48); to <= from + 9 && to < 64; to++) {
+                    int change = row_weight(type, to, i) - row_weight(PAWN, from, i);
+                    if (change != (int8_t)change) wide = true;
                 }
+        if (wide && !is_wide(i)) printf("        .byte %d\n", i);
+    }
+    puts("        .byte -1");
 }
 
 static int product(int v, int centre, int low)
@@ -200,7 +239,6 @@ static void print_network(void)
             if (!on_board(type, square)) continue;
             for (int i = 0; i < 16; i++) {
                 int w = row_weight(type, square, i);
-                if (w == -128) fail("a weight of -128");
                 printf("%s%d%s", i ? "," : "        .byte ", w, i == 15 ? "\n" : "");
             }
         }
@@ -225,6 +263,7 @@ static void print_network(void)
     print_bytes("ZERO_ROW", (const uint8_t[16]){ 0 }, 16);
     print_bytes("BIAS_LOW", low, 8);
     print_bytes("BIAS_HIGH", high, 8);
+    print_promotion_units();
 }
 
 /* ---- the hash keys ---- */
@@ -285,7 +324,7 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    check_overflows();
+    check_updates();
     fill_joined();
     puts("; Written by gen_tables.c.\n        .section .rodata.joined,\"a\"\n        .p2align 8");
     print_bytes("JOINED", joined, 256);

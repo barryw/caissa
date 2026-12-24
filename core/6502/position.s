@@ -152,6 +152,13 @@ capture:
 set_overflow:
         .byte 0x40
 
+; The same for the rare moves, and empties the square. In: X = from, Y = to. Keeps both.
+shift:
+        stx pointer
+        shift_piece pointer
+        empty_square
+        rts
+
 ; ---- the piece that moves ----
 
         .macro key_block type
@@ -220,22 +227,18 @@ moved_1:
 
 ; Two squares: the enemy may capture en passant if he has a pawn beside this one, and if that
 ; is legal.
-double_push:
-        ldy mv_to
+double_push:                            ; X = from, as kept
+        ldx mv_to
         lda side
         eor #BLACK+PAWN
-        cmp board+1,y
+        cmp board+1,x
         beq 1f
-        cmp board-1,y
+        cmp board-1,x
         beq 1f
-        tya
-        ora side
-        tay
+        ldx kept
         clc
         bcc 1b                          ; always
-1:      tya
-        ora side
-        tay
+1:      ldx kept
         clc
         row_page PAWN
         jsr quiet_finish
@@ -306,8 +309,7 @@ castle_rook:
         .endr
         ldx rook_home
         ldy rook_castled
-        shift_piece rook_home
-        empty_square
+        jsr shift
         lda rook_castled
         pha
         jsr quiet_hash
@@ -514,8 +516,7 @@ take_ep:
         empty_square
         ldx mv_from
         ldy mv_to
-        shift_piece mv_from
-        empty_square
+        jsr shift
         jsr clear_key
         lda mv_from
         ora side
@@ -649,8 +650,11 @@ promote:
         beq 2f
         dex
 2:      stx kept
-        lda #PAWN                       ; not on that square
-        jsr key_piece
+        .irp k, 0,1,2,3                 ; no pawn on that square
+        lda key+\k
+        eor HASH_KEYS+\k,y
+        sta key+\k
+        .endr
         lda kept
         jsr key_piece
         lda kept
@@ -662,81 +666,53 @@ promote:
         sta board,y
         ldx slots,y
         sta list_piece-0xA0,x
+        ldy from_index
+        lda #PAWN
+        ldx #from_row
+        jsr set_row
         ldx ply
         jsr clocks_to_zero
         lda undo_cap_slot,x
         and #0x7F                       ; NO_SLOT becomes PROMOTED
         sta undo_cap_slot,x
         beq 3f
-        jsr promoted_takes              ; the type captured
-        tax
-        lda to_index
-        eor #BLACK
-        tay
-        txa
-        jsr key_piece
-3:      ldx ply
-        child_hash
-        lda castle
-        beq 4f
-        jsr castling_rights
-; The pawn goes as if captured, but its row has its halves in place.
-4:      jsr zero_from_row
-        ldy from_index
-        lda #PAWN
-        ldx #cap_row
-        jsr set_row
-        lda cap_row
-        sta cap_row_2
-        lda cap_row+1
-        sta cap_row_2+1
-        ldx ply
-        lda undo_cap_slot,x
-        bne 5f
-        jmp update_capture
-
-; And takes a piece: four rows. A second update, as a move of the other side that only takes
-; its piece away, needs one more ply of accumulators and of the log.
-5:      cpx #PLIES-2
-        bcs 6f
-        lda log_top
-        cmp #0x80-LOG_MOST
-        bcs 6f
-        jsr update_capture
-        jsr zero_from_row
-        sta to_row+1
-        lda from_row
-        sta to_row
-        ldx ply
-        dex
-        jsr promoted_takes
-        pha
-        lda mv_to
-        ora side
-        tay
-        pla
-        ldx #from_row
-        jsr set_row
-        ldx ply
-        jsr update_quiet
-        dec ply
-        lda side
-        eor #BLACK
-        sta side
-        ldy ply
-        ldx ply
-        inx
-        jsr swap_views
-        clc
-        rts
-6:      jmp update_deep
-
-promoted_takes:                         ; A = the type captured at ply X
-        lda undo_cap_slot,x
         ora #0x80
         tax
         lda list_piece-0xA0,x
         and #7
+        sta kept
+        lda to_index
+        eor #BLACK
+        tay
+        clc
+        jsr captured
+        jmp 4f
+3:      jsr quiet_hash
+
+; The update holds its low bytes for right whatever overflows, but takes it for granted that
+; the weights of new and old square do so only in the WIDE_ units. For two kinds of piece there
+; are some more. The other side is to move by now.
+4:      lda log_top
+        cmp #DEEP
+        beq 7f
+        ldx #0
+5:      ldy PROMOTION_UNITS,x
+        bmi 7f
+        lda (to_row),y
+        sec
+        sbc (from_row),y
+        bvc 6f
+        stx kept
+        php
+        tya
+        eor #BLACK
+        tay
+        plp
+        jsr event
+        ldx kept
+6:      inx
+        bne 5b                          ; always
+7:      clc
         rts
 
 ; ---- unmake ----
@@ -788,8 +764,8 @@ unmake_events:
 unmake_deep:                            ; or the log is just rather full
         cmp #DEEP
         bne log_full
-        jsr unmake_board
-        jmp leave_deep
+        jsr leave_deep
+        jmp unmake_board
 
 not_quiet:
         bcc unmake_special
@@ -838,8 +814,7 @@ unmake_special:
         sta kept
         tax
         ldy back
-        shift_piece kept
-        empty_square
+        jsr shift
         lda side
         ora #PAWN                       ; which it was
         sta board,y
@@ -865,15 +840,13 @@ unmake_castling:
         sty kept
         ldx kept
         ldy back
-        shift_piece kept
-        empty_square
+        jsr shift
         king_to back
         ldy kept
         jsr rook_squares
         ldx rook_castled
         ldy rook_home
-        shift_piece rook_castled
-        empty_square
+        jsr shift
         rts
 
 ; ---- passing ----

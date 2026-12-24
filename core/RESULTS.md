@@ -816,3 +816,41 @@ Rejected on estimates from the counts above:
 
 The move storage of the model and the core went from 576 to 448 moves, which pays for the
 accumulators. The model gave the same moves, scores and depths in all 200 positions at 1,750 nodes.
+
+## 2026-12-23: worst cases of make, unmake and evaluation
+
+Code: the commit that added this entry. Beyond ply 15, or with a full log, every make, unmake and
+pass set the accumulators up from the lists. Now they only count plies there, and `evaluate_net`
+does that work when it is asked, once for each call, and leaves the state as it found it.
+
+Most cycles of one call. Before: the reviewer's walks. After: 21.9 million random moves there and
+back, most of them from positions of up to 32 pieces with up to 30 queens, at every ply from 0 to
+32, all equal to the model:
+
+| Routine | Before | After | Limit in `shadow` |
+|---|---|---|---|
+| `make`, no promotion | 41,692 | 2,339 | 2,500 |
+| `make`, promotion without capture | | 2,564 | 4,000 |
+| `make`, promotion with capture | | 3,568 | 4,000 |
+| `unmake` | 40,979 | 1,638 | 2,500 |
+| `make_null` | 40,926 | 532 | 2,500 |
+| `unmake_null` | 40,801 | 76 | 2,500 |
+| `evaluate_net` | | 21,753 | 25,000 |
+| unwinding from ply 32 | 643,185 | 8,032 | |
+
+A promotion does not keep to 2,500. It changes nearly every high byte, up to three times each. In
+the worst call of a version slightly slower, 1,800 of 3,680 cycles were such changes. Making the
+position deep whenever a promotion takes a queen left that version at 3,327.
+
+Ordinary nodes, 200 positions at 1,750 nodes as above:
+
+| | Before | After |
+|---|---|---|
+| `make`, `unmake`, passes | 1,167.1 | 1,160.1 |
+| `evaluate_net` | 215.7 | 220.0 |
+| together | 1,382.8 | 1,380.1 |
+| the whole core so far | 2,341.6 | 2,339.1 |
+| `position.s` and `eval.s`, bytes | 4,099 | 3,968 |
+
+A promotion with capture is now one update, not two. That needs room for 27 changes of high bytes
+in the log, not 22, which costs 0.4 cycles a node.

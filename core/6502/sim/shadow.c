@@ -75,7 +75,6 @@ static int16_t evaluate_both(const Position *p);
 #include "nmos6502.h"
 
 #define CALLER 0x0300
-#define MAX_CYCLES 100000
 
 static cpu6502_t cpu;
 static uint8_t fill;
@@ -158,7 +157,8 @@ static struct {
     uint16_t others, king_w, king_b, checker, mv_from, mv_to, mv_code;
     uint16_t fullmove, edge_below, board, slots, edge_above, list_sq, list_piece;
     uint16_t undo_from, undo_to, undo_cap_slot, undo_castle, undo_ep, halfmoves, reversibles;
-    uint16_t now_hash, end, storage_from, storage_to, PATCH;
+    uint16_t now_hash, end, storage_from, storage_to;
+    uint16_t PATCH, evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from;
 } at;
 static int plies, past_size;        /* that have accumulators; bytes of a plane of hashes */
 static int centre[8];               /* of the units: see gen_tables.c */
@@ -178,7 +178,8 @@ static void find_layout(void)
     FIND(list_sq); FIND(list_piece);
     FIND(undo_from); FIND(undo_to); FIND(undo_cap_slot); FIND(undo_castle); FIND(undo_ep);
     FIND(halfmoves); FIND(reversibles); FIND(now_hash); FIND(end);
-    FIND(storage_from); FIND(storage_to); FIND(PATCH);
+    FIND(storage_from); FIND(storage_to); FIND(PATCH); FIND(evaluate_ply);
+    FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from);
 #undef FIND
     plies = symbol("PLIES");
     past_size = symbol("PAST");
@@ -222,22 +223,38 @@ static uint8_t undo_kind(const Position *p, int i)
 /* Has the core an evaluation that follows the model's? */
 static bool following;
 
-/* The sums of the position, from the low bytes of its ply and the high bytes. */
+static void note(const char *name, int index, int value, int right)
+{
+    if (value == right || wrong_name) return;
+    wrong_name = name;
+    wrong_index = index;
+    wrong_value = value & 0xFFFF;
+    right_value = right & 0xFFFF;
+}
+
+/* The state of the evaluation: the sums, from the low bytes and the high ones, and what is
+ * patched for the high ones in both copies of the evaluation. In a deep position it is that of
+ * the ply the core left it at: see eval.s. */
 static void check_sums(const Position *p)
 {
-    int ply = p->ply < plies ? p->ply : plies - 1;
+    static int16_t sums[MAX_PLY + 1][2][8];
+    bool deep = cpu.mem[at.log_top] == 0xFF;
+    int ply = deep ? cpu.mem[at.deep_from] : p->ply, side = p->side ^ ((p->ply - ply) & 1);
 
-    for (int view = 0; view < 2; view++)
-        for (int u = 0; u < 8; u++) {
-            uint16_t low = (view == p->side ? at.acc_own : at.acc_other) + plies * u + ply;
-            int sum = centre[u] + 256 * (int8_t)cpu.mem[at.acc_high + 8 * view + u]
-                      + (int8_t)cpu.mem[low];
-            if (sum == p->eval.sum[view][u] || wrong_name) continue;
-            wrong_name = "unit";
-            wrong_index = 8 * view + u;
-            wrong_value = sum & 0xFFFF;
-            right_value = p->eval.sum[view][u] & 0xFFFF;
-        }
+    memcpy(sums[p->ply], p->eval.sum, sizeof sums[0]);
+    note("evaluate_ply", 0, cpu.mem[at.evaluate_ply], deep ? 0x4C : 0xA6);
+    if (ply > p->ply - deep || ply >= plies - 1) {
+        note("deep_from", 0, ply, p->ply);
+        return;
+    }
+    for (int i = 0; i < 16; i++) {
+        int view = i >> 3, u = i & 7, high = (int8_t)cpu.mem[at.acc_high + i];
+        uint8_t row = plies * (high == 0 ? u : high > 0 ? 8 : 9), place = cpu.mem[at.PATCH + i];
+        int low = (int8_t)cpu.mem[(view == side ? at.acc_own : at.acc_other) + plies * u + ply];
+        note("unit", i, centre[u] + 256 * high + low, sums[ply][view][u]);
+        note("evaluate_white", place, cpu.mem[at.evaluate_white + place], row);
+        note("evaluate_black", place, cpu.mem[at.evaluate_black + place], row);
+    }
 }
 
 /* Goes over all the model has but the evaluation. What it leaves behind as old data is left
@@ -313,22 +330,23 @@ enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, SQUARE_ATTACKED, GEN_CAPTURES, GEN_
 static struct {
     const char *name;
     int address;            /* -1 when the image does not have it yet */
+    uint32_t limit, most;   /* cycles of a call: allowed, seen */
     uint64_t calls, cycles;
 } routines[ROUTINES] = {
-    [MOVE_LEGAL] = { .name = "move_legal" },
-    [IN_CHECK_AFTER] = { .name = "in_check_after" },
-    [IN_CHECK] = { .name = "in_check" },
-    [SQUARE_ATTACKED] = { .name = "square_attacked" },
-    [GEN_CAPTURES] = { .name = "gen_captures" },
-    [GEN_QUIETS] = { .name = "gen_quiets" },
-    [MAKE] = { .name = "make" },
-    [UNMAKE] = { .name = "unmake" },
-    [MAKE_NULL] = { .name = "make_null" },
-    [UNMAKE_NULL] = { .name = "unmake_null" },
-    [COMMIT] = { .name = "commit" },
-    [IS_REPETITION] = { .name = "is_repetition" },
-    [EVAL_RESET] = { .name = "eval_reset" },
-    [EVALUATE_NET] = { .name = "evaluate_net" },
+    [MOVE_LEGAL] = { .name = "move_legal", .limit = 1000 },
+    [IN_CHECK_AFTER] = { .name = "in_check_after", .limit = 1000 },
+    [IN_CHECK] = { .name = "in_check", .limit = 2000 },
+    [SQUARE_ATTACKED] = { .name = "square_attacked", .limit = 1000 },
+    [GEN_CAPTURES] = { .name = "gen_captures", .limit = 6000 },
+    [GEN_QUIETS] = { .name = "gen_quiets", .limit = 10000 },
+    [MAKE] = { .name = "make", .limit = 2500 },
+    [UNMAKE] = { .name = "unmake", .limit = 2500 },
+    [MAKE_NULL] = { .name = "make_null", .limit = 2500 },
+    [UNMAKE_NULL] = { .name = "unmake_null", .limit = 2500 },
+    [COMMIT] = { .name = "commit", .limit = 10000 },
+    [IS_REPETITION] = { .name = "is_repetition", .limit = 2000 },
+    [EVAL_RESET] = { .name = "eval_reset", .limit = 25000 },
+    [EVALUATE_NET] = { .name = "evaluate_net", .limit = 25000 },
 };
 
 /* What a routine may leave changed, by symbol + offset. */
@@ -393,16 +411,16 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { ONE_MOVE, "acc_log", 0, 64, STATE },
     { ONE_MOVE | PASSES, "log_base", 0, 16, STATE },
     { ONE_MOVE | PASSES, "deep_from", 0, 1, STATE },
-    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_ply", 0, 2, STATE },
+    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_ply", 0, 3, STATE },
     { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_white", 0, PATCHES, STATE },
     { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_black", 0, PATCHES, STATE },
-    /* A deep unmake sets up a ply again. */
-    { TAKEN_BACK, "acc_own", 0, 8 * 16, STATE },
-    { TAKEN_BACK, "acc_other", 0, 8 * 16, STATE },
+    /* The last column, in a deep position. */
+    { 1 << EVALUATE_NET, "acc_own", 0, 8 * 16, STATE },
+    { 1 << EVALUATE_NET, "acc_other", 0, 8 * 16, STATE },
     { PASSES, "scratch", 0, 16, JUNK },
     { 1 << EVAL_RESET, "scratch", 0, 16, JUNK },
     { 1 << IS_REPETITION, "scratch", 0, 1, JUNK },
-    { 1 << EVALUATE_NET, "scratch", 0, 1, JUNK },
+    { 1 << EVALUATE_NET, "scratch", 0, 16, JUNK },
 };
 
 static uint32_t allowed[65536];     /* a bit for each routine that may change the byte */
@@ -487,10 +505,22 @@ static void check_memory(int routine, const Position *p)
 
 enum { ANY = -1 };                  /* a register that is no input */
 
+/* The cycles a call may take. Promotions get more: they change the high byte of most units, and
+ * with a capture that of some more than once. */
+static uint32_t cycle_limit(int routine)
+{
+    uint8_t from = cpu.mem[at.mv_from], to = cpu.mem[at.mv_to] & 0x77;
+    bool long_make = routine == MAKE && PIECE_TYPE(cpu.mem[at.board + (from & 0x77)]) == PAWN
+                     && ((to & 0x70) == 0x00 || (to & 0x70) == 0x70);
+
+    return routines[routine].limit + (long_make ? 1500 : 0);
+}
+
 /* Runs a routine; the registers are left in cpu. */
 static void run(int routine, const Position *p, int a, int x, int y)
 {
     uint32_t bits = random_bits();
+    uint32_t limit = cycle_limit(routine);
     char what[128];
 
     checks++;
@@ -508,7 +538,7 @@ static void run(int routine, const Position *p, int a, int x, int y)
     cpu.status |= bits >> 24 & (FLAG_N | FLAG_V | FLAG_Z | FLAG_C);
     do {
         nmos6502_step(&cpu);
-        if (cpu.cycles > MAX_CYCLES) wrong(routine, p, "it does not return");
+        if (cpu.cycles > limit) wrong(routine, p, "over its limit of cycles");
     } while (cpu.pc != CALLER + 3);
     if (cpu.sp != 0xFD) wrong(routine, p, "stack");
     if ((cpu.status & (FLAG_I | FLAG_D)) != FLAG_I) wrong(routine, p, "I or D changed");
@@ -519,6 +549,7 @@ static void run(int routine, const Position *p, int a, int x, int y)
                  place(address), written[i].before);
         wrong(routine, p, what);
     }
+    if (cpu.cycles > routines[routine].most) routines[routine].most = cpu.cycles;
     if (counting && !nesting) {
         routines[routine].calls++;
         routines[routine].cycles += cpu.cycles;
@@ -884,24 +915,28 @@ static int model_legal_moves(const Position *p, Move *legal)
     return count;
 }
 
-/* From p to the last ply there is and back, by random moves and now and then a pass: deeper
- * than searches often go, and beyond the plies that have accumulators. */
+/* Random moves and passes from p to the last ply, then up and down, most of it about where
+ * positions become deep, and back to p. Every second one is evaluated, for that must not change
+ * what the others find. */
 static void walk(Position *p)
 {
-    while (p->ply < MAX_PLY) {
+    int steps = 0;
+
+    while (steps < 100 || p->ply) {
         Move moves[MAX_MOVES], m = 0;
-        int legal = model_legal_moves(p, moves);
-        if (!legal) break;
-        if (model_in_check(p) || random_bits() % 16) m = moves[random_bits() % legal];
-        node.move[p->ply] = m;
-        if (m) pos_make(p, m);
-        else pos_make_null(p);
-        evaluate_both(p);
-    }
-    while (p->ply) {
-        if (node.move[p->ply - 1]) pos_unmake(p);
+        bool up = p->ply < 14 || (steps < MAX_PLY ? p->ply < MAX_PLY : random_bits() % 32 >= p->ply);
+        int legal = up && steps < 100 ? model_legal_moves(p, moves) : 0;
+        steps++;
+        if (legal) {
+            if (model_in_check(p) || random_bits() % 16) m = moves[random_bits() % legal];
+            node.move[p->ply] = m;
+            if (m) pos_make(p, m);
+            else pos_make_null(p);
+        } else if (!p->ply) return;
+        else if (node.move[p->ply - 1]) pos_unmake(p);
         else pos_unmake_null(p);
-        evaluate_both(p);
+        pos_is_repetition(p);
+        if (random_bits() % 2) evaluate_both(p);
     }
 }
 
@@ -1041,15 +1076,20 @@ int main(int argc, char **argv)
         else search_file(argv[2], number(argv[3]), &positions, &searched);
     }
     if (!checks) fail("nothing was checked");
-    if (games || counts) return 0;
+    if (games || counts) {
+        printf("most cycles of a call:");
+        for (int i = 0; i < ROUTINES; i++) printf(" %s %u", routines[i].name, routines[i].most);
+        puts("");
+        return 0;
+    }
 
-    printf("%-18s %10s %10s %10s\n", "", "calls/node", "cycles", "per node");
+    printf("%-18s %10s %10s %10s %10s\n", "", "calls/node", "cycles", "per node", "most");
     for (int i = 0; i < ROUTINES; i++) {
         double calls = (double)routines[i].calls / searched;
         double cycles = (double)routines[i].cycles / searched;
         if (!present(i)) continue;
-        printf("%-18s %10.4f %10.1f %10.1f\n", routines[i].name, calls,
-               calls > 0 ? cycles / calls : 0, cycles);
+        printf("%-18s %10.4f %10.1f %10.1f %10u\n", routines[i].name, calls,
+               calls > 0 ? cycles / calls : 0, cycles, routines[i].most);
         all += cycles;
     }
     printf("%-18s %10s %10s %10.1f\n", "all", "", "", all);

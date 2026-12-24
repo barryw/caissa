@@ -136,7 +136,9 @@
 
 ; Low bytes of the accumulators, for each unit a row over the plies: a page for the side to
 ; move at that ply, a page for the other. Two more rows stand in for units out of range.
-        .set PLIES, 16                  ; that have accumulators
+        .set PLIES, 16
+        .set DEEP_PLY, PLIES-1          ; the first without accumulators; the last column is
+                                        ;   for evaluating there: see eval.s
         .set acc_own, WORK+0x800
         .set acc_other, WORK+0x900
         .set OUT_ABOVE, 8*PLIES         ; low byte of the row for a high byte over 0
@@ -148,10 +150,10 @@
         .set LOG_SIZE, 64
         work acc_log, LOG_SIZE
 ; log_top is 0x80 or more when another update may not fit; one adds LOG_MOST entries at most:
-; one for each unit and 6 for weights that overflow among themselves (gen_tables.c checks).
-        .set LOG_MOST, 22
+; one for each unit and 11 for weights that overflow among themselves (gen_tables.c checks).
+        .set LOG_MOST, 27
         .set LOG_START, 0x7F+LOG_MOST-LOG_SIZE
-        .set DEEP, 0xFF                 ; log_top while accumulators are set up from the lists
+        .set DEEP, 0xFF                 ; log_top of a deep position: see eval.s
         .set work_next, acc_other+acc_free
         work log_base, PLIES            ; log_top before the move made at a ply
         work halfmoves, 33

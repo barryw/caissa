@@ -109,7 +109,7 @@ def test_every_routine_does_what_the_model_does(image, tmp_path):
 
 
 def test_random_games_and_perft(image):
-    """Games by commit, with moves and passes from one position of each to the last ply and back.
+    """Games by commit, with a walk up and down the plies of a search from one position of each.
     Perft by the core alone. Side by side, for time."""
     expected = json.loads((CORE / "test/perft_expected.json").read_text())
     with ThreadPoolExecutor() as pool:
@@ -117,12 +117,12 @@ def test_random_games_and_perft(image):
         counted = pool.submit(shadow, image, "perft", 3, *expected)
     result = played.result()
     assert result.returncode == 0, result.stderr
-    games, moves, reversible, *rare = map(int, re.findall(r"\d+", result.stdout))
+    games, moves, reversible, *rare = map(int, re.findall(r"\d+", result.stdout.split("\n")[0]))
     assert games == 200 and moves > 40000 and reversible > 100
     assert len(rare) == 9 and all(rare), result.stdout       # castling, en passant, promotions
     result = counted.result()
     assert result.returncode == 0, result.stderr
-    assert [int(n) for n in result.stdout.split()] == [n[2] for n in expected.values()]
+    assert [int(n) for n in re.findall(r"^\d+$", result.stdout, re.M)] == [n[2] for n in expected.values()]
 
 
 def test_a_wrong_weight_is_noticed(image, tmp_path):
@@ -268,12 +268,23 @@ STATE_FAULTS = [
 GAME_FAULTS = [                             # noticed in random games
     ("position.s", "        inc fullmove\n", "", "fullmove+0"),
     ("position.s", "        cmp #4\n        bcs 1f\n", "        cmp #8\n        bcs 1f\n", "not seen"),
-    ("eval.s", "2:      patch_unit\n        txa\n", "2:      txa\n", "score "),
-    ("eval.s", "2:      patch_unit\n        ldx ply\n", "2:      ldx ply\n", "score "),
+    ("eval.s", "2:      patch_unit\n        txa\n", "2:      txa\n", "evaluate_white+"),
+    ("eval.s", "2:      patch_unit\n        ldx ply\n", "2:      ldx ply\n", "evaluate_white+"),
     ("eval.s", "#0x0F\n        tax\n        dec acc_high,x\n",
      "#0x0F\n        tax\n        inc acc_high,x\n", "unit+"),
-    ("eval.s", "        sta log_base,x                  ; it is the first, so X < PLIES\n", "",
+    ("position.s", "\nunmake:\n", "\nunmake:\n9:      dex\n        bne 9b\n8:      dex\n        bne 8b\n",
+     "over its limit of cycles"),
+    ("position.s", "        jsr event\n        ldx kept\n", "        ldx kept\n", "unit+"),
+    # In deep positions.
+    ("eval.s", "        sta log_base,x                  ; it is the first, so X < DEEP_PLY\n", "",
      "unmake is wrong"),
+    ("eval.s", "        stx deep_from\n", "", "deep_from+0"),
+    ("eval.s", "        cpx deep_from\n        bne still_deep\n", "", "unmake is wrong"),
+    ("eval.s", "        ldx #LAST\n        jsr rebuild\n", "        ldx #LAST-1\n        jsr rebuild\n",
+     "evaluate_net is wrong"),
+    ("eval.s", "        jsr patch_all\n        lda score\n", "        lda score\n",
+     "evaluate_net is wrong"),
+    ("eval.s", "4:      pla\n        sta acc_high,x\n", "4:      pla\n", "evaluate_net is wrong"),
     ("eval.s", "        sec\n        terms black, 1, 1\n", "        clc\n        terms black, 1, 1\n",
      "score "),
 ]
@@ -325,6 +336,47 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
     for (variable, message), said in zip(cases, builds(tmp_path, image,
                                                        [[variable] for variable, _ in cases])):
         assert message in said, variable
+
+
+def test_weights_that_break_an_assumption_are_refused(tmp_path):
+    """A new network has to fit what make takes for granted."""
+    text = (CORE / "model/net8_weights.h").read_text()
+    head, rows = text.split("WEIGHT[768][8] = {\n")
+    rows, tail = rows.split("\n};", 1)
+    rows = [[int(n) for n in re.findall(r"-?\d+", row)] for row in re.findall(r"\{(.*?)\}", rows)]
+    assert len(rows) == 768 and all(len(row) == 8 for row in rows)
+
+    def refusal(name, changes):
+        changed = [list(row) for row in rows]
+        for index, value in changes:
+            changed[index] = [value] * 8
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "net8_weights.h").write_text(
+            head + "WEIGHT[768][8] = {\n" + "".join(f"{{{','.join(map(str, row))}}},\n" for row in changed)
+            + "};" + tail)
+        built = subprocess.run(["cc", "-std=c99", f"-I{tmp_path / name}", f"-I{CORE / 'build'}",
+                                CORE / "6502/gen_tables.c", "-o", tmp_path / name / "gen"],
+                               capture_output=True, text=True)
+        assert built.returncode == 0, built.stderr
+        made = subprocess.run([tmp_path / name / "gen", "tables"], capture_output=True, text=True)
+        return made.returncode, made.stderr
+
+    def both(piece, square, value):         # in the view of its own side and in the other's
+        return [(64 * piece + square, value), (384 + 64 * piece + (square ^ 56), value)]
+
+    pawn, knight, queen = 0, 1, 4
+    e5, d5, d6 = 36, 35, 43
+    assert refusal("same", []) == (0, "")
+    for name, changes, what in (
+            ("range", both(knight, 0, -128), "a weight is -128"),
+            ("capture", both(knight, 20, 127) + both(knight, 30, -127), "in a capture"),
+            ("promotion", [change for square in range(64)
+                           for change in both(pawn, square, -60) + both(queen, square, 70)],
+             "in a promotion"),
+            ("en passant", both(pawn, d6, 60) + both(pawn, e5, -60) + both(pawn, d5, -60)
+             + both(pawn, d5 ^ 56, -60), "in an en passant capture")):
+        status, said = refusal(name, changes)
+        assert status == 1 and what in said, (name, said)
 
 
 def test_a_region_over_its_limit_does_not_link(image, tmp_path):

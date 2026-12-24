@@ -15,24 +15,32 @@
 ; next, and eval_reset sets up all of it; each host call that searches or plays a move begins
 ; with that, so nothing here has to outlive a host call.
 ;
-; Accumulators exist for PLIES plies, and the log has an end. A move that would go beyond
-; either sets up the last ply from the lists instead, slowly, and so does its unmake. log_top
-; is DEEP from then on, until the move that began it is taken back.
-;
+; Low bytes are kept for plies below DEEP_PLY, and the log has an end. A move or pass that would
+; go beyond either makes the position deep: log_top is DEEP until that move is taken back, and
+; deep_from is the ply it was made at. While the position is deep:
+;  - high, the patches, the log up to log_base[deep_from] and the low bytes of the plies up to
+;    deep_from are those of the position at ply deep_from. Nothing writes them, so what make,
+;    unmake and the passes do is only to count plies, and the one that takes the move at
+;    deep_from back finds everything as it was: it takes log_top from log_base again.
+;  - evaluate_net begins with a jump to evaluate_deep, another patch. That sets up the
+;    evaluation from the lists in the last column of the low bytes, which no other ply uses,
+;    and puts high and the patches back after it, from the stack. It leaves nothing for the
+;    next call, so an evaluation in a deep position is always slow.
+
 ; No routine changes I or D, and D must be clear. Registers and flags hold anything on entry
 ; unless named under In.
 
         .include "layout.inc"
         .include "constants.inc"
 
-        .set LAST, PLIES-1
+        .set LAST, PLIES-1              ; the column of evaluate_deep
 
         .set score_high, scratch
         .set WAS_UP, 0x80               ; in acc_log, with the unit
 
         .text
         .globl update_quiet, update_capture, update_deep, undo_events, leave_deep
-        .globl swap_views, pass_views, eval_reset, evaluate_net, evaluate_ply
+        .globl event, pass_views, eval_reset, evaluate_net, evaluate_ply
         .globl evaluate_white, white_end, evaluate_black, black_end
 
 ; ---- update ----
@@ -41,13 +49,12 @@
 ; and pass the turn.
 ; In:  X = ply; to_row, from_row, and cap_row, cap_row_2 for a capture; the board, the lists
 ;      and undo arrays after the move.
-; Out: ply and side; carry clear. Changes A, X, Y, V, kept, and for a new ply below PLIES
-;      nothing else but the state of the evaluation.
+; Out: ply and side; carry clear. Changes A, X, Y, V, kept, and the state of the evaluation.
 
 ; Goes to update_deep if there is no room. What happens out of line in the units \near stands
 ; where a branch is taken anyway.
         .macro room kind, near:vararg
-        cpx #LAST
+        cpx #DEEP_PLY-1
         bcs 1f
         lda log_top
         bpl 2f
@@ -141,7 +148,7 @@ update_quiet:
 
 ; V set says that high changes: down if N is clear, up if it is set, for then a sum over 127
 ; became negative.
-; In:  Y = the unit in a row, X = ply, N. Out: N clear. Keeps X, Y; changes A.
+; In:  Y = the unit in a row, V set, N. Out: X = ply, N clear. Keeps Y; changes A.
 event:
         bmi 1f
         tya
@@ -209,20 +216,21 @@ update_capture:
         unit_events capture, \u
         .endr
 
-; A move for which there is no room.
+; The end of a move or pass that makes the position deep, or is made in a deep one. In: X = ply.
 update_deep:
         lda log_top
         cmp #DEEP
-        beq 1f
-        sta log_base,x                  ; it is the first, so X < PLIES
+        beq next_position
+        sta log_base,x                  ; it is the first, so X < DEEP_PLY
         stx deep_from
         lda #DEEP
         sta log_top
-1:      jsr next_position
-        jsr rebuild
-        clc
-        rts
-
+        lda #0x4C                       ; JMP evaluate_deep over LDX ply, LDA side
+        sta evaluate_ply
+        lda #<evaluate_deep
+        sta evaluate_ply+1
+        lda #>evaluate_deep
+        sta evaluate_ply+2
 next_position:
         next_ply
 
@@ -248,14 +256,21 @@ undo_events:
         bne undo_events
         jmp unmake_board
 
-; After the unmake of a move made while log_top was DEEP. In: the position before it.
+; A part of the unmakes in a deep position. In: X = ply, now that of before the move. Keeps X.
 leave_deep:
-        ldx ply
         cpx deep_from
-        bne rebuild
+        bne still_deep
         lda log_base,x
         sta log_top
-        jmp rebuild
+evaluate_known:                         ; evaluate_net has what it needs
+        lda #0xA6                       ; LDX ply
+        sta evaluate_ply
+        lda #ply
+        sta evaluate_ply+1
+        lda #0xA5                       ; the first byte of LDA side
+        sta evaluate_ply+2
+still_deep:
+        rts
 
 ; ---- passing ----
 
@@ -279,7 +294,7 @@ swap_views:
 ; The end of make_null.
 pass_views:
         ldx ply
-        cpx #LAST
+        cpx #DEEP_PLY-1
         bcs 1f
         lda log_top
         cmp #DEEP
@@ -296,10 +311,28 @@ pass_views:
         .set column, scratch            ; of the ply in the rows of low bytes
         .set entry, scratch+1           ; in the lists
         .set colour, scratch+2
-        .set view, scratch+4
+        .set view, scratch+4            ; the side whose units are added to
+        .set score, scratch+4           ; 2 bytes
 
-; Sets up the evaluation of a position from its lists, at ply 0 or later.
-; In: ply, side, lists. Out: all of its state. Changes A, X, Y, V, scratch.
+; Adds half a row, from Y on, to one page of low bytes. The carry is clear.
+        .macro half page
+        ldx column
+half_\@:
+        lda (pointer),y
+        adc \page,x
+        sta \page,x
+        bvc kept_\@
+        jsr rebuild_high
+kept_\@:
+        iny
+        txa
+        sbx #(-PLIES)&0xFF              ; X + PLIES, and the carry clear
+        bpl half_\@                       ; 8 rows, up to 0x80
+        .endm
+
+; Sets up the evaluation of a position from its lists. For ply 0 only: the plies of a search
+; lead back to accumulators and a log that this does not know.
+; In: ply = 0, side, lists. Out: all of its state. Changes A, X, Y, V, scratch.
 eval_reset:
         ldx #PLIES-1
 1:      lda #0x7F
@@ -312,35 +345,27 @@ eval_reset:
         bpl 1b
         lda #LOG_START
         sta log_top
-rebuild:                                ; for the ply on the board, or in the last column
-        lda #0xA6                       ; LDX ply
-        ldy #ply
-        ldx ply
-        cpx #PLIES
-        bcc 1f
-        lda #0xA2                       ; LDX #LAST
-        ldy #LAST
-        ldx #LAST
-1:      sta evaluate_ply
-        sty evaluate_ply+1
+        jsr evaluate_known
+        ldx #0
+
+; The accumulators from the lists: low bytes in column X, high and the patches.
+rebuild:
         stx column
         ldy #0
-2:      lda BIAS_LOW,y
+1:      lda BIAS_LOW,y
         sta acc_own,x
         sta acc_other,x
         lda BIAS_HIGH,y
         sta acc_high,y
         sta acc_high+8,y
         txa
-        clc
-        adc #PLIES
-        tax
+        sbx #(-PLIES)&0xFF              ; X + PLIES
         iny
         cpy #8
-        bne 2b
+        bne 1b
 
         ldx #0
-3:      stx entry
+2:      stx entry
         lda list_sq,x
         bmi 5f                          ; captured or unused
         lda list_piece,x
@@ -353,70 +378,50 @@ rebuild:                                ; for the ply on the board, or in the la
         pla
         and #7
         ldx #pointer
-        jsr set_row
-        lda colour                      ; the row's first half is for its own side
-        eor side
-        tay
-        ldx column
-4:      lda side
+        jsr set_row                     ; clears the carry, which SBX does too
+        lda side
         sta view
-        lda (pointer),y
-        clc
-        adc acc_own,x
-        sta acc_own,x
-        jsr rebuild_high
-        jsr other_half
-        lda (pointer),y
-        clc
-        adc acc_other,x
-        sta acc_other,x
-        jsr rebuild_high
-        jsr other_half
-        iny
-        txa
-        clc
-        adc #PLIES
-        tax
-        cpx #OUT_ABOVE
-        bcc 4b
+        eor colour                      ; the row's first half is for its own side
+        tay
+        half acc_own
+        lda view
+        eor #BLACK
+        sta view
+        tya                             ; 8 or 16 to 8 or 0
+        and #8
+        tay
+        half acc_other
 5:      ldx entry
         inx
-        bne 3b                          ; always
+        bne 2b                          ; always
 6:      ldx #BLACK_LIST
         cpx entry
-        bcs 3b                          ; that was White's
+        bcs 2b                          ; that was White's
 
+patch_all:                              ; by all of high
         ldx #15
-7:      lda acc_high,x
+1:      lda acc_high,x
         patch_unit
         dex
-        bpl 7b
+        bpl 1b
         rts
 
-rebuild_high:                           ; V and N as in event; Y = place in the row
-        bvc 1f
+rebuild_high:                           ; N as in event; Y = place in the row. Keeps X, Y
         stx kept
-        sta view+1
+        bmi 1f
         tya
         and #7
         ora view
         tax
-        lda view+1
-        bmi 2f
         dec acc_high,x
         ldx kept
         rts
-2:      inc acc_high,x
+1:      tya
+        and #7
+        ora view
+        tax
+        inc acc_high,x
         ldx kept
-1:      rts
-
-other_half:
-        tya
-        eor #8
-        tay
-        lda view
-        eor #BLACK
-        sta view
         rts
 
 ; ---- evaluation ----
@@ -430,14 +435,44 @@ other_half:
 ; same order and additions where the other has subtractions; an event then patches the same
 ; place in both. The carry stays clear while terms are added and set while they are subtracted.
 ;
-; Patched: the low byte of each unit's LDY, and the LDX here, by eval_reset, event,
-; undo_events and leave_deep: see the head of this file.
+; In a deep position evaluate_deep does the work. It takes up to 22,000 cycles, not 250, all of
+; scratch and 22 bytes of the stack.
+;
+; Patched: the low byte of each unit's LDY by eval_reset, event, undo_events and evaluate_deep;
+; the first 3 bytes by update_deep, leave_deep and eval_reset: see the head of this file.
 evaluate_net:
 evaluate_ply:
         ldx ply
         lda side
         beq evaluate_white
         jmp evaluate_black
+
+evaluate_deep:
+        ldx #15
+1:      lda acc_high,x
+        pha
+        dex
+        bpl 1b
+        ldx #LAST
+        jsr rebuild
+        ldx #LAST
+        lda side
+        beq 2f
+        jsr evaluate_black
+        jmp 3f
+2:      jsr evaluate_white
+3:      sta score
+        stx score+1
+        ldx #0
+4:      pla
+        sta acc_high,x
+        inx
+        cpx #16
+        bne 4b
+        jsr patch_all
+        lda score
+        ldx score+1
+        rts
 
         .macro term copy, view, u, own
         .if \own
