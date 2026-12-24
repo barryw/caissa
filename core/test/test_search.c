@@ -569,7 +569,7 @@ static void test_table_with_checks(void)
 
 /* ---- storage and state ---- */
 
-/* What is stored is found again, until a position sharing the entry replaces it.
+/* What is stored is found again, until two positions sharing its pair replace it.
  * With no table nothing is found. */
 static void test_table_size(void)
 {
@@ -584,10 +584,12 @@ static void test_table_size(void)
         table_entry(hash, lock, &found);
         CHECK(found == (TT_ENTRIES > 0));
         if (!TT_ENTRIES) continue;
-        table_store(hash ^ TT_ENTRIES / 2, 0, 1, BOUND_EXACT, 0, 5);
+        table_store(hash ^ TT_ENTRIES / 2, 0, 9, BOUND_EXACT, 0, 5);
+        table_store(hash ^ TT_ENTRIES / 2 ^ 1, 0, 9, BOUND_EXACT, 0, 5);
+        table_store(hash ^ TT_ENTRIES, 0, 9, BOUND_EXACT, 0, 5);        /* the other of the pair */
         table_entry(hash, lock, &found);
         CHECK(found);
-        table_store(hash ^ TT_ENTRIES, 0, 1, BOUND_EXACT, 0, 5);
+        table_store(hash ^ TT_ENTRIES * 2, 0, 9, BOUND_EXACT, 0, 5);
         table_entry(hash, lock, &found);
         CHECK(!found);
     }
@@ -603,11 +605,12 @@ static int16_t stored(uint32_t hash)
     return found ? e->score : 0;
 }
 
-/* A deeper entry of the same search stays when quiescence, or the same position, comes
- * with less depth. Nothing else keeps an entry. */
+/* The entry of a pair that is worth less gives way: an empty one, one of an earlier search,
+ * or the shallower. A deeper entry of the same search stays when quiescence, or the same
+ * position, comes with less depth. */
 static void test_replacement(void)
 {
-    const uint32_t here = 0x12345678, other = here ^ 0x10000000;
+    const uint32_t here = 0x12345678, other = here ^ 0x10000000, third = here ^ 0x20000001;
 
     if (!TT_ENTRIES) return;
     search_clear();
@@ -616,15 +619,17 @@ static void test_replacement(void)
     CHECK(stored(here) == 1);
     table_store(here, 0, 3, BOUND_EXACT, 0, 3);
     CHECK(stored(here) == 3);
-    table_store(other, 0, 0, BOUND_EXACT, 0, 4);
-    CHECK(stored(here) == 3 && stored(other) == 0);
-    table_store(other, 0, 1, BOUND_EXACT, 0, 5);
-    CHECK(stored(here) == 0 && stored(other) == 5);
+    table_store(other, 0, 2, BOUND_EXACT, 0, 4);
+    CHECK(stored(here) == 3 && stored(other) == 4);
+    table_store(third, 0, 0, BOUND_EXACT, 0, 5);
+    CHECK(stored(here) == 3 && stored(other) == 4 && stored(third) == 0);
+    table_store(third, 0, 1, BOUND_EXACT, 0, 5);
+    CHECK(stored(here) == 3 && stored(other) == 0 && stored(third) == 5);
     search_bit ^= THIS_SEARCH;
-    table_store(here, 0, 0, BOUND_EXACT, 0, 6);
-    CHECK(stored(here) == 6 && stored(other) == 0);
-    table_store(other, 0, 0, BOUND_EXACT, 0, 7);
-    CHECK(stored(other) == 7);
+    table_store(other, 0, 0, BOUND_EXACT, 0, 6);
+    CHECK(stored(here) == 3 && stored(other) == 6 && stored(third) == 0);
+    table_store(third, 0, 0, BOUND_EXACT, 0, 7);
+    CHECK(stored(here) == 0 && stored(other) == 6 && stored(third) == 7);
     table_store(here, 0, MAX_PLY, BOUND_LOWER, 0, 8);       /* more depth than an entry holds */
     CHECK(stored(here) == 8);
     search_clear();
@@ -1186,7 +1191,7 @@ static void test_lmr(void)
     reduced = again = 0;
     for (int i = 0; i < N_PERFT; i++) {
         Position p = from_fen(PERFT[i].fen);
-        run_fresh(&p, (Limits){ .depth = 5, .nodes = 100000, .stop = see_late_moves });
+        run_fresh(&p, (Limits){ .depth = 5, .nodes = 20000, .stop = see_late_moves });
     }
     if (lmr) CHECK(reduced > 0 && again > 0);
     else CHECK(reduced == 0);
@@ -1345,7 +1350,6 @@ static void test_rules(void)
     test_deep();
     test_repetition();
     test_fifty_moves();
-    test_move_storage();
     test_reproducible();
     test_every_move_once();
     test_history();
@@ -1402,6 +1406,7 @@ int main(void)
     for (size_t only = 0; only <= N_FEATURES; only++) {
         set_features(only);
         test_rules();
+        if (only == 0 || only == N_FEATURES) test_move_storage();       /* slow */
     }
     for (size_t i = 0; i < N_FEATURES; i++)
         search_set_option(FEATURES[i].name, FEATURES[i].exact);

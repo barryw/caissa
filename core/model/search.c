@@ -56,7 +56,8 @@ bool search_set_option(const char *name, int value)
 /* ---- transposition table ---- */
 
 /* TT_ENTRIES entries of 8 bytes: 512 by default, 4 KB; 256; or 0, no table. The
- * low bits of the hash choose the entry.
+ * low bits of the hash choose the entry; its neighbour, with the lowest bit changed, may
+ * hold the position as well.
  *
  *   0-2  hash bits 8 to 31
  *   3    bound in bits 6-7 (0 = empty), in bit 5 whether the search that stored it was an
@@ -65,14 +66,15 @@ bool search_set_option(const char *name, int value)
  *        (an upper bound keeps the old one), 0 when there was neither
  *   6-7  score; a mate counts from this node, not from the root
  *
- * Replacement: always, but for entries of this search that are deeper: they give way
- * neither to quiescence, which stores most, nor to the same position. An entry counts as
- * this search's again two searches later, if nothing has replaced it.
+ * Replacement: the entry of the pair that is worth less, always, but for entries of this
+ * search that are deeper: they give way neither to quiescence, which stores most, nor to
+ * the same position. An entry counts as this search's again two searches later, if nothing
+ * has replaced it.
  *
- * False matches: index and stored bits cover the whole hash, so two positions
- * are confused only when all 32 bits agree. For an entry left by another
- * position the chance is at most 1 in 2^23 per look; at one look per node of a
- * 3,300-node search, once in 2,500 searches. The score is then wrong, but the
+ * False matches: index and stored bits cover all of the hash but its lowest bit, so two
+ * positions are confused only when 31 bits agree. For an entry left by another
+ * position the chance is at most 1 in 2^23 per look; at two looks per node of a
+ * 3,300-node search, once in 1,200 searches. The score is then wrong, but the
  * move is always checked before it is played. */
 #ifndef TT_ENTRIES
 #define TT_ENTRIES 512
@@ -98,26 +100,6 @@ static TableEntry table[TT_ENTRIES];
 _Static_assert(sizeof table == 8 * TT_ENTRIES, "8 bytes an entry");
 #endif
 
-/* The entry for the current position; *found tells whether it holds it. NULL when
- * there is no table. */
-static TableEntry *table_entry(uint32_t hash, uint8_t lock[3], bool *found)
-{
-#if TT_ENTRIES
-    TableEntry *e = &table[hash & (TT_ENTRIES - 1)];
-
-    lock[0] = hash >> 8;
-    lock[1] = hash >> 16;
-    lock[2] = hash >> 24;
-    *found = e->bound_depth && !memcmp(e->lock, lock, 3);
-    return e;
-#else
-    (void)hash;
-    (void)lock;
-    *found = false;
-    return NULL;
-#endif
-}
-
 /* What an entry is worth keeping for: nothing when empty, and more from this search than
  * from the one before, then more the deeper it is. */
 static uint8_t worth(const TableEntry *e)
@@ -126,6 +108,35 @@ static uint8_t worth(const TableEntry *e)
 
     if (!e->bound_depth) return 0;
     return 1 + depth + ((e->bound_depth & THIS_SEARCH) == search_bit ? THIS_SEARCH : 0);
+}
+
+#if TT_ENTRIES
+static bool holds(const TableEntry *e, const uint8_t lock[3])
+{
+    return e->bound_depth && !memcmp(e->lock, lock, 3);
+}
+#endif
+
+/* The entry that holds the current position, or else the one it should replace; *found
+ * tells which. NULL when there is no table. */
+static TableEntry *table_entry(uint32_t hash, uint8_t lock[3], bool *found)
+{
+#if TT_ENTRIES
+    TableEntry *e = &table[hash & (TT_ENTRIES - 1)], *other = &table[(hash & (TT_ENTRIES - 1)) ^ 1];
+
+    lock[0] = hash >> 8;
+    lock[1] = hash >> 16;
+    lock[2] = hash >> 24;
+    *found = holds(e, lock);
+    if (*found) return e;
+    *found = holds(other, lock);
+    return *found || worth(other) < worth(e) ? other : e;
+#else
+    (void)hash;
+    (void)lock;
+    *found = false;
+    return NULL;
+#endif
 }
 
 static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound, Move move,
