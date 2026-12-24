@@ -2,15 +2,16 @@
 ;
 ; All of it hangs on JOINED, indexed by the way between two squares: does anything join them,
 ; along which direction, and which pieces attack that way. (king_w),y and (king_b),y read it
-; for the way from a king to square Y. Most answers need nothing more. Lines are walked by
-; unrolled rays, 6 cycles for each empty square; the edge ends them by itself.
+; for the way from a king to square Y. Most answers need nothing more. The scan for attackers walks
+; its lines unrolled, 6 cycles for each empty square, and the edge ends them by itself; the rays
+; from a king through a square, asked for less often, are a loop.
 ;
 ; Legality and the check after a move exist twice, _w and _b, so that addresses and piece codes
 ; are constants. The scan for attackers exists once.
 ;
 ; Patched operands, each written on every pass before it is used: the low byte of JMP (RAYS),
 ; the vector of a ray, at legal_jump_w, legal_jump_b, check_jump_w and check_jump_b; and the
-; step that SBX subtracts, at walk_step.
+; steps that SBX subtracts, at walk_step, step_SEEN_ORTHO and step_SEEN_DIAGONAL.
 ;
 ; No routine changes I or D, and D must be clear. Registers and flags not named under In may
 ; hold anything.
@@ -98,7 +99,8 @@ attack_knights:
 ; Is a pseudo-legal move legal?
 ; In:  mv_from, mv_to; side, castle, ep, checker (NONE unless in check), king_w, king_b, board,
 ;      lists.
-; Out: carry set = yes. Board as before. Changes A, X, Y, V, scratch, legal_jump_*, walk_step.
+; Out: carry set = yes. Board as before. Changes A, X, Y, V, scratch, legal_jump_*, walk_step,
+;      step_SEEN_*.
 ;
 ; An en passant capture empties two squares, but out of check it needs no test of its own.
 ; ep is set only while some capture on it is legal; make and position setup must never set it
@@ -293,7 +295,7 @@ put_pawns:
 ;      check, and nothing lies behind its old square. After an en passant capture make calls
 ;      in_check instead, since two squares were left.
 ; Out: carry set = yes, A = what checker must be. When clear, checker must be NONE.
-;      Changes A, X, Y, scratch, V, check_jump_*, walk_step.
+;      Changes A, X, Y, scratch, V, check_jump_*, walk_step, step_SEEN_*.
 
         .macro check_after c, king, own
 after_\c:
@@ -364,26 +366,53 @@ check_end:
 ; In:  Y square, side.
 ; Out: rts, or slider for an enemy piece that moves along the line, both with Y and the carry
 ;      as before; the carry is the answer if there is no such piece. Changes A, X.
+;
+; One loop for each kind of slider, walked with the step from the ray's entry: unrolled, eight rays
+; took 284 bytes more and saved 21 cycles a node.
         .macro ray name, step, seen
 ray_\name:
-        .irp n, 1,2,3,4,5
-        ldx board+\n*(\step),y
-        bne 1f
-        .endr
-        ldx board+6*(\step),y           ; the last: the king is on the other side of Y
-1:      bmi 2f                          ; the edge
-        lda \seen,x
-        eor side
-        beq 3f
-2:      rts
-3:      jmp slider
+        lda #(-(\step))&0xFF
+        jmp walk_\seen
         .endm
 
-        .p2align 8                      ; four to a page: no branch crosses one
         ray right, 0x01, SEEN_ORTHO
         ray left, -0x01, SEEN_ORTHO
         ray up, 0x10, SEEN_ORTHO
         ray down, -0x10, SEEN_ORTHO
+        ray up_right, 0x11, SEEN_DIAGONAL
+        ray down_left, -0x11, SEEN_DIAGONAL
+        ray up_left, 0x0F, SEEN_DIAGONAL
+        ray down_right, -0x0F, SEEN_DIAGONAL
+
+        .macro walk seen
+walk_\seen:
+        sta step_\seen+1                ; written on every call, just before its use
+        php                             ; the carry
+        tya
+        tax
+1:      lda #0xFF
+step_\seen:
+        sbx #0                          ; X = (A and X) - step
+        bmi ray_past_rank
+        lda board,x
+        beq 1b
+        plp
+        tax
+        bmi ray_none                    ; the edge
+        lda \seen,x
+        eor side
+        .endm
+
+        walk SEEN_DIAGONAL
+        beq slider
+ray_none:
+        rts
+ray_past_rank:
+        plp
+        rts
+
+        walk SEEN_ORTHO
+        bne ray_none
 
 ; An enemy slider looks at Y = mv_from from behind. If only the king is on the other side,
 ; the piece there is pinned (carry set, from move_legal) or its leaving gave check (clear).
@@ -422,12 +451,6 @@ from_king:
         rts
 1:      lda (king_b),y
         rts
-
-        .p2align 8
-        ray up_right, 0x11, SEEN_DIAGONAL
-        ray down_left, -0x11, SEEN_DIAGONAL
-        ray up_left, 0x0F, SEEN_DIAGONAL
-        ray down_right, -0x0F, SEEN_DIAGONAL
 
 ; ---- in_check ----
 

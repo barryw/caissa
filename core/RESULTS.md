@@ -1640,3 +1640,21 @@ which saves nothing in this region. The first test in `exchange_home`, 6 bytes, 
 **The pin rays alone are enough**: 255 bytes against 156, for 0.6% of the speed.
 
 **Working memory:** the arrays by ply take 770 of the 832 bytes set aside for them, so 67 bytes are free. **Zero page:** 74 of 96.
+
+## 2026-12-24: pin rays as a loop
+
+Code: the commit that added this entry. The walk from a king through a square to what stands behind it was unrolled for each of the
+eight directions; it is one loop for rooks' lines now and one for bishops', with the step patched. Both ends of the loop share their exits, and nothing needs a page
+of its own any more, so `attack.s` is 284 bytes shorter, not 255 as the trial was. Measured as in the entry before, `make -C core test-exact core-speed`:
+
+| | Median | Mean | 5% | 95% | Mean before |
+|---|---|---|---|---|---|
+| cycles a node, 1,000 searches of 3,590 nodes | 3,478 | 3,531 | 2,879 | 4,321 | 3,510 |
+| nodes, stop flag set after 14,000,000 cycles | 4,010 | 4,006 | 3,250 | 4,833 | 4,030 |
+| **nodes, stop flag set after 13,900,000** | 3,985 | 3,980 | 3,222 | 4,799 | 4,001 |
+
+It costs 21 cycles a node, 0.6%. No difference from the model in the 1,200 positions with both fills. Cycles without a look at the stop flag: 31,583 at most, as before; stack 26.
+
+**Size: 12,659 bytes of 14,336 in the code region**, 1 of them free before `JOINED` and 28 before the page of `moves.s`; `attack.s` has 1,252. **1,677 bytes are left behind the tables.** With the 1,578
+estimated for the api, FEN, book and header the projection is **14,237, 99 under the limit**.
+The other rows of the list in the entry before are still open.
