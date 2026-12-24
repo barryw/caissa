@@ -16,7 +16,9 @@
 - `src/` and the Nova build stay untouched. New code is under `core/`. Branch `lean-core`.
 - The model is the reference. The assembly returns its move, score and node count exactly. A change of behaviour is made in the model first, tested there, then ported.
 - Memory: code and fixed tables 14 KB, evaluation data 8 KB, working memory 4 KB, transposition table 4 KB, book 2 KB, 32 KB in all; one contiguous zero-page range of at most 96 bytes.
-- Documented NMOS 6502 opcodes only. No recursion. No SEI. No access to `$D000-$FFFF`, no KERNAL or BASIC calls. The I flag is never changed, which meets the spec's 100-cycle limit with nothing to measure.
+- Speed first (user, 2026-12-23: "use every single trick you can think of to squeeze every cycle you can out of the 6510"). Besides documented opcodes, the stable undocumented NMOS ones are allowed: LAX (memory forms), SAX, DCP, ISC, SLO, RLA, SRE, RRA, SBX, ALR, ARR (D clear), ANC. The unstable ones are not: ANE/XAA, LAX immediate, SHA, SHX, SHY, TAS, LAS. The simulator's support for them is checked against VICE.
+- Self-modifying code is allowed. Every patched byte is written again in the same host call before it is used, so WORK, TT and the parameter block still hold the whole game. The stack pointer is never used as a data pointer, because interrupts stay on.
+- No recursion. No SEI. No access to `$D000-$FFFF`, no KERNAL or BASIC calls. The I flag is never changed, which meets the spec's 100-cycle limit with nothing to measure.
 - Gates: at most 10,000 projected cycles per node; at least 50% at equal time; then at least 65% over 400 games. Never lowered. A failed gate stops the plan and brings the user the numbers.
 - Equal time: hard limit of 14,000,000 cycles per move, and our match total may not exceed Colossus's total.
 - Matches use at most 8 workers. `openings_final.txt` is played only in Task 11 Step 5.
@@ -115,7 +117,7 @@ The unwritten part at the pilot's end is 800 + 340 + 500 + 1,000 = **2,640**. Th
 
 The biggest unknown is attack scans: at about 450 cycles each (estimate) the model's 3.09 per node cost 1,390. Two shortcuts give the same answers with fewer scans, and are part of the design: a non-king move out of check needs only the line from the king through its from square, and `in_check` after a legal move needs only the moved piece's attack on the king and the lines it opened. Task 2 measures this first, Task 3 measures generation, the second unknown.
 
-**Fallbacks**, in this order, each measured and kept only if it saves cycles within the size limit:
+**Speed-ups.** Tried in the task that writes the routine, not only when a gate is missed; each measured and kept only if it saves cycles within the size limit. Below 8,000 cycles, keep going: every cycle saved is more nodes.
 
 1. A combined from/to network update for moves and unmoves: one pass that subtracts one row and adds the other. Suggested in Task 11 of the previous plan, never tried; about 380 cycles per node saved, 900 bytes (estimate).
 2. Ray steps unrolled by direction in `attack.s` and `moves.s`.
