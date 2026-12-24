@@ -639,7 +639,7 @@ No crashes, illegal moves or void runs.
 
 Code: the commit that added this entry. The early warning of the assembly plan: legality and
 `in_check` together were budgeted at about 940 cycles a node (estimate), and over 1,400 would have
-meant changing the approach. They cost **293**. Measured on the 200 positions of
+meant changing the approach. They cost **286**. Measured on the 200 positions of
 `6502/timing/positions.txt` with 1,750 nodes each, twice, JSR and RTS included, every answer equal
 to the model's:
 
@@ -648,7 +648,7 @@ to the model's:
 
 | Routine | Calls per node | Cycles per call | Cycles per node |
 |---|---|---|---|
-| `move_legal` | 2.660 | 87.2 | 231.9 |
+| `move_legal` | 2.660 | 84.4 | 224.5 |
 | `in_check_after` a move | 0.967 | 60.8 | 58.8 |
 | `in_check`, at the root | 0.003 | 775.9 | 2.6 |
 
@@ -658,3 +658,29 @@ test whether an en passant capture is legal, which belongs to making a move.
 The speed costs room: 2,039 bytes of code and 496 of tables, against 800 and 256 planned. Two parts
 can be given back if room runs out, both measured: one scan for both colours instead of two saves
 about 440 bytes for 11 cycles a node, and walking pin lines in a loop saves about 230 for 32.
+
+What each trick gains, in cycles a node of the three routines together. The version before the first
+row's change cost 293.3; the other tricks were each taken out of that one:
+
+| Trick | Without | With |
+|---|---|---|
+| no scan for en passant out of check, since `ep` is set only when some capture is legal | 293.3 | 285.9 |
+| scanning files and ranks before knights | 298.9 | 293.3 |
+| the lines in the order measured | 297.2 | 293.3 |
+| `LAX` to test `ep` and `checker` at once (gone with the first row) | 296.0 | 293.3 |
+| the castling test only while there are castling rights | 295.4 | 293.3 |
+| `SBX` to walk a line | 294.8 | 293.3 |
+| `ALR` to test for a rook or queen | 294.7 | 293.3 |
+| the test for the edge after the piece on files and ranks | 294.3 | 293.3 |
+| `LSR` to test for a knight's jump | 294.2 | 293.3 |
+
+Rejected: asking first whether a pinned piece stays on its line, 299.3 against 293.3. The first
+row's change had been tried on an earlier version too: 289.4 against 295.1.
+
+The simulator that counts these cycles was compared with VICE, opcode by opcode:
+
+    python3 core/test/vice_opcodes.py
+
+57 undocumented opcodes, 6,144 tries each, none wrong. A try's registers, flags, memory and cycles
+go into three 8-bit sums per opcode, and those are what is compared. Decimal mode was not compared;
+the core does not use it.

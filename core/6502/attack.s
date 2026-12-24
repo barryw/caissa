@@ -8,8 +8,12 @@
 ; What depends on the side to move exists twice, _w and _b, so that addresses and piece codes
 ; are constants.
 ;
-; One instruction is patched per side and routine: the low byte of a JMP (RAYS), the vector of
-; a ray. It is always written by the instruction just before the jump.
+; Patched operands, each written on every pass before it is used: the low byte of JMP (RAYS),
+; the vector of a ray, at legal_jump_w, legal_jump_b, check_jump_w and check_jump_b; and the
+; step that SBX subtracts, at walk_step.
+;
+; No routine changes I or D, and D must be clear. Registers and flags not named under In may
+; hold anything.
 
         .include "layout.inc"
 
@@ -23,12 +27,12 @@
 ; ---- square_attacked ----
 
 ; Does a side attack a square? Whatever stands on it is ignored.
-; In:  X square, A attacking side (0 White, 8 Black), D clear.
-; Out: carry set = yes. X as before. Changes A, Y, V.
+; In:  X square, A attacking side (0 White, 8 Black).
+; Out: carry set = yes, Y = the square. Changes A, X, V, no memory.
 ;
 ; by_white and by_black, the scans, also serve kings that step: V tells who asks, since
-; nothing in them changes it. With V set, an unattacked X goes on to king_safe, and an
-; attacked one is a move that is not legal: carry clear.
+; nothing in them changes it. They take the square in Y. With V set, an unattacked one goes on
+; to king_safe, and an attacked one is a move that is not legal: carry clear.
 
         .macro attacked                 ; the end of a scan that found an attacker
         sec
@@ -142,18 +146,24 @@ by_black:
 ; ---- move_legal ----
 
 ; Is a pseudo-legal move legal?
-; In:  mv_from, mv_to; side, ep, checker (NONE unless in check), king_w, king_b, board, lists;
-;      D clear.
-; Out: carry set = yes. Board as before. Changes A, X, Y, V.
+; In:  mv_from, mv_to; side, castle, ep, checker (NONE unless in check), king_w, king_b, board,
+;      lists.
+; Out: carry set = yes. Board as before. Changes A, X, Y, V, scratch, legal_jump_*, walk_step.
 ;
-; ep names a square only while some capture on it is legal (the model's rule), and is NONE
-; like checker, so one AND finds the common case: no check, no en passant.
+; An en passant capture empties two squares, but out of check it needs no test of its own.
+; ep is set only while some capture on it is legal; make and position setup must never set it
+; without testing that. Then:
+;  - the capturer's own line is the ordinary pin test;
+;  - on the captured pawn's file the capturer lands on the line and blocks it;
+;  - a diagonal through the captured pawn opens for both capturers alike, so neither capture
+;    would be legal and ep not set;
+;  - on the rank a single capturer would open the line and ep not be set, and of two the one
+;    that stays blocks it.
 
         .macro legality c, king, own, enemy_scan
 legal_\c:
-        lax ep                          ; LDX comes free
-        and checker
-        bpl special_\c
+        lda checker
+        bpl evade_\c
 ; Nothing left to fear but a pin, and that needs a line with the king.
 unpinned_\c:
         ldy mv_from
@@ -164,8 +174,9 @@ unpinned_\c:
 on_line_\c:
         cmp #ON_LINE                    ; sets the carry: "legal", which the rays keep
         beq steps_\c
-        sta 1f+1                        ; written here each time, just before its use
-1:      jmp (RAYS)                      ; beyond the piece, an enemy slider? ends in rts or slider
+        sta legal_jump_\c+1
+legal_jump_\c:
+        jmp (RAYS)                      ; beyond the piece, an enemy slider? ends in rts or slider
 
 ; The king steps. Its own square on a line needs no thought when it is not in check: what
 ; comes along that line would be giving check.
@@ -174,10 +185,10 @@ steps_\c:
         ldy mv_to
         jmp \enemy_scan
 
-special_\c:
-        inx
-        bne passing_\c
 evade_\c:                               ; in check
+        ldx ep
+        bpl passing_\c
+not_passing_\c:
         ldy mv_to
         lda (\king),y
         bmi reach_\c
@@ -231,19 +242,15 @@ king_out_\c:
         rts
 2:      jmp not_castling
 
-passing_\c:                             ; ep is set; is this the capture?
-        lda ep
-        cmp mv_to
+passing_\c:                             ; X = ep, which is set; is this the capture?
+        cpx mv_to
         bne 4f
         ldx mv_from
         lda board,x
         cmp #PAWN+\own
         bne 4f
         jmp en_passant
-4:      lda checker
-        bmi 5f
-        jmp evade_\c
-5:      jmp unpinned_\c
+4:      jmp not_passing_\c
         .endm
 
         legality_rare w, 0, by_black
@@ -289,7 +296,8 @@ not_castling:
 no:     clc
         rts
 
-; Takes the pawn on the board, looks, and puts it back. Rare, so for both sides.
+; In check: takes the pawn on the board, looks at everything, and puts it back. Rare, so for
+; both sides.
 ; X = mv_from, A = the capturing pawn.
 en_passant:
         sta scratch
@@ -328,12 +336,13 @@ put_pawns:
 
 ; Is the side to move in check, after the other side made a legal move? Only the piece that
 ; moved can attack the king, and pieces behind the square it left.
-; In:  mv_from, mv_to as make leaves them; the rest as for move_legal; board after the move.
+; In:  mv_from, mv_to as make leaves them; side, king_w, king_b, board and lists after
+;      the move.
 ;      After castling mv_to must be the rook's new square: the king that moved cannot give
 ;      check, and nothing lies behind its old square. After an en passant capture make calls
 ;      in_check instead, since two squares were left.
 ; Out: carry set = yes, A = what checker must be. When clear, checker must be NONE.
-;      Changes A, X, Y.
+;      Changes A, X, Y, scratch, V, check_jump_*, walk_step.
 
         .macro check_after c, king, own
 after_\c:
@@ -346,8 +355,9 @@ left_\c:
         clc                             ; "no check", which the rays keep
         bmi 1f
         rts
-1:      sta 2f+1                        ; written here each time, just before its use
-2:      jmp (RAYS)
+1:      sta check_jump_\c+1
+check_jump_\c:
+        jmp (RAYS)
 
 joined_\c:
         ldx board,y
@@ -382,13 +392,14 @@ in_check_after:
 walk_toward:
         tax
         lda TOWARD-0xA0,x
-        sta 1f+1                        ; written on every call
+        sta walk_step+1
         tya
         tax
         lda #0xFF
-1:      sbx #0                          ; X = (A and X) - step
+walk_step:
+        sbx #0                          ; X = (A and X) - step
         ldy board,x
-        beq 1b
+        beq walk_step
         tya
         eor side
         cmp #KING
@@ -397,10 +408,11 @@ check_end:
 
 ; ---- rays ----
 
-; What is the first piece from Y on, for a Y with a king on the other side? Reached by JMP (RAYS) with the low byte from JOINED.
+; What is the first piece from Y on, for a Y with a king on the other side? Reached by JMP
+; (RAYS) with the low byte from JOINED.
 ; In:  Y square, side.
-; Out: rts, or slider for an enemy piece that moves along the line. Keeps Y and the carry,
-;      which is the answer if there is no such piece. Changes A, X.
+; Out: rts, or slider for an enemy piece that moves along the line, both with Y and the carry
+;      as before; the carry is the answer if there is no such piece. Changes A, X.
         .macro ray name, step, seen
 ray_\name:
         .irp n, 1,2,3,4,5
@@ -470,8 +482,9 @@ from_king:
 
 ; Is the side to move in check, in any position? Looks at every enemy piece. For the root and
 ; after en passant; in_check_after is the fast one.
-; In:  side, king_w, king_b, board, lists; D clear.
-; Out: carry set = yes, A = what checker must be: NONE when clear. Changes X, Y.
+; In:  side, king_w, king_b, board, lists.
+; Out: carry set = yes, A = what checker must be: NONE when clear. Changes X, Y, V, scratch,
+;      walk_step.
 in_check:
         lda #NONE
         sta scratch+1

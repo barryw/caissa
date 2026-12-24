@@ -7,13 +7,20 @@
  * earlier is searched first, uncounted, as in a game. Each search has NODES nodes.
  *
  * The model runs with its functions wrapped. Every call also runs the assembly routine, if
- * the image has it, and compares its answer and the memory it leaves; the first difference
- * ends the run. At every third node all pseudo-legal moves are tried too, uncounted. All of it is done twice, with memory full of 0xAA and then 0x55 before the
- * image is loaded, so that reading what was never set shows.
+ * the image has it, and compares its answer; the first difference ends the run. At every
+ * third node all pseudo-legal moves are tried too, uncounted.
  *
- * To add a routine: a line in the enum and in ROUTINES, and a wrapper that calls run().
+ * A routine must leave every byte of memory as it was, but for the stack and what the table
+ * may_change allows it. Registers and flags that are not its input hold junk, and so do its
+ * scratch and patched operands. All of it is done twice, with memory full of 0xAA and then
+ * 0x55 before the image is loaded, so that reading what was never set shows.
+ *
+ * To add a routine: a line in the enum and in routines, lines in may_change for what it
+ * writes, and a wrapper that calls run() and compares what it promises.
  * Cycles include the JSR and RTS. A call made by another wrapped routine is checked but
  * not counted, since the cycles of the outer one include it. */
+#include <ctype.h>
+
 #include "moves.h"
 
 /* The model in one piece, each wrapped function under another name where it is defined and
@@ -42,11 +49,10 @@
 
 static cpu6502_t cpu;
 static uint8_t fill;
-static uint32_t image_first, image_last;
 
 /* ---- image ---- */
 
-static struct { char name[32]; uint16_t address; } symbols[2048];
+static struct { char name[32]; char type; uint16_t address; } symbols[2048];
 static int symbol_count;
 
 static int find_symbol(const char *name)
@@ -64,16 +70,35 @@ static uint16_t symbol(const char *name)
     return address;
 }
 
+/* The name of what is at an address: the last symbol up to it. Constants, which are absolute
+ * and in capitals, are no names of places. */
+static const char *place(uint16_t address)
+{
+    static char text[64];
+    int best = -1;
+
+    for (int i = 0; i < symbol_count; i++) {
+        if (tolower(symbols[i].type) == 'a' && isupper(symbols[i].name[0])) continue;
+        if (symbols[i].address <= address
+            && (best < 0 || symbols[i].address > symbols[best].address)) best = i;
+    }
+    if (best < 0) snprintf(text, sizeof text, "%04x", address);
+    else snprintf(text, sizeof text, "%s+%d (%04x)", symbols[best].name,
+                  address - symbols[best].address, address);
+    return text;
+}
+
 static void read_symbols(const char *image)
 {
-    char path[1024], type;
+    char path[1024];
     unsigned long address;
     FILE *f;
 
     snprintf(path, sizeof path, "%s.sym", image);
     if (!(f = fopen(path, "r"))) fail("cannot read %s", path);
     while (symbol_count < 2048
-           && fscanf(f, "%lx %c %31s", &address, &type, symbols[symbol_count].name) == 3)
+           && fscanf(f, "%lx %c %31s", &address, &symbols[symbol_count].type,
+                     symbols[symbol_count].name) == 3)
         symbols[symbol_count++].address = address;
     if (!feof(f)) fail("%s: malformed or too long", path);
     fclose(f);
@@ -82,16 +107,15 @@ static void read_symbols(const char *image)
 static void load_image(const char *image)
 {
     char path[1024];
+    uint16_t start = symbol("image_start");
     size_t size;
     FILE *f;
 
     memset(cpu.mem, fill, sizeof cpu.mem);
-    image_first = symbol("image_start");
     snprintf(path, sizeof path, "%s.bin", image);
     if (!(f = fopen(path, "rb"))) fail("cannot read %s", path);
-    size = fread(cpu.mem + image_first, 1, sizeof cpu.mem - image_first, f);
+    size = fread(cpu.mem + start, 1, sizeof cpu.mem - start, f);
     if (!size || fgetc(f) != EOF) fail("%s: bad size", path);
-    image_last = image_first + size - 1;
     fclose(f);
 }
 
@@ -233,18 +257,83 @@ static struct {
     [SQUARE_ATTACKED] = { .name = "square_attacked" },
 };
 
+/* What a routine may leave changed, by symbol + offset. */
+enum { STATE, JUNK };               /* junk is overwritten before every call */
+
+static const struct { int routine; const char *name; int offset, size, kind; } may_change[] = {
+    { MOVE_LEGAL, "scratch", 0, 16, JUNK },
+    { MOVE_LEGAL, "legal_jump_w", 1, 1, JUNK },
+    { MOVE_LEGAL, "legal_jump_b", 1, 1, JUNK },
+    { MOVE_LEGAL, "walk_step", 1, 1, JUNK },
+    { IN_CHECK_AFTER, "scratch", 0, 16, JUNK },
+    { IN_CHECK_AFTER, "check_jump_w", 1, 1, JUNK },
+    { IN_CHECK_AFTER, "check_jump_b", 1, 1, JUNK },
+    { IN_CHECK_AFTER, "walk_step", 1, 1, JUNK },
+    { IN_CHECK, "scratch", 0, 16, JUNK },
+    { IN_CHECK, "walk_step", 1, 1, JUNK },
+};
+
+static uint32_t allowed[65536];     /* a bit for each routine that may change the byte */
+static uint16_t junk[ROUTINES][64];
+static int junk_count[ROUTINES];
+
+static void find_routines(void)
+{
+    for (int i = 0; i < ROUTINES; i++) {
+        routines[i].address = find_symbol(routines[i].name);
+        if (routines[i].address < 0) printf("%s: not in the image\n", routines[i].name);
+    }
+    for (size_t i = 0; i < sizeof may_change / sizeof *may_change; i++) {
+        int routine = may_change[i].routine;
+        if (routines[routine].address < 0) continue;
+        for (int k = 0; k < may_change[i].size; k++) {
+            uint16_t address = symbol(may_change[i].name) + may_change[i].offset + k;
+            allowed[address] |= 1u << routine;
+            if (may_change[i].kind != JUNK) continue;
+            if (junk_count[routine] == 64) fail("too much junk");
+            junk[routine][junk_count[routine]++] = address;
+        }
+    }
+}
+
+/* Every byte written during a call, with the value it had before. */
+static struct { uint16_t address; uint8_t before; } written[65536];
+static int written_count;
+static uint64_t written_in[65536];  /* the call that last wrote it */
+
 static bool counting;
 static int nesting;                 /* wrapped routines under way, or a call of our own */
 static uint64_t checks;
 
+static void log_write(cpu6502_t *c, uint16_t address, uint8_t value)
+{
+    if (written_in[address] != checks) {
+        written_in[address] = checks;
+        written[written_count].address = address;
+        written[written_count++].before = c->mem[address];
+    }
+    c->mem[address] = value;
+}
+
+static uint32_t random_bits(void)
+{
+    static uint32_t bits = 1;
+
+    bits ^= bits << 13;
+    bits ^= bits >> 17;
+    return bits ^= bits << 5;
+}
+
 static bool present(int routine) { return routines[routine].address >= 0; }
+
+static char asked[32];              /* the move or square that a routine is asked about */
 
 static void wrong(int routine, const Position *p, const char *what)
 {
     char fen[96];
 
     pos_to_fen(p, fen);
-    fail("%s is wrong in %s: %s", routines[routine].name, fen, what);
+    fail("%s is wrong in %s: %s%s", routines[routine].name, fen, asked, what);
 }
 
 /* Compares the memory a routine left. */
@@ -258,23 +347,40 @@ static void check_memory(int routine, const Position *p)
     wrong(routine, p, what);
 }
 
+enum { ANY = -1 };                  /* a register that is no input */
+
 /* Runs a routine; the registers are left in cpu. */
-static void run(int routine, const Position *p, uint8_t a, uint8_t x, uint8_t y)
+static void run(int routine, const Position *p, int a, int x, int y)
 {
+    uint32_t bits = random_bits();
+    char what[128];
+
+    checks++;
+    written_count = 0;
+    for (int i = 0; i < junk_count[routine]; i++)
+        cpu.mem[junk[routine][i]] = bits >> i % 24;
     cpu6502_reset(&cpu);
     cpu.pc = CALLER;
     cpu.mem[CALLER] = 0x20;         /* JSR */
     cpu.mem[CALLER + 1] = routines[routine].address & 0xFF;
     cpu.mem[CALLER + 2] = routines[routine].address >> 8;
-    cpu.a = a;
-    cpu.x = x;
-    cpu.y = y;
-    cpu.status |= checks++ & (FLAG_C | FLAG_Z) ? FLAG_V | FLAG_C : 0;   /* it may be either */
+    cpu.a = a == ANY ? bits : a;
+    cpu.x = x == ANY ? bits >> 8 : x;
+    cpu.y = y == ANY ? bits >> 16 : y;
+    cpu.status |= bits >> 24 & (FLAG_N | FLAG_V | FLAG_Z | FLAG_C);
     do {
         nmos6502_step(&cpu);
         if (cpu.cycles > MAX_CYCLES) wrong(routine, p, "it does not return");
     } while (cpu.pc != CALLER + 3);
     if (cpu.sp != 0xFD) wrong(routine, p, "stack");
+    if ((cpu.status & (FLAG_I | FLAG_D)) != FLAG_I) wrong(routine, p, "I or D changed");
+    for (int i = 0; i < written_count; i++) {
+        uint16_t address = written[i].address;
+        if (cpu.mem[address] == written[i].before || allowed[address] & 1u << routine) continue;
+        snprintf(what, sizeof what, "it left %02x in %s, which held %02x", cpu.mem[address],
+                 place(address), written[i].before);
+        wrong(routine, p, what);
+    }
     if (counting && !nesting) {
         routines[routine].calls++;
         routines[routine].cycles += cpu.cycles;
@@ -290,14 +396,14 @@ static void check_carry(int routine, const Position *p, bool right, const char *
 bool square_attacked(const Position *p, uint8_t sq, uint8_t by_side)
 {
     bool attacked = model_square_attacked(p, sq, by_side);
-    char what[32];
 
     if (present(SQUARE_ATTACKED)) {
         load_state(p);
-        run(SQUARE_ATTACKED, p, by_side << 3, sq, 0);
+        snprintf(asked, sizeof asked, "square %02x by %s: ", sq, by_side ? "black" : "white");
+        run(SQUARE_ATTACKED, p, by_side << 3, sq, ANY);
         check_memory(SQUARE_ATTACKED, p);
-        snprintf(what, sizeof what, "square %02x by %s", sq, by_side ? "black" : "white");
-        check_carry(SQUARE_ATTACKED, p, attacked, what);
+        check_carry(SQUARE_ATTACKED, p, attacked, attacked ? "not attacked" : "attacked");
+        if (cpu.y != sq) wrong(SQUARE_ATTACKED, p, "Y is not the square");
     }
     return attacked;
 }
@@ -329,12 +435,11 @@ static void set_move(Move m)
 
 static void run_move_legal(const Position *p, Move m, bool legal)
 {
-    char what[8];
-
     set_move(m);
-    run(MOVE_LEGAL, p, 0, 0, 0);
-    move_text(p, m, what);
-    check_carry(MOVE_LEGAL, p, legal, what);
+    move_text(p, m, asked);
+    strcat(asked, ": ");
+    run(MOVE_LEGAL, p, ANY, ANY, ANY);
+    check_carry(MOVE_LEGAL, p, legal, legal ? "called illegal" : "called legal");
 }
 
 bool move_legal_if(const Position *p, Move m, bool checked)
@@ -377,17 +482,18 @@ static void run_in_check(int routine, const Position *p, bool checked, uint8_t c
         set_move(node.move[i]);
         if (is_castling(p->undo_piece[i], from, to)) cpu.mem[at.mv_to] = castle_rook_to(to);
     }
-    run(routine, p, 0, 0, 0);
+    *asked = '\0';
+    run(routine, p, ANY, ANY, ANY);
     check_memory(routine, p);
     check_carry(routine, p, checked, checked ? "no check found" : "a check found");
-    if (checked && cpu.a != checker) wrong(routine, p, "checker");
+    if ((checked || routine == IN_CHECK) && cpu.a != checker) wrong(routine, p, "checker");
 }
 
 /* The search asks at the root, and else after a move. make will send en passant captures to
  * in_check. */
 bool in_check(const Position *p)
 {
-    static uint64_t asked;
+    static uint64_t nodes;
     bool checked, after_move = p->ply && (p->undo_cap_sq[p->ply - 1] == NONE
                                           || p->undo_cap_sq[p->ply - 1] == p->undo_to[p->ply - 1]);
     uint8_t checker;
@@ -402,7 +508,7 @@ bool in_check(const Position *p)
         run_in_check(IN_CHECK, p, checked, checker);
         nesting -= after_move;
     }
-    if (++asked % 3 == 0) {         /* odd, so both sides get their turn */
+    if (++nodes % 3 == 0) {         /* odd, so both sides get their turn */
         nesting++;
         if (present(MOVE_LEGAL)) check_all_moves(p, checked, checker);
         square_attacked(p, checks & 0x77, WHITE);
@@ -449,16 +555,6 @@ static void search_line(char *line, uint32_t nodes, uint64_t *searched)
     *searched += r.nodes;
 }
 
-static void check_untouched(void)
-{
-    for (int i = 0; i < 65536; i++) {
-        bool own = (i >= at.zp && i < at.zp_end) || (i >= at.work && i < at.work_end)
-                   || ((uint32_t)i >= image_first && (uint32_t)i <= image_last)
-                   || (i >= 0x100 && i < 0x200) || (i >= CALLER && i < CALLER + 3);
-        if (!own && cpu.mem[i] != fill) fail("the core wrote to %04x", i);
-    }
-}
-
 static void search_file(const char *path, uint32_t nodes, int *positions, uint64_t *searched)
 {
     char *line = NULL;
@@ -492,13 +588,14 @@ int main(int argc, char **argv)
     }
     read_symbols(argv[1]);
     find_layout();
-    for (int i = 0; i < ROUTINES; i++) routines[i].address = find_symbol(routines[i].name);
+    find_routines();
+    cpu.write_hook = log_write;
     for (int pass = 0; pass < 2; pass++) {
         fill = pass ? 0x55 : 0xAA;
         load_image(argv[1]);
         search_file(argv[2], nodes, &positions, &searched);
-        check_untouched();
     }
+    if (!checks) fail("nothing was checked");
 
     printf("%-18s %10s %10s %10s\n", "", "calls/node", "cycles", "per node");
     for (int i = 0; i < ROUTINES; i++) {

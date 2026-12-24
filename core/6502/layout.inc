@@ -29,7 +29,8 @@
         zp hash, 4
         zp side, 1              ; to move: 0 White, 8 Black
         zp castle, 1
-        zp ep, 1                ; NONE unless an en passant capture is legal now
+        zp ep, 1                ; NONE unless an en passant capture is legal now: move_legal
+                                ;   relies on that, so set it only after testing one
         zp halfmove, 1
         zp reversible, 1
         zp game_history, 1
@@ -84,7 +85,8 @@
         .set EDGE, 0xFF
         .set edge_below, WORK+0x346     ; 33 bytes
         .set board, WORK+0x367          ; 128 bytes
-        .set slots, board+8             ; of square sq at sq: 0x80 + slot, + 0x90 for Black
+        .set slots, board+8             ; of square sq at sq: 0x80 + slot for White,
+                                        ;   0x90 + slot for Black
         .set edge_above, WORK+0x3E7     ; 25 bytes
 
 ; The lists, White's 16 slots and then Black's. list_sq-0x80,x takes X as slots has it.

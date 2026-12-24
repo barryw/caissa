@@ -17,7 +17,13 @@ ROUTINES = ("move_legal", "in_check_after", "in_check", "square_attacked")
 
 # What games seldom show; each is also searched with the colours exchanged.
 RARE = [
-    "4r1k1/8/8/2PpP3/8/8/8/4K3 w - d6 0 1",         # of two en passant captures one is pinned
+    # Of two en passant captures one is pinned: on a file, a diagonal, and the capturers' rank,
+    # which the one that stays still blocks.
+    "4r1k1/8/8/2PpP3/8/8/8/4K3 w - d6 0 1",
+    "6k1/8/1b6/2PpP3/3K4/8/8/8 w - d6 0 1",
+    "6k1/6b1/8/2PpP3/3K4/8/8/8 w - d6 0 1",
+    "6k1/8/8/r1PpP2K/8/8/8/8 w - d6 0 1",
+    "6k1/8/8/K1PpP2r/8/8/8/8 w - d6 0 1",
     "6k1/8/8/2PpP3/4K3/8/8/8 w - d6 0 1",           # en passant takes the checker
     "6k1/8/4K3/3pP3/8/8/8/8 w - d6 0 1",            # a king steps to the en passant square
     "b5k1/8/8/3pP3/8/8/6K1/8 w - d6 0 1",           # check from behind the pawn's path
@@ -77,7 +83,8 @@ def test_every_routine_does_what_the_model_does(image, tmp_path):
     assert result.returncode == 0, result.stderr
     assert f"{40 + len(rare)} positions" in result.stdout
     for name in ROUTINES:
-        assert f"\n{name} " in "\n" + result.stdout
+        calls = re.search(rf"^{name} +([\d.]+)", result.stdout, re.M)
+        assert calls and float(calls[1]) > 0, name
 
 
 @pytest.mark.parametrize("table,offset,change,routine", [
@@ -91,6 +98,70 @@ def test_a_wrong_table_is_noticed(image, tmp_path, table, offset, change, routin
     result = shadow(wrong, tmp_path / "positions", 200)
     assert result.returncode == 1
     assert re.search(rf"{routine} is wrong in [\w/]+ [wb] .*: ", result.stderr), result.stderr
+
+
+def test_a_missing_routine_is_reported(image, tmp_path):
+    (tmp_path / "positions").write_text(POSITIONS[0] + "\n")
+    copy = altered(image, tmp_path, symbols(image)["image_start"], 0)
+    text = copy.with_suffix(".sym").read_text()
+    for names, status in ((ROUTINES[2:3], 0), (ROUTINES, 1)):
+        copy.with_suffix(".sym").write_text(
+            re.sub(rf" ({'|'.join(names)})$", r" \1x", text, flags=re.M))
+        result = shadow(copy, tmp_path / "positions", 50)
+        assert result.returncode == status, result.stderr
+        for name in ROUTINES:
+            assert (f"{name}: not in the image" in result.stdout) == (name in names)
+    assert "nothing was checked" in result.stderr
+
+
+# Code put behind a label, the routine it spoils, and what is said of it.
+FAULTS = [
+    ("king_safe", "sta mv_code", "move_legal", "in mv_code+0"),
+    ("king_safe", "sta history+5", "move_legal", "in history+5"),
+    ("king_safe", "sta storage_from+5", "move_legal", "in storage_from+5"),
+    ("king_safe", "sta nodes", "move_legal", "in nodes+0"),
+    ("king_safe", "sta node_arrays+9", "move_legal", "in node_arrays+9"),
+    ("king_safe", "sta eval_scratch", "move_legal", "in eval_scratch+0"),
+    ("king_safe", "sta JOINED+9", "move_legal", "in JOINED+9"),
+    ("king_safe", "inc walk_step", "move_legal", "in walk_step+0"),
+    ("king_safe", "sta check_jump_w+1", "move_legal", "in check_jump_w+1"),
+    ("king_safe", "sta 0xCFFF", "move_legal", "(cfff)"),
+    ("in_check", "stx mv_from\nsty mv_to", "in_check", "in mv_from+0"),
+    ("in_check", "cli", "in_check", "I or D changed"),
+    ("in_check", "sed", "in_check", "I or D changed"),
+    ("in_check", "txa\nbeq 9f\nclc\nrts\n9:", "in_check", ""),              # needs X = 0
+    ("in_check", "bcc 8f\nbvs 9f\nclc\nrts\n8: bvc 9f\nclc\nrts\n9:", "in_check", ""),  # C = V
+    ("in_check", "lda scratch\nbmi 9f\nclc\nrts\n9:", "in_check", ""),      # what was left there
+    ("square_attacked", "inx", "square_attacked", "Y is not the square"),
+]
+
+
+def test_a_routine_that_breaks_its_contract_is_noticed(image, tmp_path):
+    (tmp_path / "positions").write_text("\n".join(POSITIONS[:3]) + "\n")
+
+    def run(i):
+        label, code, routine, _ = FAULTS[i]
+        source, built = tmp_path / f"source{i}", tmp_path / f"built{i}"
+        shutil.copytree(CORE / "6502", source)
+        built.mkdir()
+        for name in ("gen_tables", "tables.s"):
+            shutil.copy2(image.parent / name, built)
+        text = (source / "attack.s").read_text()
+        assert text.count(f"\n{label}:") == 1
+        (source / "attack.s").write_text(text.replace(f"\n{label}:", f"\n{label}:\n{code}\n"))
+        made = make("core-image", f"ASM={source}", f"IMAGE={built}")
+        assert made.returncode == 0, made.stdout + made.stderr
+        return shadow(built / "core", tmp_path / "positions", 200)
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(run, range(len(FAULTS))))
+    for (label, code, routine, what), result in zip(FAULTS, results):
+        assert result.returncode == 1, code
+        assert f"{routine} is wrong in " in result.stderr and what in result.stderr, \
+            (code, result.stderr)
+        if label == "king_safe":            # the move at fault is named, not the last one
+            fen, move = re.search(r" in (.*?): (\w+): ", result.stderr).groups()
+            board = chess.Board(fen)
+            assert board.piece_type_at(chess.parse_square(move[:2])) == chess.KING, result.stderr
 
 
 def builds(where, image, cases):

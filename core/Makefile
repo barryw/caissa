@@ -129,10 +129,16 @@ $(IMAGE)/core.bin: $(IMAGE)/core.elf
 	$(MOS)/llvm-objcopy -O binary $< $@
 
 SIM := 6502/sim/nmos6502.c ../tools/fast6502_bridge/cpu6502.c
+# The core has the network of net8, so shadow is built with it whatever EVAL is.
+ifeq ($(EVAL),net8)
 build/6502/shadow: 6502/sim/shadow.c 6502/sim/nmos6502.h ../tools/fast6502_bridge/cpu6502.h $(SIM) \
                    model/main.c $(MODEL_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -I../tools/fast6502_bridge $< $(SIM) $(SOURCE).c -o $@
+else
+build/6502/shadow: FORCE
+	@$(MAKE) --no-print-directory EVAL=net8 $@
+endif
 
 # test and test-san run every C test with the default and test_eval with the others,
 # whatever EVAL is, side by side. c-test runs every C test with EVAL.
