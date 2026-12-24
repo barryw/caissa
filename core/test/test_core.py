@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import chess
 import pytest
 
-from exact import CLOCK_100, CROWDED, NODES, ask, compare
+from exact import CALL, CLOCK_100, CROWDED, NODES, ask, compare, fens, try_fens
 from test_shadow import BUILD, CORE, MOST_MOVES, POSITIONS, RARE_LINES, altered, bare_kings, make, symbols
 
 MODEL = CORE / "build/net8/model"
@@ -32,11 +32,14 @@ def image():
 
 
 def test_it_searches_as_the_model_does(image):
-    """60 positions of games, then some that games seldom show."""
-    jobs = [(POSITIONS[:180:6], "200", 0xAA), (POSITIONS[3:180:6], "200", 0x55),
-            (RARE_LINES[::3] + bare_kings(8, 3) + [MOST_MOVES], "1,2,3,60", 0xAA)]
+    """60 positions of games, then some that games seldom show. A callback that leaves junk in the
+    registers changes nothing."""
+    jobs = [(POSITIONS[:180:6], "200", 0xAA, 0), (POSITIONS[3:180:6], "200", 0x55, CALL),
+            (RARE_LINES[::3] + bare_kings(8, 3) + [MOST_MOVES], "1,2,3,60", 0xAA, 0),
+            (RARE_LINES[1::3] + bare_kings(8, 4) + [MOST_MOVES], "1,2,3,60", 0xAA, CALL)]
     with ThreadPoolExecutor() as pool:
-        results = list(pool.map(lambda i: compare(image, *jobs[i][:2], f"test{i}", jobs[i][2]), range(3)))
+        results = list(pool.map(lambda i: compare(image, *jobs[i][:2], f"test{i}", jobs[i][2],
+                                                  call=jobs[i][3]), range(len(jobs))))
     for (lines, *_), result in zip(jobs, results):
         agrees(result, len(lines))
         stack, polls = map(int, re.search(r"^stack (\d+) polls (\d+)", result.stdout, re.M).groups())
@@ -51,9 +54,9 @@ def both(image, lines, program="core_sim"):
 
 
 def test_node_and_depth_limits(image):
-    lines = ["new"]
+    lines = []
     for position in [*POSITIONS[:3], "fen 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", "fen 7k/6Q1/6K1/8/8/8/8/8 b - - 0 1"]:
-        lines.append(f"position {position}")
+        lines += ["new", f"position {position}"]
         lines += [f"go nodes {n}" for n in (1, 2, 3)] + [f"go nodes 0 depth {n}" for n in (1, 2, 3)]
     core = both(image, lines)
     assert core[18].startswith("move 0000 score 0 nodes 0 depth 0")
@@ -68,10 +71,33 @@ def test_a_game_with_what_the_searches_before_left(image):
     both(image, lines)
 
 
-def test_the_stop_flag_does_not_wait(image):
+ELSEWHERE = ("BASE=0x4000", "WORK=0xC000", "TT=0x1000", "ZP=0x90")
+
+
+@pytest.mark.parametrize("variables", [(), ELSEWHERE])
+def test_the_host_interface(tmp_path, variables):
+    """All that core_sim.c checks of it: see check_host."""
+    made = make("core-image", "build/6502/core_sim", f"IMAGE={tmp_path}", *variables)
+    assert made.returncode == 0, made.stdout + made.stderr
+    result = subprocess.run([BUILD / "core_sim", tmp_path / "core", "--host"], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("stops") == 2
+
+
+def test_texts_of_positions(image, tmp_path):
+    path = tmp_path / "texts"
+    path.write_text("\n".join(fens()) + "\n")
+    result = try_fens(image, path, 40)
+    assert result.returncode == 0, result.stderr
+    texts, taken, made, made_taken = map(int, re.findall(r"\d+", result.stdout))
+    assert texts > 200 and taken > 100 and made == 40 * texts and made_taken > 100
+
+
+@pytest.mark.parametrize("call", [0, CALL])
+def test_the_stop_flag_does_not_wait(image, call):
     """From the call to the return, and with the node limit of real play."""
     lines = [*PAWNS, *CROWDED, MOST_MOVES]
-    result = compare(image, lines, str(NODES), "stop", 0xAA)
+    result = compare(image, lines, str(NODES), f"stop{call}", 0xAA, call=call)
     agrees(result, len(lines))
     assert int(re.search(r"polls (\d+)", result.stdout)[1]) <= 50000
 
@@ -81,7 +107,8 @@ def test_a_stop_after_some_cycles(image, position):
     lines = ["new", f"position {position}"]
     limits = (1, 20000, 60000, 300000, 1000000)
     answers = [a.split() for a in ask([BUILD / "core_sim", image],
-                                      lines + [f"go nodes 0 cycles {c}" for c in limits])]
+                                      lines + [f"go nodes 0 cycles {c}" for c in limits]
+                                      + [f"go nodes 0 calls {n}" for n in (1, 2, 30, 300)])]
     board = chess.Board()
     if position.startswith("fen "):
         board = chess.Board(position[4:])
@@ -90,6 +117,7 @@ def test_a_stop_after_some_cycles(image, position):
             board.push_uci(move)
     for limit, answer in zip(limits, answers):
         assert 0 <= int(answer[9]) - limit <= (100000 if limit < 100000 else 50000), answer
+    for answer in answers:
         board.parse_uci(answer[1])                  # raises if it is not legal
 
 

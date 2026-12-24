@@ -877,6 +877,9 @@ static void new_game(void)
 #endif
 }
 
+static void set_position(Position *p, char *args) { read_position(p, args); }
+static void play_move(Position *p, Move m) { pos_commit(p, m); }
+
 /* The state, but with a hash and a ply that need not be the position's. */
 static void load_node(uint32_t hash, uint8_t ply)
 {

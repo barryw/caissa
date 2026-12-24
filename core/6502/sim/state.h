@@ -295,9 +295,12 @@ static void check_entry(int i)
 
 /* ---- files of positions ---- */
 
-/* What each tool does for a file: begins a new game, for both sides; and searches a position. The
- * search two moves earlier, which only prepares the table, is not counted. */
+/* What each tool does for a file: begins a new game, for both sides; sets up a position from startpos|fen
+ * FEN [moves MOVE...] and plays a legal move in it; and searches a position. The search two moves earlier,
+ * which only prepares the table, is not counted. */
 static void new_game(void);
+static void set_position(Position *p, char *args);
+static void play_move(Position *p, Move m);
 static void search_here(Position *p, uint32_t nodes, bool counted);
 
 /* Cuts the last word off line and returns it. */
@@ -322,12 +325,12 @@ static void search_line(char *line, uint32_t nodes)
         if (!strcmp(moves, " moves")) *moves = '\0';
     }
     new_game();
-    read_position(&p, line);
+    set_position(&p, line);
     if (last[0]) search_here(&p, nodes, false);
     for (int i = 0; i < 2 && last[i]; i++) {
         Move m = find_legal_move(&p, last[i]);
         if (!m) fail("illegal move: %s", last[i]);
-        pos_commit(&p, m);
+        play_move(&p, m);
     }
     search_here(&p, nodes, true);
 }

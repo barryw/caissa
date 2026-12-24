@@ -52,6 +52,7 @@
         .irp t, 1,2,3,4,5,6
         .globl moved_\t
         .endr
+        .globl clear_key, key_piece, key_state, rights_lost, set_ep      ; for fen.s
         .globl make_jump, position_end, set_row, unmake_board, CASTLE_LOST
 
 ; The piece that moves takes its slot along. In: X = from, Y = to. Out: A = piece; X, Y as before.
@@ -484,6 +485,7 @@ key_out_ep:                             ; the square that could be taken on is f
 key_ep:                                 ; A = the square, X = ply
         and #7
         tay
+key_state:                              ; Y = a file, or BLACK for a change of side
         .irp k, 0,1,2,3
         lda now_hash+PAST*\k,x
         eor HASH_EP_\k,y

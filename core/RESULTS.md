@@ -1658,3 +1658,38 @@ It costs 21 cycles a node, 0.6%. No difference from the model in the 1,200 posit
 **Size: 12,659 bytes of 14,336 in the code region**, 1 of them free before `JOINED` and 28 before the page of `moves.s`; `attack.s` has 1,252. **1,677 bytes are left behind the tables.** With the 1,578
 estimated for the api, FEN, book and header the projection is **14,237, 99 under the limit**.
 The other rows of the list in the entry before are still open.
+
+## 2026-12-24: jump table, limits and polling
+
+Code: the commit that added this entry (`api.s`, `fen.s`). All runs go through the jump table now, from the host's JSR to the RTS, with the exchange of the zero page.
+`make -C core test-exact core-speed`:
+
+| | Median | Mean | 5% | 95% | Mean before |
+|---|---|---|---|---|---|
+| cycles a node, 1,000 searches of 3,590 nodes, no callback | 3,484 | 3,537 | 2,884 | 4,327 | 3,531 |
+| nodes, stop flag set after 14,000,000 cycles | 4,004 | 4,001 | 3,242 | 4,825 | 4,006 |
+| **nodes, stop flag set after 13,900,000** | 3,981 | 3,975 | 3,214 | 4,795 | 3,980 |
+
+No difference from the model in the 1,200 positions, once without a callback and once with one that leaves junk in the registers and flags. `set_fen` took and refused 378 texts and 378,000 made from them by
+chance as the model does, with the same position.
+
+**What the callback costs.** Without one, the address at the look is that of the stop flag; with one, that of a byte that is not 0, so that only then a look goes on to the callback.
+Mean cycles a node:
+
+| | Cycles | More than without |
+|---|---|---|
+| no callback | 3,537 | |
+| callback of 6 cycles (an RTS), no time limit | 3,703 | 4.7% |
+| callback of 6 cycles and a time limit | 3,756 | 6.2% |
+| callback of 16 cycles and a time limit | 3,778 | 6.8% |
+
+There are 2.27 looks a node. Calling the host at every second look only would save about half of that, but the longest time over two looks was 54,342 cycles in crowded positions, over the
+50,000 allowed; over three 81,373, over four 107,175. Every kind of step has looks that take 30,000 cycles, so none can be left out by its kind either. **The host is called at every look.** A host that can
+should use an interrupt that calls `stop`: that costs nothing.
+
+**Longest times:** 33,337 cycles without a look, the first and last stretch of a call included; 88,910 from an order to end in the first instruction of a search to its return, and
+31,929 from a later one, both with the exchange, without what the callback or interrupts take. Stack: 29 bytes with the host's return address.
+
+**Size: 13,801 bytes of 14,336 in the code region, 535 left.** `fen.s` takes 774 and `api.s` 368, the header of 128 among
+them: the 1,142 that the region has grown. What `search.s` and the tables gained went into gaps: `search_clear` lies before `moves.s` and `any_nodes` before `JOINED`, where 1 byte each is left.
+The first version had 451 left. Zero page: 75 of 96.

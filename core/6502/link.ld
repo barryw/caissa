@@ -13,7 +13,7 @@ SECTIONS
 {
     . = BASE;
     image_start = .;
-    .text : { *(.text .text.*) *(SORT_BY_ALIGNMENT(.rodata) SORT_BY_ALIGNMENT(.rodata.*)) }
+    .text : { *(.text.front) *attack.o(.text) *(.text.gap) *(.text) *(SORT_BY_ALIGNMENT(.rodata) SORT_BY_ALIGNMENT(.rodata.*)) *(.host) }
     code_end = .;
     .eval BASE + CODE_LIMIT : { *(.eval) }
     eval_end = .;
@@ -37,6 +37,9 @@ ASSERT(WORK + WORK_LIMIT <= 0xA000 || (WORK >= 0xC000 && WORK + WORK_LIMIT <= 0x
        "working memory touches $A000-$BFFF or $D000-$FFFF")
 ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= 0xA000 || (TT >= 0xC000 && TT + TT_KB * 1024 <= 0xD000),
        "transposition table touches $A000-$BFFF or $D000-$FFFF")
+
+ASSERT(header_end == BASE + 0x80, "the header is not at BASE")
+ASSERT(attack_scan == BASE + 0x100, "more than a page before attack.s, which begins one")
 
 /* A taken branch to another page costs a cycle, and the hottest code has none. */
 ASSERT(move_legal / 256 == legality_end / 256, "move_legal crosses a page: slower, move it")

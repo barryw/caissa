@@ -1,6 +1,7 @@
 """The finished 6502 core against the model in whole searches, and what a search costs.
 
-    python3 test/exact.py           1,200 positions with both memory fills; make test-exact
+    python3 test/exact.py           1,200 positions, with both memory fills, the second time with a
+                                    callback, and texts for set_fen; make test-exact
     python3 test/exact.py measure   nodes in the time of a move in the 1,000 positions of games
 
 1,000 positions are from games that the model plays against itself from openings_selfplay.txt,
@@ -25,6 +26,7 @@ from test_shadow import BUILD, CORE, EQUALS, MOST_MOVES, PERFT, POSITIONS, RARE_
 NODES = 3590            # what 14,000,000 cycles were to allow; measured since: about 4,040
 CYCLES = 14_000_000
 RESERVE = 100_000       # the match driver sets the stop flag so much earlier
+CALL = 16               # cycles of the callback, about those of a host that reads the KERNAL's clock
 PARTS = 8
 WORKERS = int(os.environ.get("WORKERS", PARTS))
 FILES = CORE / "build/exact"
@@ -100,12 +102,47 @@ def directed():
     return lines
 
 
-def compare(image, lines, nodes, name, fill, program="core_sim"):
-    """Searches the lines with both. Returns what core_sim prints."""
+def compare(image, lines, nodes, name, fill, program="core_sim", call=0):
+    """Searches the lines with both, with a callback of so many cycles if call is not 0. Returns what
+    core_sim prints."""
     FILES.mkdir(parents=True, exist_ok=True)
     path = FILES / name
     path.write_text("\n".join(lines) + "\n")
-    return subprocess.run([BUILD / program, image, "--compare", path, nodes], env={"FILL": str(fill)},
+    return subprocess.run([BUILD / program, image, "--compare", path, nodes], env={"FILL": str(fill), "CALL": str(call)},
+                          capture_output=True, text=True)
+
+
+def model_fens(lines):
+    """The positions of lines, as texts."""
+    texts = []
+    for line in lines:
+        board = chess.Board()
+        for move in line.split()[2:]:
+            board.push_uci(move)
+        texts.append(board.fen(en_passant="fen"))
+    return texts
+
+
+def fens():
+    """Texts for set_fen: those of test_position.c, good and bad, and rare positions."""
+    source = (CORE / "test/test_position.c").read_text()
+    strings = re.findall(r'"([^"\n]*)"', source)
+    empty = "4k3/8/8/8/8/8/8/4K3 w - - "
+    texts = [""] + [s for s in strings if s.count("/") >= 6 and "%" not in s]
+    texts += [empty + s for s in strings if re.fullmatch(r"\d+ \d+", s)]
+    texts += [empty + "0" * n + " 1" for n in (100, 226, 227, 228, 229, 300)]       # over 255 is too long
+    for men in (s for s in strings if re.fullmatch("[PNBRQ]{8,}", s)):              # material
+        ranks = [f"{part}{8 - len(part) or ''}" for part in (men[:8], men[8:])]
+        for fen in (f"4k3/8/8/{ranks[0]}/{ranks[1]}/8/8/4K3 {side} - - 0 1" for side in "wb"):
+            texts += [fen, fen.split(" ")[0].swapcase() + fen[fen.index(" "):]]
+    texts += [line[4:].split(" moves")[0] for line in [MOST_MOVES, *RARE_LINES] if line.startswith("fen ")]
+    texts += [fen for fen, _ in PERFT]
+    return list(dict.fromkeys(texts))
+
+
+def try_fens(image, path, count):
+    """Every text of the file and count made from each by chance: the core takes what the model takes."""
+    return subprocess.run([BUILD / "core_sim", image, "--fen", path, str(count)],
                           capture_output=True, text=True)
 
 
@@ -140,26 +177,33 @@ def main():
             measure(games, limit)
         return
     jobs = [(part, fill) for fill in (0xAA, 0x55) for part in range(PARTS + 3)]
+    texts = FILES / "texts"
+    FILES.mkdir(parents=True, exist_ok=True)
+    texts.write_text("\n".join(fens() + model_fens(games[::10])) + "\n")
 
     def run(job):
         part, fill = job
         lines, nodes = [*((games[i::PARTS], str(NODES)) for i in range(PARTS)),
                         (directed(), "1,50,300,5000"), (directed(), str(NODES)), (SHUT_IN, "40000")][part]
-        return compare(BUILD / "core", lines, nodes, f"{part}-{fill:02x}", fill)
+        return compare(BUILD / "core", lines, nodes, f"{part}-{fill:02x}", fill, call=CALL * (fill == 0x55))
     with ThreadPoolExecutor(WORKERS) as pool:
+        tried = pool.submit(try_fens, BUILD / "core", texts, 1000)
         results = list(pool.map(run, jobs))
-    for result in results:
+    for result in [tried.result(), *results]:
         if result.returncode:
             sys.exit(result.stderr)
-    text = "".join(r.stdout for (part, _), r in zip(jobs, results) if part < PARTS)
-    searches = [[int(n) for n in line] for line in
-                re.findall(r"^nodes (\d+) cycles (\d+) before (\d+)$", text, re.M)]
+    def of_games(fill):
+        """Output, then nodes, cycles and cycles before the first move of each counted search."""
+        text = "".join(r.stdout for job, r in zip(jobs, results) if job[0] < PARTS and job[1] == fill)
+        found = re.findall(r"^nodes (\d+) cycles (\d+) before (\d+)$", text, re.M)
+        return text, [[int(n) for n in line] for line in found]
+    text, searches = of_games(0xAA)
     nodes, cycles, before = (sum(column) for column in zip(*searches))
     everything = "".join(r.stdout for r in results)
     ends = [[int(n) for n in line] for line in
             re.findall(r"^stack (\d+) polls (\d+) ply (\d+)$", everything, re.M)]
     stack, polls, ply = (max(column) for column in zip(*ends))
-    assert len(searches) == 2000 and everything.count("before") == 2 * (1000 + 198 * 2 + 2)
+    assert len(searches) == 1000 and everything.count("before") == 2 * (1000 + 198 * 2 + 2)
     calls = {}                      # over both searches of every line, so by the node of both
     for name, *numbers in re.findall(r"^call (\w+) calls (\d+) cycles (\d+) most (\d+)$", text, re.M):
         n, total, most = map(int, numbers)
@@ -176,6 +220,9 @@ def main():
     print(f"counted searches: {cycles / nodes:.1f} cycles a node, {before / len(searches):.0f} of a search "
           "before its first move")
     spread("cycles a node by search", [c / n for n, c, _ in searches if n > 1000])
+    nodes, cycles, _ = (sum(column) for column in zip(*of_games(0x55)[1]))
+    print(f"with a callback of {CALL} cycles and a time: {cycles / nodes:.1f} cycles a node")
+    print(tried.result().stdout.strip())
     print(f"stack {stack} bytes, {polls} cycles without a look at the stop flag, highest ply {ply}")
     assert stack <= 48 and polls <= 50000 and ply == 32
     print("1200 positions with fills 0xAA and 0x55: no difference")

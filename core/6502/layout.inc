@@ -15,6 +15,41 @@
         .set KING, 6
         .set BLACK, 8
 
+; ---- the parameter block ----
+
+; What host and core tell each other: see api.s. Words have their low byte first. Written by the host:
+        .set PARAMETERS, BASE+0x40
+        .set FLAGS, PARAMETERS+1        ; bit 0: use the book
+        .set IN, PARAMETERS+2           ; address of what set_fen reads
+        .set MOVE, PARAMETERS+4         ; for make: from, then to with the promotion bits
+        .set JIFFIES, PARAMETERS+6      ; the limits of a search, 0 = none: time,
+        .set NODES, PARAMETERS+8        ;   nodes, 4 bytes,
+        .set DEPTH, PARAMETERS+12       ;   and depth; over 32 is 32
+        .set CALLBACK, PARAMETERS+13    ; its address; none if the high byte is 0
+        .set LOG, PARAMETERS+15
+        .set LOG_MAX, PARAMETERS+17
+; Written by the core:
+        .set STATUS, PARAMETERS
+        .set BEST, PARAMETERS+19        ; as MOVE; 0 if there is no legal move
+        .set SCORE, PARAMETERS+21       ; signed, for the side to move
+        .set NODES_DONE, PARAMETERS+23  ; 4 bytes
+        .set DEPTH_DONE, PARAMETERS+27
+        .set GAME_STATE, PARAMETERS+28
+        .set COUNT, PARAMETERS+29
+        .set LIST, PARAMETERS+30
+        .set LOG_COUNT, PARAMETERS+32
+; Its own, but part of what a host saves with a game:
+        .set STOPPED, PARAMETERS+34     ; not 0: the search has to end
+        .set VALID, PARAMETERS+35       ; not 0: there is a position
+
+        .set DONE, 0
+        .set BAD_POSITION, 1
+        .set BAD_MOVE, 2
+        .set NO_TAKE_BACK, 3
+        .set NO_POSITION, 4
+        .set NO_LIMIT, 5
+        .set NOT_YET, 0xFF
+
 ; ---- zero page ----
 
         .macro zp name, size
@@ -57,10 +92,10 @@
         zp window, 4            ; of the root: alpha, beta
         zp best_from, 1         ; the move to play; both 0 while none is known
         zp best_to, 1
-        zp best_score, 2
-        zp reached, 1           ; iterations completed
+        zp best_score, 2        ; api.s copies these to the parameter block in one piece
         zp nodes, 4
-        zp stop, 1              ; not 0: end the search. An interrupt may set it
+        zp reached, 1           ; iterations completed
+        zp started, 2           ; the time when the search began
         zp scratch, 16          ; attacks, generation, exchanges; no value but victim outlives a
                                 ;   routine
 ; end of zero page
@@ -100,8 +135,6 @@
 
 ; Between calls.
         .set between_calls, WORK+0x300  ; 24 bytes for the host calls
-        .set node_limit, between_calls  ; 4 bytes; 0xFFFFFFFF = none
-        .set depth_limit, between_calls+4 ; 1 to 32
         .set start_position, WORK+0x318 ; 38 bytes: the position a take-back starts from
 
 ; The board lies in its page so that neither board+d,x nor slots+d,x crosses a page for a step
@@ -122,6 +155,7 @@
         .set slots, board+8             ; of square sq at sq: 0xA0 + slot for White,
                                         ;   0xC2 + slot for Black
         .set edge_above, WORK+0x3DF     ; 33 bytes
+        .set work_page_end, WORK+0x400
 
 ; The lists: White's 16 squares, LIST_END, his 16 pieces and a 0; then the same for Black,
 ; whose slots so begin at BLACK_LIST. list_sq-0xA0,x takes X as slots has it. A loop over the

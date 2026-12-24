@@ -356,6 +356,7 @@ int main(int argc, char **argv)
     };
     static const uint8_t BONUS[8] = { 0, 1, 4, 9, 16, 25, 36, 49 };     /* depth squared */
     uint8_t toward[40] = { 0 };
+    uint32_t ep_and_side[9];
 
     if (argc == 2 && !strcmp(argv[1], "constants")) {
         print_constants();
@@ -399,7 +400,9 @@ int main(int argc, char **argv)
     puts("        .section .rodata.hash,\"a\"\n        .p2align 8");
     print_bytes("HASH_KEYS", HASH_BYTES, sizeof HASH_BYTES);
     print_keys("HASH_CASTLE", HASH_CASTLE, 16);
-    print_keys("HASH_EP", HASH_EP, 8);
+    memcpy(ep_and_side, HASH_EP, sizeof HASH_EP);
+    ep_and_side[8] = HASH_BLACK;            /* for one routine that changes the hash by either */
+    print_keys("HASH_EP", ep_and_side, 9);
     print_castle_keys();
     print_network();
     return 0;

@@ -89,7 +89,7 @@ STORAGE_MOVES := 448
 ASM := 6502
 IMAGE := build/6502
 CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
-CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search tables)
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen tables)
 
 .PHONY: core-image FORCE
 core-image: $(IMAGE)/core.bin
@@ -220,8 +220,9 @@ test: $(SHARED)
 	@$(MAKE) --no-print-directory -j4 c-test-of-default $(OTHERS:%=eval-test-of-%)
 	$(PY) -m pytest test -q
 
-# Whole searches of the 6502 core and of the model, 1,200 positions twice, and what a node costs: about
-# a minute with 8 processes, or WORKERS of them. core-speed: how many nodes it reaches in the time of a move.
+# Whole searches of the 6502 core, through its jump table, and of the model: 1,200 positions twice, the second
+# time with a callback; what a node costs; and texts for set_fen. Two minutes with 8 processes, or WORKERS of
+# them. core-speed: how many nodes it reaches in the time of a move.
 .PHONY: test-exact core-speed
 test-exact: $(SHARED)
 	$(PY) test/exact.py

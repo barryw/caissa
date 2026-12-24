@@ -9,11 +9,12 @@
 ; A score is the score + 0x8000. A best score with high byte 0 stands for none yet, and a window that is
 ; open to a side has a bound past all scores.
 ;
-; The stop flag is looked at in two places: at look, before every step of a node, which may be one move
-; that turns out illegal; and in count_node, before a pass or a move searched again. Until a move is
-; known at the root the search goes on all the same.
+; Whether the search has to end is asked in two places: at look, before every step of a node, which may be
+; one move that turns out illegal; and in count_node, before a pass or a move searched again. Until a move
+; is known at the root the search goes on all the same.
 ;
-; Patched operand, written on every pass before it is used: the distance at stage_jump.
+; Patched operands: the distance at stage_jump, written on every pass before it is used; the low byte of
+; the address at look, written by api.s before each search.
 ;
 ; No routine changes I or D, and D must be clear. Registers and flags hold anything on entry
 ; unless named under In, and on return unless named under Out.
@@ -21,7 +22,7 @@
         .include "layout.inc"
 
         .text
-        .globl table_clock, search_run, search_clear, search_end, stage_from, stage_make_quiets, stage_quiets, MARGIN_LOW, MARGIN_HIGH
+        .globl look, table_clock, search_run, search_clear, search_end, stage_from, stage_make_quiets, stage_quiets, MARGIN_LOW, MARGIN_HIGH
 
 ; node_flags.
         .set RAISED, 0x80               ; a move beat alpha: the best score is exact, or a bound below
@@ -54,32 +55,13 @@
         .set trial, scratch             ; 2 bytes: evaluation and margin
         .set entry, scratch+5           ; table_read leaves it alone
 
-; ---- between searches ----
-
-; Forgets the last game. Out: table, history, other_search. Changes A, X.
-search_clear:
-        lda #0x20
-        sta other_search
-        lda #0
-        tax
-1:      sta history,x
-        sta history+0x100,x
-        sta history+0x200,x
-        .if TT_KB
-        sta table_first+0x300,x
-        .endif
-        .if TT_KB == 4
-        sta table_second+0x300,x
-        .endif
-        inx
-        bne 1b
-        rts
+; ---- a search ----
 
 ; Searches the position until a limit is reached.
-; In:  the position at ply 0; node_limit, depth_limit; stop = 0; history, table and other_search
-;      as the last search or search_clear left them.
+; In:  the position at ply 0; NODES and DEPTH, 0 for no limit; STOPPED, and look patched; history, table
+;      and other_search as the last search or search_clear left them.
 ; Out: best_from, best_to: the move, both 0 if there is none; best_score; nodes; reached, the
-;      depth completed; stop = 0; the position as before. Changes all but fullmove, past_hash and
+;      depth completed; the position as before. Changes all but fullmove, past_hash and
 ;      what else is of the game.
 search_run:
         lda #0
@@ -93,7 +75,7 @@ search_run:
         dex
         bpl 1b
         ldx #3
-2:      lda node_limit,x                ; counts up to 0, which is one node too many
+2:      lda NODES,x                     ; counts up to 0, which is one node too many
         eor #0xFF
         sta nodes,x
         dex
@@ -168,7 +150,9 @@ root_done:                              ; X = 0
         bcs 3f
         inc reached
         lda reached
-        cmp depth_limit
+        cmp DEPTH
+        beq finish
+        cmp #MAX_PLY
         bne next_depth
         beq finish                      ; always
 2:      lda window                      ; all moves failed low: the score is again the last
@@ -185,9 +169,10 @@ root_done:                              ; X = 0
         sta window+3
         bne search_root                 ; always
 
-; Counts a node about to be searched. If a limit forbids it, the search ends here. Changes A.
+; Counts a node about to be searched. If a limit forbids it, the search ends here. Out: X = ply. Changes A,
+; Y, C, V.
 count_node:
-        lda stop
+        jsr poll
         bne 2f
         inc nodes
         bne 3f
@@ -197,9 +182,11 @@ count_high:                             ; nodes is 0
         inc nodes+2
         bne 3f
         inc nodes+3
-        bne 3f
+        bne 3f                          ; all are 0
+        jsr any_nodes
+        beq 3f                          ; no limit: this is the first node, counted from -1
         ldx #3
-1:      dec nodes,x                     ; all are 0
+1:      dec nodes,x
         dex
         bpl 1b
 2:      pla
@@ -213,11 +200,10 @@ unwind:
         bne unwind_ply
 finish:
         ldx #0
-        stx stop
         ldy #4
         sec
 1:      lda nodes,x
-        adc node_limit,x
+        adc NODES,x
         sta nodes,x
         inx
         dey
@@ -346,7 +332,7 @@ next_known:                             ; X = ply
 next_stage:                             ; A = the stage, X = ply
         sta stage_jump+1
 look:                                   ; keeps X and leaves Z set to go on
-        lda stop
+        lda STOPPED                     ; or, with a callback, a byte that is not 0: see search in api.s
         bne stopped
 stage_jump:
         beq stage_jump                  ; always
@@ -389,6 +375,8 @@ stage_losing:
 stage_pass:
         jmp pass
 stopped:                                ; but not before there is a move to play
+        jsr poll
+        beq stage_jump
         txa
         bne to_unwind
         lda best_from
@@ -1092,3 +1080,25 @@ refuted:
         lda #0xA0
         jmp store
 search_end:
+
+; ---- between searches ----
+
+        .section .text.gap,"ax"         ; before the page of moves.s
+; Forgets the last game. Out: table, history, other_search. Changes A, X.
+search_clear:
+        lda #0x20
+        sta other_search
+        lda #0
+        tax
+1:      sta history,x
+        sta history+0x100,x
+        sta history+0x200,x
+        .if TT_KB
+        sta table_first+0x300,x
+        .endif
+        .if TT_KB == 4
+        sta table_second+0x300,x
+        .endif
+        inx
+        bne 1b
+        rts
