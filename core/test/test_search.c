@@ -839,7 +839,7 @@ static const struct {
     bool exact;             /* gives the score of minimax() above */
 } FEATURES[] = {
     { "see_prune", true, true }, { "delta", true, false }, { "qtable", true, true },
-    { "pvs", true, true }, { "nullmove", true, false }, { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
+    { "pvs", true, true }, { "aspiration", true, true }, { "nullmove", true, false }, { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
     { "rfp", true, false }, { "futility", true, false }, { "lmr", true, false },
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
@@ -1208,7 +1208,8 @@ static void test_root_tries_all(void)
         Move moves[MAX_MOVES];
         root_moves = 0;
         run_fresh(&p, (Limits){ .depth = 3, .stop = see_root_moves });
-        CHECK(root_moves == 3 * all_legal(&p, moves));
+        CHECK(node.tried[0] == all_legal(&p, moves));       /* in the last one */
+        if (!aspiration) CHECK(root_moves == 3 * node.tried[0]);
     }
 }
 
@@ -1248,6 +1249,43 @@ static void test_result_is_the_roots(void)
         }
     }
     CHECK(pvs ? cut > 5 : cut == 0);
+}
+
+/* Watches the root's window: narrow from depth 3 on, and opened on the side where a
+ * score lies outside. */
+static int narrow_roots, open_roots;
+static bool see_root_window(void *unused)
+{
+    (void)unused;
+    if (pos->ply || node.best[0] != -INFINITE) return false;    /* only the first move */
+    if (node.beta[0] == INFINITE && node.alpha[0] == -INFINITE) open_roots++;
+    else {
+        CHECK(aspiration && node.depth[0] >= 3);
+        CHECK(node.beta[0] == INFINITE || node.alpha[0] == -INFINITE
+              || node.beta[0] - node.alpha[0] == 2 * ASPIRATION);
+        narrow_roots++;
+    }
+    return false;
+}
+
+/* A window about the last score changes neither what the search returns nor, should the
+ * limit fall in the search with the wrong window, that this is a legal move. */
+static void test_aspiration(void)
+{
+    static const char *const JUMPS[] = {        /* a deeper search sees far more or less */
+        "8/3Q4/p6n/3B4/2P1K3/8/1r2k3/6R1 w - - 0 1", "2K5/8/3R3n/1r1q4/7P/2p5/N7/6k1 b - - 0 1",
+        "7K/Bn6/8/8/4p3/4P3/4Pk2/r1q5 b - - 0 1",
+    };
+    narrow_roots = open_roots = 0;
+    for (size_t i = 0; i < N_PERFT + sizeof JUMPS / sizeof *JUMPS; i++) {
+        Position p = from_fen(i < N_PERFT ? PERFT[i].fen : JUMPS[i - N_PERFT]);
+        for (uint8_t depth = 3; depth <= 4; depth++) {
+            Result r = run_fresh(&p, (Limits){ .depth = depth, .stop = see_root_window });
+            CHECK(r.depth == depth);
+            CHECK(r.best == node.best_move[0] && r.score == node.best[0]);
+        }
+    }
+    CHECK(open_roots > 0 && (narrow_roots > 0) == aspiration);
 }
 
 /* Whatever a feature leaves out, a mate it reports is one: a search without such
@@ -1321,6 +1359,7 @@ static void test_rules(void)
     test_lmr();
     test_root_tries_all();
     test_result_is_the_roots();
+    test_aspiration();
     test_claimed_mates();
 }
 

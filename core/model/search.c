@@ -27,6 +27,7 @@ static uint8_t see_prune = 1;   /* quiescence leaves out losing captures */
 static uint8_t delta = 1;       /* and those that win too little to reach alpha */
 static uint8_t qtable = 1;      /* and it uses the table too */
 static uint8_t pvs = 1;         /* later moves need only prove that they are no better */
+static uint8_t aspiration = 1;  /* the root first looks for a score near the last one */
 static uint8_t nullmove = 1;    /* a side that can afford to pass needs no search */
 static uint8_t killers = 1;     /* quiet moves that refuted a node of the same ply come early */
 static uint8_t history = 1;     /* then those that refuted nodes anywhere */
@@ -37,7 +38,7 @@ static uint8_t lmr = 1;         /* late quiet moves must beat alpha with a ply l
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "delta", &delta }, { "qtable", &qtable }, { "pvs", &pvs },
-    { "nullmove", &nullmove }, { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
+    { "aspiration", &aspiration }, { "nullmove", &nullmove }, { "killers", &killers }, { "history", &history }, { "check_ext", &check_ext },
     { "rfp", &rfp }, { "futility", &futility }, { "lmr", &lmr },
 };
 
@@ -687,17 +688,17 @@ static bool open_child(uint8_t ply, int16_t *score)
     return open_node(depth, checked, -beta, -node.alpha[ply], score);
 }
 
-/* Searches the root to this depth. False when a limit cut it short, or there is
+/* Searches the root to this depth in this window. False when a limit cut it short, or there is
  * nothing to search.
  *
  * The first root move is the best of the iteration before. Until its new score
  * is in, result keeps that iteration's; from then on result is the best so far.
  * That includes a move that beat the best in a narrow window and is being searched
  * again: when a limit ends the search there, it is returned without confirmation. */
-static bool iterate(uint8_t depth)
+static bool iterate(uint8_t depth, int16_t alpha, int16_t beta)
 {
     int16_t score;
-    bool scored = open_node(depth, in_check(pos), -INFINITE, INFINITE, &score);
+    bool scored = open_node(depth, in_check(pos), alpha, beta, &score);
 
     for (;;) {
         uint8_t ply = pos->ply;
@@ -773,6 +774,30 @@ static bool iterate(uint8_t depth)
     }
 }
 
+/* How far from the last score the root looks for the next. */
+#define ASPIRATION 50
+
+/* Searches the root to this depth, first in a window about the score of the depth before.
+ * A score outside it is only a bound: that side is opened and the depth searched again.
+ * False as for iterate. */
+static bool deepen(uint8_t depth)
+{
+    int16_t last = result.score, alpha = -INFINITE, beta = INFINITE;
+
+    if (aspiration && depth >= 3 && last < MATE_FOUND && last > -MATE_FOUND) {
+        alpha = last - ASPIRATION;
+        beta = last + ASPIRATION;
+    }
+    for (;;) {
+        if (!iterate(depth, alpha, beta)) return false;
+        if (result.score >= beta) beta = INFINITE;
+        else if (result.score <= alpha) {
+            alpha = -INFINITE;
+            result.score = last;        /* until the first move has its own */
+        } else return true;
+    }
+}
+
 void search(Position *p, const Limits *l, Result *r)
 {
     uint8_t last = l->depth && l->depth < MAX_PLY ? l->depth : MAX_PLY;
@@ -784,6 +809,6 @@ void search(Position *p, const Limits *l, Result *r)
     search_bit ^= THIS_SEARCH;
     halve_history();        /* what the search before learned counts, but less */
     result.score = evaluate();
-    for (uint8_t depth = 1; depth <= last && iterate(depth); depth++) result.depth = depth;
+    for (uint8_t depth = 1; depth <= last && deepen(depth); depth++) result.depth = depth;
     *r = result;
 }

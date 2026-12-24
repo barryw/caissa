@@ -21,7 +21,8 @@ typedef struct {
 
 typedef struct {
     Move best;        /* legal; 0 only when there is no legal move */
-    int16_t score;    /* for the side to move; mated or 0 when there is no legal move */
+    int16_t score;    /* for the side to move; mated or 0 when there is no legal move; only a
+                       * bound when a limit fell while it was outside the root's window */
     uint32_t nodes;
     uint8_t depth;    /* last iteration completed, 0 when none was */
 } Result;
