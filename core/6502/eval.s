@@ -12,9 +12,10 @@
 ; evaluate_net never reads it: the event patches the address from which evaluate_net takes the
 ; unit, to the row of the low bytes (high is 0), or to one that is always 127 or always
 ; -128. The patches, high, the rows and the log are one state. It lasts from one call to the
-; next, and eval_reset sets up all of it; each search begins with that, so nothing here has to
-; outlive a host call. A move played in the game finds what is left of an old state: it writes
-; to the same places, whatever is there, and its position does not depend on them.
+; next, and eval_reset sets up all of it; each host call that searches or plays a move begins
+; with that, so nothing here has to outlive a host call. Without it a move played in the game goes
+; wrong: log_top has no value of its own after a load, and says where events are written. Below
+; LOG_START that is before acc_log, up to undo_ep, which make reads later.
 ;
 ; Low bytes are kept for plies below DEEP_PLY, and the log has an end. A move or pass that would
 ; go beyond either makes the position deep: log_top is DEEP until that move is taken back, and

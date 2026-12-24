@@ -155,6 +155,7 @@ ask:    jsr 1f
 make_move:
         php
         jsr enter_game
+        jsr eval_reset                  ; or log_top would send events anywhere: see eval.s
         lda MOVE
         sta mv_from
         lda MOVE+1

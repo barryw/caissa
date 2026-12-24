@@ -1694,7 +1694,7 @@ positions tested here (not a bound: see the next entry), and 31,929 from a later
 them: the 1,142 that the region has grown. What `search.s` and the tables gained went into gaps: `search_clear` lies before `moves.s` and `any_nodes` before `JOINED`, where 1 byte each is left.
 The first version had 451 left. Zero page: 75 of 96.
 
-## 2026-12-24: how late a search can end, and 14 bytes
+## 2026-12-24: how late a search can end, and 11 bytes
 
 Code: the commit that added this entry.
 
@@ -1710,5 +1710,6 @@ positions tested there. A review found positions with many captures that turn ou
 With `stop` called before the search the review measured 272,415, 108,135 and 311,014. They may be exceeded: nothing proves a bound. **From the moment a legal move is known the 100,000 cycles hold**; `core_sim` counts them
 from the later of the two and gives the whole time separately. Matches are not affected: at 13,900,000 cycles a move is long known.
 
-**Size: 13,787 bytes of 14,336, 549 left**, 14 more than before. `make` sets up no evaluation any more, which only the search needs (3 bytes); one table with the keys of castling, en passant and side for
-one routine (7); four times a byte for values that registers held already or a `BIT` (4). Mean cycles a node over the 1,000 searches: 3,537 without a callback, 3,779 with one of 16 cycles and a time.
+**Size: 13,790 bytes of 14,336, 546 left**, 11 more than before: one table with the keys of castling, en passant and side for one routine (7); four times a byte for values that
+registers held already or a `BIT` (4). The call of `eval_reset` in `make` (3 bytes) was left out for one commit and is back. Without it `log_top` says after a load where events are written, whatever it is, and that can be over
+`undo_ep`: wrong hash. Mean cycles a node over the 1,000 searches: 3,537 without a callback, 3,779 with one of 16 cycles and a time.

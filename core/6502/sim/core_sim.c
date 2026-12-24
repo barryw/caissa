@@ -706,6 +706,48 @@ static void check_init(void)
     CHECK(!wrong_name);
 }
 
+/* Junk in all that the evaluation keeps, and in what it has patched. */
+static void spoil_evaluation(uint8_t log_top)
+{
+    cpu.mem[the.exchange + at.log_top - at.zp] = log_top;
+    for (int i = 0; i < 16; i++) cpu.mem[the.exchange + at.acc_high + i - at.zp] = chance(256);
+    for (int i = 0; i < symbol("OUT_BELOW") + plies; i++) {
+        cpu.mem[at.acc_own + i] = chance(256);
+        cpu.mem[at.acc_other + i] = chance(256);
+    }
+    for (int i = 0; i < symbol("LOG_SIZE"); i++) cpu.mem[symbol("acc_log") + i] = chance(256);
+    for (int i = 0; i < plies; i++) cpu.mem[symbol("log_base") + i] = chance(256);
+    cpu.mem[at.deep_from] = chance(256);
+    for (int i = image_start; i < image_end; i++) if (patched[i]) cpu.mem[i] = chance(256);
+}
+
+/* The first move after a position is set up, with an en passant capture that is not played: the state is
+ * the model's whatever the evaluation kept before, above all log_top, which says where make writes. */
+static void check_first_move(void)
+{
+    static const struct { const char *fen, *moves[4]; } CASES[] = {
+        { "1nbB1k1r/p1N4p/3p3b/4Ppp1/2p5/1Qn4q/PP2PPPP/R3KBNR w K f6 0 20", { "e5d6", "b3c3", "g2h3", "e5e6" } },
+        { "r3kbnr/pp2pppp/1qN4Q/2P5/4pPP1/3P3B/P1n4P/1NBb1K1R b k f3 0 20", { "e4d3", "b6c6", "g7h6", "e4e3" } },
+        { "r3k2r/1P5p/8/3pP3/8/8/8/R3K2R w KQkq d6 0 1", { "e1g1", "e1c1", "b7b8q", "b7a8n" } } };
+
+    for (int i = 0; i < 3; i++) {
+        static cpu6502_t start;
+        Position p;
+        begin(&p, CASES[i].fen);
+        start = cpu;
+        for (int j = 0; j < 4; j++) {
+            Move m = find_legal_move(&p, (char *)CASES[i].moves[j]);
+            CHECK(m);
+            for (int log_top = 0; log_top < 256; log_top++) {
+                Position q = p;
+                cpu = start;
+                spoil_evaluation(log_top);
+                play_move(&q, m);
+            }
+        }
+    }
+}
+
 static void check_moves(void)
 {
     static const char *const FENS[] = { "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
@@ -723,10 +765,7 @@ static void check_moves(void)
             Move m = j < n ? moves[j] : j < n + 50 ? (moves[chance(n)] ^ 1 << chance(16)) : chance(65536);
             bool legal = is_legal(&p, m);
             before = cpu;
-            /* The evaluation as no search leaves it: a move played in the game does not depend on it. */
-            cpu.mem[the.exchange + at.log_top - at.zp] = chance(256);
-            for (int k = 0; k < 16; k++) cpu.mem[the.exchange + at.acc_high + k - at.zp] = chance(256);
-            for (int k = 0; k < 8 * plies; k++) cpu.mem[at.acc_own + k] = cpu.mem[at.acc_other + k] = chance(256);
+            spoil_evaluation(chance(256));
             q = p;
             if (legal) play_move(&q, m);
             else {
@@ -958,6 +997,7 @@ static void check_host(void)
     CHECK(set_text("4k3/8/8/8/8/8/8/4K3 w - - 0") == BAD_POSITION);     /* the old position is gone */
     check_no_position();
     check_calls_to_come();
+    check_first_move();
     check_moves();
     check_limits();
     check_no_move();
