@@ -1358,3 +1358,71 @@ Won out of 100 random legal positions, the engine against itself, side with the 
 | K+R+2P v K+B+P | 93 | 90 |
 
 The differences are within chance.
+
+## 2026-12-24: move ordering in 6502 code
+
+Code: the commit that added this entry. `exchange.s` beside the model, every answer and every changed byte equal:
+
+    make -C core core-image build/6502/shadow
+    core/build/6502/shadow --project core/build/6502/core core/6502/timing/positions.txt 3245
+
+All 149,136,695 calls agree on 200 positions at 3,245 nodes, and all 83,322,712 at 1,750. Cycles at 3,245 nodes:
+
+| Routine | Calls a node | Cycles a call | Cycles a node | the same at 1,750 | Bytes |
+|---|---|---|---|---|---|
+| `move_pseudo_legal` | 0.163 | 119.8 | 19.5 | 18.9 | 258 |
+| `is_quiet` | 0.257 | 32.1 | 8.2 | 8.2 | 33 |
+| `exchange_ok` | 0.423 | 376.9 | 159.3 | 158.4 | 434 |
+| `take_best_capture` | 0.538 | 222.2 | 119.6 | 117.8 | 168 |
+| `find_best_quiet` | 0.281 | 1,006.4 | 282.4 | 230.4 | 126 |
+| `add_history` | 0.046 | 74.6 | 3.4 | 3.1 | 47 |
+| `halve_history` | 0.0003 | 6,669 | 2.1 | 3.8 | 15 |
+| **ordering, budget 615** | | | **594.4** | **540.6** | |
+| `wins_too_little`, budget 12, in pruning | 0.294 | 77.4 | 22.8 | 23.2 | 82 |
+| **`exchange.s`, planned 1,050** | | | | | **1,163** |
+
+Against the estimates, at 3,245 nodes: exchanges 159 for 283, captures 120 for 44, quiet moves 282 for 272, killers and the
+hash move 28 for 16, history 5 for nothing. Captures cost more because the routine also takes the move, which stood in
+control flow. Quiet moves are now the dearest part.
+
+What makes it fast:
+
+- **An exchange stops when it is known.** Of 0.416 a node, 0.131 are settled by the two values, 0.020 because the king
+  captures, 0.062 because nothing captures back. In 0.103 the enemy's first attacker found is worth less than what he stands to
+  win, so he wins, whichever attacker is the least: that alone saves 39 cycles a node. Only 0.101 are played out.
+- **It uses the scan for attackers of the legality test**, and goes on behind the line where that found one. The first version
+  walked the 8 lines in a loop of its own, 604.2 cycles a node for ordering where this one took 543.9 when it was first finished, at 1,171
+  and 1,177 bytes. The scan now takes its lines in the opposite order of the model's, so that of equal pieces the last found is the one.
+- Quiet moves of one piece stand together, so the row of history changes 1.7 times in 5.3 moves.
+- Values, history rows and squared depths fill 72 bytes that were padding.
+
+`square_attacked` is gone as an entry of its own, as nothing called it; `attack_scan` is one instead. `attack.s` is still 1,536 bytes.
+
+**Worst cases** seen, cycles, in the searches and in 40,000 crowded random positions: `move_pseudo_legal` 257, `is_quiet` 46, `exchange_ok` 3,922,
+`take_best_capture` 1,998, `wins_too_little` 107, `find_best_quiet` 6,561 (218 moves), `add_history` 6,748 (it halves all entries).
+
+**Choices, each alone against the final code, 1,750 nodes.** All give the model's answers.
+
+| Variant | Bytes | Cycles a node | Lost per 100 bytes | |
+|---|---|---|---|---|
+| quiet moves read through zero page pointers, not patched addresses | -33 | +9.8 | 30 | can be given back |
+| the start of both selections as a subroutine | -12 | +9.4 | 78 | can be given back |
+| the gap filled also when the last move is taken | -4 | +6.6 | 165 | can be given back |
+| no early no after the first attacker | -14 | +39.1 | 279 | can be given back |
+| taking the quiet move in line | +36 | -2.8 | | 13 bytes a cycle, over the limit of 10: not taken |
+| the best capture's piece kept, not read again on a tie | +7 | +5.4 | | slower: not taken |
+
+Not built, estimated: the loop over quiet moves unrolled twice, 7 cycles for 60 to 70 bytes.
+
+**Projection: 4,293.7 cycles a node, 3,260 nodes**, before 4,314 and 3,245. That is about 11 cycles too good: delta pruning took 23 where 12
+were planned, and `--project` takes the 11 from what is left for the rest of pruning, which did not get cheaper. On the
+other side, taking a move is now measured here and still in the budget of control flow.
+
+**Size: 10,611 bytes of 14,336 in the code region**, before 9,331. Of these, 241 are free before the page of `JOINED`, for the next
+routines. With the estimates of the rest, 4,778, it comes to 15,389, 1,053 over; if those 241 are filled, 812. By the plan's formula 17,751.
+Before this task the lower projection was 823 over, with 124 bytes free in the same place.
+
+**Working memory:** none more. Two zero page bytes, `losing`, come out of the reserve of `storage_ptr`. 33 bytes of stack at most in an exchange, and 4 for calls.
+
+**Longer runs than the tests make:** 40,001 crowded positions, all 20,882,612 calls agree; all 65,536 move values in each of 182 positions
+for `move_pseudo_legal`; 2,000 games, 554,060 moves.

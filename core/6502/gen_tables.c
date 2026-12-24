@@ -84,6 +84,27 @@ static void print_make_vectors(void)
     }
 }
 
+/* What an exchange counts a piece as, by its code. The king is 0: he takes only when nothing can
+ * take him. */
+static void print_values(void)
+{
+    static const uint8_t VALUE[8] = { [PAWN] = 1, [KNIGHT] = 3, [BISHOP] = 3, [ROOK] = 5, [QUEEN] = 9 };
+    uint8_t both[16];
+
+    for (int piece = 0; piece < 16; piece++) both[piece] = VALUE[piece & 7];
+    print_bytes("VALUE", both, 16);
+}
+
+/* A half of the address of what history has for a piece, by its code: a square is added to it. */
+static void print_history_rows(const char *name, const char *half)
+{
+    printf("        .globl %s\n%s:\n", name, name);
+    for (int piece = 0; piece < 16; piece++) {
+        int type = piece & 7, row = type < PAWN || type > KING ? 0 : 128 * (type - 1) + (piece & BLACK);
+        printf("        .byte (WORK+%d) %s & 0xFF\n", row, half);
+    }
+}
+
 /* ---- the network ---- */
 
 /* What is added to a sum before it is split into high * 256 + low, both signed, is a free
@@ -312,6 +333,7 @@ int main(int argc, char **argv)
         [BISHOP] = DIAGONAL, [BISHOP | BLACK] = DIAGONAL, [ROOK] = ORTHO, [ROOK | BLACK] = ORTHO,
         [QUEEN] = ORTHO | DIAGONAL, [QUEEN | BLACK] = ORTHO | DIAGONAL,
     };
+    static const uint8_t BONUS[8] = { 0, 1, 4, 9, 16, 25, 36, 49 };     /* depth squared */
     uint8_t toward[40] = { 0 };
 
     if (argc == 2 && !strcmp(argv[1], "constants")) {
@@ -339,15 +361,18 @@ int main(int argc, char **argv)
     print_next("NEXT_ORTHO", ROOK, -1);
     print_next("NEXT_ABOVE", BISHOP, PAWN | BLACK);
     print_next("NEXT_BELOW", BISHOP, PAWN);
+    print_values();
+    print_history_rows("HISTORY_PAGE", ">> 8");
     puts("        .org RAYS+0xA0");
     for (int value = 0xA0; value < 0xC8; value += 2) {
         int i = value >> 1 & 3;
-        if (value >= 0xB8 && value < 0xC0) puts("        .word 0");
-        else printf("        .word ray_%s\n", RAY[value < 0xC0][i]);
+        if (value == 0xB8) print_bytes("BONUS", BONUS, 8);
+        if (value < 0xB8 || value >= 0xC0) printf("        .word ray_%s\n", RAY[value < 0xC0][i]);
         if (value < 0xB8 || value >= 0xC0) toward[value - 0xA0] = STEP[value < 0xC0][i];
     }
     /* From a square back to where its line began, as what SBX subtracts from the square. */
     print_bytes("TOWARD", toward, sizeof toward);
+    print_history_rows("HISTORY_LOW", "");
 
     puts("        .section .rodata.hash,\"a\"\n        .p2align 8");
     print_bytes("HASH_KEYS", HASH_BYTES, sizeof HASH_BYTES);

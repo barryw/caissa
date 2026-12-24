@@ -11,7 +11,8 @@
  *
  * The model runs with its functions wrapped. Every call also runs the assembly routine, if
  * the image has it, and compares its answer; the first difference ends the run. At every
- * third node all pseudo-legal moves are tried too, uncounted.
+ * third node and the root all pseudo-legal moves are tried too, uncounted, and at the root all
+ * that puts moves in order.
  *
  * A routine must leave every byte of memory as it was, but for the stack and what the table
  * may_change allows it. Registers and flags that are not its input hold junk, and so do its
@@ -58,14 +59,26 @@ static int16_t evaluate_both(const Position *p);
 #define move_legal_if model_move_legal_if
 #define gen_captures  model_gen_captures
 #define gen_quiets    model_gen_quiets
+#define exchange_sign     model_exchange_sign
+#define move_pseudo_legal model_move_pseudo_legal
 #include "moves.c"
 #undef in_check
 #undef move_legal_if
 #undef gen_captures
 #undef gen_quiets
+#undef exchange_sign
+#undef move_pseudo_legal
 
+/* These are static in search.c. The Makefile makes a copy in which their definitions, not the
+ * calls, have model_ before their names. */
+static bool is_quiet(Move m);
+static Move take_best_capture(uint8_t ply);
+static bool wins_too_little(uint8_t ply, Move m);
+static bool find_best_quiet(uint8_t ply);
+static void add_history(const Position *p, Move m, uint8_t depth);
+static void halve_history(void);
 #define eval(p) evaluate_both(p)
-#include "search.c"
+#include "search_for_shadow.c"
 #undef eval
 #define main     model_main
 #define is_quiet main_is_quiet      /* search.c has another one */
@@ -159,6 +172,7 @@ static struct {
     uint16_t fullmove, edge_below, board, slots, edge_above, list_sq, list_piece;
     uint16_t undo_from, undo_to, undo_cap_slot, undo_castle, undo_ep, halfmoves, reversibles;
     uint16_t now_hash, end, storage_from, storage_to;
+    uint16_t history, losing, victim, node_alpha_low, node_alpha_high, node_best_low, node_best_high;
     uint16_t PATCH, evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from;
 } at;
 static int plies, past_size;        /* that have accumulators; bytes of a plane of hashes */
@@ -180,6 +194,8 @@ static void find_layout(void)
     FIND(undo_from); FIND(undo_to); FIND(undo_cap_slot); FIND(undo_castle); FIND(undo_ep);
     FIND(halfmoves); FIND(reversibles); FIND(now_hash); FIND(end);
     FIND(storage_from); FIND(storage_to); FIND(PATCH); FIND(evaluate_ply);
+    FIND(history); FIND(losing); FIND(victim);
+    FIND(node_alpha_low); FIND(node_alpha_high); FIND(node_best_low); FIND(node_best_high);
     FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from);
 #undef FIND
     plies = symbol("PLIES");
@@ -325,8 +341,10 @@ static bool check_state(const Position *p)
 
 /* ---- calls ---- */
 
-enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, SQUARE_ATTACKED, GEN_CAPTURES, GEN_QUIETS, MAKE,
-       UNMAKE, MAKE_NULL, UNMAKE_NULL, COMMIT, IS_REPETITION, EVAL_RESET, EVALUATE_NET, ROUTINES };
+enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, ATTACK_SCAN, GEN_CAPTURES, GEN_QUIETS, MAKE,
+       UNMAKE, MAKE_NULL, UNMAKE_NULL, COMMIT, IS_REPETITION, EVAL_RESET, EVALUATE_NET,
+       MOVE_PSEUDO_LEGAL, IS_QUIET, EXCHANGE_OK, TAKE_BEST_CAPTURE, WINS_TOO_LITTLE,
+       FIND_BEST_QUIET, ADD_HISTORY, HALVE_HISTORY, ROUTINES };
 
 static struct {
     const char *name;
@@ -337,7 +355,7 @@ static struct {
     [MOVE_LEGAL] = { .name = "move_legal", .limit = 1000 },
     [IN_CHECK_AFTER] = { .name = "in_check_after", .limit = 1000 },
     [IN_CHECK] = { .name = "in_check", .limit = 2000 },
-    [SQUARE_ATTACKED] = { .name = "square_attacked", .limit = 1000 },
+    [ATTACK_SCAN] = { .name = "attack_scan", .limit = 1000 },
     [GEN_CAPTURES] = { .name = "gen_captures", .limit = 6000 },
     [GEN_QUIETS] = { .name = "gen_quiets", .limit = 10000 },
     [MAKE] = { .name = "make", .limit = 2500 },
@@ -348,6 +366,14 @@ static struct {
     [IS_REPETITION] = { .name = "is_repetition", .limit = 2000 },
     [EVAL_RESET] = { .name = "eval_reset", .limit = 25000 },
     [EVALUATE_NET] = { .name = "evaluate_net", .limit = 25000 },
+    [MOVE_PSEUDO_LEGAL] = { .name = "move_pseudo_legal", .limit = 500 },
+    [IS_QUIET] = { .name = "is_quiet", .limit = 100 },
+    [EXCHANGE_OK] = { .name = "exchange_ok", .limit = 5000 },
+    [TAKE_BEST_CAPTURE] = { .name = "take_best_capture", .limit = 5000 },
+    [WINS_TOO_LITTLE] = { .name = "wins_too_little", .limit = 200 },
+    [FIND_BEST_QUIET] = { .name = "find_best_quiet", .limit = 10000 },
+    [ADD_HISTORY] = { .name = "add_history", .limit = 8000 },
+    [HALVE_HISTORY] = { .name = "halve_history", .limit = 8000 },
 };
 
 /* What a routine may leave changed, by symbol + offset. */
@@ -359,7 +385,8 @@ enum { STORAGE = -1,                /* both halves of the move storage */
 /* Several routines at once, as bits. */
 enum { ONE_MOVE = 1 << MAKE | 1 << COMMIT, TAKEN_BACK = 1 << UNMAKE,
        PASSES = 1 << MAKE_NULL | 1 << UNMAKE_NULL,
-       BOTH_WAYS = ONE_MOVE | TAKEN_BACK };
+       BOTH_WAYS = ONE_MOVE | TAKEN_BACK,
+       TAKES = 1 << TAKE_BEST_CAPTURE | 1 << FIND_BEST_QUIET };
 
 static const struct { uint32_t routines; const char *name; int offset, size, kind; } may_change[] = {
     { 1 << MOVE_LEGAL, "scratch", 0, 16, JUNK },
@@ -422,6 +449,27 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { 1 << EVAL_RESET, "scratch", 0, 16, JUNK },
     { 1 << IS_REPETITION, "scratch", 0, 1, JUNK },
     { 1 << EVALUATE_NET, "scratch", 0, 16, JUNK },
+    { 1 << MOVE_PSEUDO_LEGAL, "mv_to", 0, 1, STATE },
+    { 1 << MOVE_PSEUDO_LEGAL, "scratch", 0, 2, JUNK },
+    { 1 << MOVE_PSEUDO_LEGAL, "pseudo_step", 1, 1, JUNK },
+    { 1 << EXCHANGE_OK, "scratch", 0, 10, JUNK },
+    { 1 << EXCHANGE_OK, "least_step", 1, 1, JUNK },
+    { TAKES, "scratch", 0, 8, JUNK },
+    { TAKES, "mv_from", 0, 1, STATE },
+    { TAKES, "mv_to", 0, 1, STATE },
+    { TAKES, "mv_code", 0, 1, STATE },
+    { TAKES, "end", 0, 2, STATE },
+    { TAKES, "storage_from", 0, STORAGE, STATE },
+    { 1 << FIND_BEST_QUIET, "quiet_from", 1, 2, JUNK },
+    { 1 << FIND_BEST_QUIET, "quiet_same", 1, 1, JUNK },
+    { 1 << FIND_BEST_QUIET, "quiet_to", 1, 2, JUNK },
+    { 1 << FIND_BEST_QUIET, "quiet_key", 1, 2, JUNK },
+    { 1 << FIND_BEST_QUIET, "quiet_best", 1, 1, JUNK },
+    { 1 << WINS_TOO_LITTLE, "scratch", 1, 1, JUNK },
+    { 1 << WINS_TOO_LITTLE, "node_best_low", 0, 32, STATE },
+    { 1 << WINS_TOO_LITTLE, "node_best_high", 0, 32, STATE },
+    { 1 << ADD_HISTORY, "scratch", 0, 3, JUNK },
+    { 1 << ADD_HISTORY | 1 << HALVE_HISTORY, "history", 0, 768, STATE },
 };
 
 static uint32_t allowed[65536];     /* a bit for each routine that may change the byte */
@@ -537,6 +585,7 @@ static void run(int routine, const Position *p, int a, int x, int y)
     cpu.x = x == ANY ? bits >> 8 : x;
     cpu.y = y == ANY ? bits >> 16 : y;
     cpu.status |= bits >> 24 & (FLAG_N | FLAG_V | FLAG_Z | FLAG_C);
+    if (routine == ATTACK_SCAN) cpu.status &= ~FLAG_V;
     do {
         nmos6502_step(&cpu);
         if (cpu.cycles > limit) wrong(routine, p, "over its limit of cycles");
@@ -567,13 +616,13 @@ bool square_attacked(const Position *p, uint8_t sq, uint8_t by_side)
 {
     bool attacked = model_square_attacked(p, sq, by_side);
 
-    if (present(SQUARE_ATTACKED)) {
+    if (present(ATTACK_SCAN)) {
         load_state(p);
         snprintf(asked, sizeof asked, "square %02x by %s: ", sq, by_side ? "black" : "white");
-        run(SQUARE_ATTACKED, p, by_side << 3, sq, ANY);
-        check_memory(SQUARE_ATTACKED, p);
-        check_carry(SQUARE_ATTACKED, p, attacked, attacked ? "not attacked" : "attacked");
-        if (cpu.y != sq) wrong(SQUARE_ATTACKED, p, "Y is not the square");
+        run(ATTACK_SCAN, p, !by_side << 3, ANY, sq);
+        check_memory(ATTACK_SCAN, p);
+        check_carry(ATTACK_SCAN, p, attacked, attacked ? "not attacked" : "attacked");
+        if (cpu.y != sq) wrong(ATTACK_SCAN, p, "Y is not the square");
     }
     return attacked;
 }
@@ -783,14 +832,284 @@ bool move_legal_if(const Position *p, Move m, bool checked)
     return legal;
 }
 
-/* Every pseudo-legal move of a node, not only those the search asks about. */
+/* ---- the order of moves ---- */
+
+static void ask_move(const Position *p, Move m)
+{
+    set_move(m);
+    move_text(p, m, asked);
+    strcat(asked, ": ");
+}
+
+/* The reserved bits of a move are for move_pseudo_legal to see, and mv_to for it to set. */
+static void run_pseudo_legal(const Position *p, Move m, bool right)
+{
+    ask_move(p, m);
+    cpu.mem[at.mv_from] = m;
+    cpu.mem[at.mv_to] = ~(m >> 8);
+    run(MOVE_PSEUDO_LEGAL, p, ANY, ANY, ANY);
+    check_carry(MOVE_PSEUDO_LEGAL, p, right, right ? "called impossible" : "called possible");
+    if (cpu.mem[at.mv_to] != move_to(m)) wrong(MOVE_PSEUDO_LEGAL, p, "mv_to");
+}
+
+bool move_pseudo_legal(const Position *p, Move m)
+{
+    bool right = model_move_pseudo_legal(p, m);
+
+    if (present(MOVE_PSEUDO_LEGAL)) {
+        load_state(p);
+        run_pseudo_legal(p, m, right);
+        check_memory(MOVE_PSEUDO_LEGAL, p);
+    }
+    return right;
+}
+
+static void run_is_quiet(const Position *p, Move m, bool right)
+{
+    ask_move(p, m);
+    run(IS_QUIET, p, ANY, ANY, ANY);
+    check_carry(IS_QUIET, p, right, right ? "not called quiet" : "called quiet");
+}
+
+static bool is_quiet(Move m)
+{
+    bool right = model_is_quiet(m);
+
+    if (present(IS_QUIET)) {
+        load_state(pos);
+        run_is_quiet(pos, m, right);
+        check_memory(IS_QUIET, pos);
+    }
+    return right;
+}
+
+static void run_exchange(const Position *p, Move m, bool right)
+{
+    ask_move(p, m);
+    run(EXCHANGE_OK, p, ANY, ANY, ANY);
+    check_carry(EXCHANGE_OK, p, right, right ? "called losing" : "not called losing");
+}
+
+int8_t exchange_sign(const Position *p, Move m)
+{
+    int8_t sign = model_exchange_sign(p, m);
+
+    if (present(EXCHANGE_OK)) {
+        load_state(p);
+        run_exchange(p, m, sign >= 0);
+        check_memory(EXCHANGE_OK, p);
+    }
+    return sign;
+}
+
+/* Both routines that take a move from a node's list: before are its moves from losing on, n of
+ * them, and the model has left m at the place that is no longer in the list. */
+static void check_take(int routine, const Move *before, int start, int n, Move m)
+{
+    int first = start + n <= storage_size ? start : (int)(random_bits() % (storage_size - n + 1));
+    uint16_t from = at.storage_from + first, to = at.storage_to + first, end = from + n - 1;
+    char what[64];
+
+    load_state(pos);
+    memcpy(&cpu.mem[at.history], refuted, sizeof refuted);
+    set_move(~m);
+    cpu.mem[at.losing] = from;
+    cpu.mem[at.losing + 1] = from >> 8;
+    cpu.mem[at.end] = from + n;
+    cpu.mem[at.end + 1] = (from + n) >> 8;
+    for (int i = 0; i < n; i++) {
+        cpu.mem[from + i] = move_from(before[i]);
+        cpu.mem[to + i] = before[i] >> 8;
+    }
+    *asked = '\0';
+    run(routine, pos, ANY, ANY, ANY);
+    check_memory(routine, pos);
+    note("mv_from", 0, cpu.mem[at.mv_from], move_from(m));
+    note("mv_to", 0, cpu.mem[at.mv_to], move_to(m));
+    note("mv_code", 0, cpu.mem[at.mv_code], m >> 8);
+    note("end", 0, cpu.mem[at.end] | cpu.mem[at.end + 1] << 8, end);
+    for (int i = 0; i < n - 1; i++) {
+        note("from of move", i, cpu.mem[from + i], move_from(storage[start + i]));
+        note("to of move", i, cpu.mem[to + i], storage[start + i] >> 8);
+    }
+    if (wrong_name) {
+        snprintf(what, sizeof what, "%s+%d is %02x, not %02x", wrong_name, wrong_index, wrong_value,
+                 right_value);
+        wrong(routine, pos, what);
+    }
+    for (int i = 0; i < written_count; i++) {
+        int k = written[i].address - at.storage_from;
+        if (k < 0 || k >= 2 * storage_size) continue;
+        if (k % storage_size >= first && k % storage_size < first + n) continue;
+        snprintf(what, sizeof what, "it wrote to %s, outside its moves", place(written[i].address));
+        wrong(routine, pos, what);
+    }
+}
+
+/* What take_best_capture says of a capture for wins_too_little: its gain, with the enemy's
+ * colour. */
+static uint8_t victim_code(Move m) { return (capture_key(m) >> 3) + (pos->side ^ 1) * 8; }
+
+static Move take_best_capture(uint8_t ply)
+{
+    static Move before[STORAGE_MOVES];
+    int start = node.losing[ply], n = node.end[ply] - start;
+    Move m;
+
+    memcpy(before, storage + start, n * sizeof *before);
+    m = model_take_best_capture(ply);
+    if (present(TAKE_BEST_CAPTURE)) {
+        check_take(TAKE_BEST_CAPTURE, before, start, n, m);
+        if (cpu.mem[at.victim] != victim_code(m)) wrong(TAKE_BEST_CAPTURE, pos, "victim");
+    }
+    return m;
+}
+
+/* The core also takes the move it finds, and the last one when it finds none: the next that the
+ * model does with it. */
+static bool find_best_quiet(uint8_t ply)
+{
+    static Move before[STORAGE_MOVES];
+    int start = node.losing[ply], n = node.end[ply] - start;
+    bool found;
+
+    memcpy(before, storage + start, n * sizeof *before);
+    found = model_find_best_quiet(ply);
+    if (present(FIND_BEST_QUIET)) {
+        check_take(FIND_BEST_QUIET, before, start, n, storage[start + n - 1]);
+        if (!(cpu.status & FLAG_Z) != found) wrong(FIND_BEST_QUIET, pos, "Z does not tell history");
+    }
+    return found;
+}
+
+static bool wins_too_little(uint8_t ply, Move m)
+{
+    int16_t before = node.best[ply];
+    bool little = model_wins_too_little(ply, m);
+
+    if (present(WINS_TOO_LITTLE)) {
+        load_state(pos);
+        cpu.mem[at.victim] = victim_code(m);
+        for (int i = 0; i < 4 * MAX_PLY; i++) cpu.mem[at.node_alpha_low + i] = random_bits();
+        cpu.mem[at.node_alpha_low + ply] = node.alpha[ply];
+        cpu.mem[at.node_alpha_high + ply] = node.alpha[ply] >> 8;
+        cpu.mem[at.node_best_low + ply] = before;
+        cpu.mem[at.node_best_high + ply] = before >> 8;
+        move_text(pos, m, asked);
+        strcat(asked, ": ");
+        run(WINS_TOO_LITTLE, pos, ANY, ANY, ANY);
+        check_memory(WINS_TOO_LITTLE, pos);
+        check_carry(WINS_TOO_LITTLE, pos, little, little ? "enough" : "too little");
+        note("node_best", 0, (int16_t)(cpu.mem[at.node_best_low + ply]
+                                       | cpu.mem[at.node_best_high + ply] << 8), node.best[ply]);
+        if (wrong_name) wrong(WINS_TOO_LITTLE, pos, "node_best");
+        for (int i = 0; i < 2 * MAX_PLY; i++)
+            if (i % MAX_PLY != ply && written_in[at.node_best_low + i] == checks)
+                wrong(WINS_TOO_LITTLE, pos, "it wrote another ply's score");
+    }
+    return little;
+}
+
+static void run_history(int routine, const Position *p, const void *before, int depth)
+{
+    load_state(p);
+    memcpy(&cpu.mem[at.history], before, sizeof refuted);
+    run(routine, p, depth, ANY, ANY);
+}
+
+static void end_history(int routine, const Position *p)
+{
+    char what[64];
+
+    check_memory(routine, p);
+    for (int i = 0; i < 768; i++) note("history", i, cpu.mem[at.history + i], refuted[i >> 7][i & 127]);
+    if (!wrong_name) return;
+    snprintf(what, sizeof what, "%s+%d is %02x, not %02x", wrong_name, wrong_index, wrong_value,
+             right_value);
+    wrong(routine, p, what);
+}
+
+static void add_history(const Position *p, Move m, uint8_t depth)
+{
+    uint8_t before[768];
+
+    memcpy(before, refuted, sizeof before);
+    nesting++;                      /* halve_history may run on the way */
+    model_add_history(p, m, depth);
+    nesting--;
+    if (!present(ADD_HISTORY)) return;
+    ask_move(p, m);
+    run_history(ADD_HISTORY, p, before, depth);
+    end_history(ADD_HISTORY, p);
+}
+
+static void halve_history(void)
+{
+    if (present(HALVE_HISTORY)) {
+        *asked = '\0';
+        run_history(HALVE_HISTORY, pos, refuted, ANY);
+    }
+    model_halve_history();
+    if (present(HALVE_HISTORY)) end_history(HALVE_HISTORY, pos);
+}
+
+/* At the root, before its node is opened, so that the arrays of the node and the move storage
+ * are free: takes all moves of the position with a history full of equals, and adds to a history
+ * that is nearly full. */
+static void check_order(void)
+{
+    static uint8_t kept[6][128];
+    int n;
+
+    memcpy(kept, refuted, sizeof kept);
+    for (int i = 0; i < 768; i++) refuted[i >> 7][i & 127] = random_bits() % 8 ? 0 : random_bits() % 4;
+    node.losing[0] = random_bits() % 100;
+    node.end[0] = node.losing[0] + gen_captures(pos, storage + node.losing[0]);
+    node.depth[0] = 0;
+    while (node.end[0] > node.losing[0]) {
+        Move m = take_best_capture(0);
+        node.best[0] = (int)(random_bits() % 20001) - 10000;
+        node.alpha[0] = random_bits() % 8 ? node.best[0] + random_bits() % 1000 : INFINITE;
+        wins_too_little(0, m);
+    }
+    n = gen_quiets(pos, storage + node.losing[0]);
+    node.end[0] = node.losing[0] + n;
+    while (node.end[0] > node.losing[0]) {
+        find_best_quiet(0);
+        node.end[0]--;
+        if (random_bits() % 8 == 0) refuted[random_bits() % 6][random_bits() & 0x7F] = 255;
+    }
+    if (n) {
+        Move m = storage[node.losing[0] + random_bits() % n];
+        for (int i = 0; i < 768; i++) refuted[i >> 7][i & 127] = random_bits();
+        for (int i = 0; i < 4; i++) add_history(pos, m, 1 + random_bits() % (i ? 9 : 31));
+    }
+    memcpy(refuted, kept, sizeof kept);
+}
+
+/* Every pseudo-legal move of a node, not only those the search asks about, and some that are
+ * not. */
 static void check_all_moves(const Position *p, bool checked, uint8_t checker)
 {
     Move moves[MAX_MOVES];
     bool legal[MAX_MOVES];
-    int n = gen_captures(p, moves);
+    int captures = gen_captures(p, moves), n = captures + gen_quiets(p, moves + captures);
 
-    n += gen_quiets(p, moves + n);
+    load_state(p);
+    for (int i = 0; i < n + 10; i++) {
+        Move m = i < n ? moves[i] : (Move)random_bits();
+        uint8_t king = p->list_sq[p->side][0];
+        if (i >= n && i % 2)                /* by a piece of the side to move */
+            m = (m & 0xFF00) | p->list_sq[p->side][m & 15];
+        if (i == n) m = (uint8_t)(king + 2) << 8 | king;    /* as if castling */
+        if (i == n + 1) m = (uint8_t)(king - 2) << 8 | king;
+        if (present(MOVE_PSEUDO_LEGAL)) run_pseudo_legal(p, m, i < n || model_move_pseudo_legal(p, m));
+        if (present(IS_QUIET) && i < n) run_is_quiet(p, m, i >= captures);
+        if (present(IS_QUIET) && i >= n && p == pos)        /* a move of another position */
+            run_is_quiet(p, m & 0x7777, model_is_quiet(m & 0x7777));
+        if (present(EXCHANGE_OK) && i < captures) run_exchange(p, m, model_exchange_sign(p, m) >= 0);
+    }
+    check_memory(EXCHANGE_OK, p);
     /* Before the state is loaded: these answers run square_attacked with a move on the board. */
     if (!present(MOVE_LEGAL)) return;
     for (int i = 0; i < n; i++) legal[i] = model_move_legal_if(p, moves[i], checked);
@@ -835,8 +1154,9 @@ bool in_check(const Position *p)
         run_in_check(IN_CHECK, p, checked, checker);
         nesting -= after_move;
     }
-    if (++nodes % 3 == 0) {         /* odd, so both sides get their turn */
+    if (++nodes % 3 == 0 || !p->ply) {      /* odd, so both sides get their turn */
         nesting++;
+        if (!p->ply && p == pos) check_order();
         check_all_moves(p, checked, checker);
         square_attacked(p, checks & 0x77, WHITE);
         square_attacked(p, checks & 0x77, BLACK);
@@ -1040,20 +1360,22 @@ static void count_positions(int depth, char *const *fens, int count)
 
 enum { MOVE_CYCLES = 14000000, CODE_LIMIT = 14336 };
 
-/* The budgets of the plan, but for the unwritten lines: those are now operations a node of the
- * search of 2026-12-24 times the cycles assumed for each, as listed in RESULTS.md. The table and
- * control flow had targets, not counts; they keep them, plus or minus what the search changed.
- * A routine is measured in the line that planned for it. When all the
- * routines of a line are in the image and nothing else belongs to it, the line is written and
- * nothing is left of its budget; until then what they do not use of it is still to come. */
+/* The budgets of the plan, but for ordering and what follows it: those are operations a node of
+ * the search of 2026-12-24 times the cycles assumed for each, as listed in RESULTS.md. The table
+ * and control flow had targets, not counts; they keep them, plus or minus what the search changed.
+ * A routine is measured in the line that planned for it. When all the routines of a line are in
+ * the image and nothing else belongs to it, the line is written and nothing is left of its
+ * budget; until then what they do not use of it is still to come. */
 static const struct { const char *name; int budget; uint32_t routines; bool all_listed; }
 cycle_lines[] = {
     { "make, unmake, evaluation", 1200 + 1830,
       BOTH_WAYS | PASSES | 1 << EVAL_RESET | 1 << EVALUATE_NET, true },
     { "generation, legality, in_check", 2200,
       1 << GEN_CAPTURES | 1 << GEN_QUIETS | 1 << MOVE_LEGAL | 1 << IN_CHECK_AFTER | 1 << IN_CHECK, true },
-    { "ordering", 615, 0, false },
-    { "pruning", 157, 0, false },
+    { "ordering", 615,
+      1 << MOVE_PSEUDO_LEGAL | 1 << IS_QUIET | 1 << EXCHANGE_OK | 1 << TAKE_BEST_CAPTURE
+      | 1 << FIND_BEST_QUIET | 1 << ADD_HISTORY | 1 << HALVE_HISTORY, true },
+    { "pruning", 157, 1 << WINS_TOO_LITTLE, false },
     { "hash table, repetition", 500 + 193, 1 << IS_REPETITION, false },
     { "control flow", 1000 - 105 + 10, 0, false },
 };
@@ -1066,8 +1388,8 @@ static const struct { const char *name; int estimate; const char *symbol; } size
     { "position.s", 1500, "make" },
     { "attack.s, attacks and legality", 800, "move_legal" },
     { "moves.s", 900, "gen_captures" },
-    { "attack.s, pseudo-legal", 300, "" },
-    { "exchange.s", 750, "" },
+    { "pseudo-legal", 300, "move_pseudo_legal" },
+    { "exchange.s", 750, "exchange_ok" },
     { "search.s, table.s", 2900, "" },
     { "bareking.s", 300, "" },
     { "api.s, fen.s", 1350, "" },

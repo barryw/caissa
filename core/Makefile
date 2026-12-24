@@ -89,7 +89,7 @@ STORAGE_MOVES := 448
 ASM := 6502
 IMAGE := build/6502
 CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
-CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval tables)
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange tables)
 
 .PHONY: core-image FORCE
 core-image: $(IMAGE)/core.bin
@@ -133,10 +133,14 @@ $(IMAGE)/core.bin: $(IMAGE)/core.elf
 SIM := 6502/sim/nmos6502.c ../tools/fast6502_bridge/cpu6502.c
 # The core has the network of net8, so shadow is built with it whatever EVAL is.
 ifeq ($(EVAL),net8)
-build/6502/shadow: 6502/sim/shadow.c 6502/sim/nmos6502.h ../tools/fast6502_bridge/cpu6502.h $(SIM) \
-                   model/main.c $(MODEL_DEPS)
+# search.c with other names for the static functions that shadow wraps, where they are defined.
+SHADOWED := is_quiet|take_best_capture|wins_too_little|find_best_quiet|add_history|halve_history
+build/6502/search_for_shadow.c: model/search.c Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) -I../tools/fast6502_bridge $< $(SIM) $(SOURCE).c -o $@
+	sed -E 's/^(static [a-zA-Z]+) ($(SHADOWED))\(/\1 model_\2(/' $< > $@.tmp && mv $@.tmp $@
+build/6502/shadow: 6502/sim/shadow.c 6502/sim/nmos6502.h ../tools/fast6502_bridge/cpu6502.h $(SIM) \
+                   model/main.c build/6502/search_for_shadow.c $(MODEL_DEPS)
+	$(CC) $(CFLAGS) $(INCLUDES) -Ibuild/6502 -I../tools/fast6502_bridge $< $(SIM) $(SOURCE).c -o $@
 else
 build/6502/shadow: FORCE
 	@$(MAKE) --no-print-directory EVAL=net8 $@

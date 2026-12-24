@@ -19,33 +19,32 @@
 
         .text
         .p2align 8                      ; link.ld checks that the hot parts cross no page
-        .globl square_attacked, move_legal, in_check_after, in_check
+        .globl attack_scan, attack_line_1, attack_line_2, attack_line_3, attack_line_4
+        .globl attack_line_5, attack_line_6, attack_line_7, attack_knights
+        .globl move_legal, in_check_after, in_check
         .globl legality_end, check_end, en_passant
         .globl ray_right, ray_left, ray_up, ray_down
         .globl ray_up_right, ray_down_left, ray_up_left, ray_down_right
 
-; ---- square_attacked ----
+; ---- attack_scan ----
 
-; Does a side attack a square? Whatever stands on it is ignored.
-; In:  X square, A attacking side (0 White, 8 Black).
-; Out: carry set = yes, Y = the square. Changes A, X, V, no memory.
+; Is a square attacked? Whatever stands on it is ignored.
+; In:  Y square, A = side of the king that is there or could be (0 White, 8 Black), V clear.
+; Out: carry set = yes. Then N tells how the first attacker found does: if set, along a line, with
+;      A = 0x80 + twice the number of the line and X = the piece; if clear, only knights do.
+;      Changes A, X, no memory.
+; attack_line_1 to attack_line_7 and attack_knights go on from there, with the same In and Out.
+; Equal pieces are met in the opposite of the order in which exchanges use them.
 ;
-; attack_scan does it, for kings that step too: V tells who asks, since nothing in it changes V.
-; With V set, an unattacked square goes on to king_safe, and an attacked one is a move that is
-; not legal: carry clear.
-; In: Y square, A the side whose king is there or could be, V.
+; V tells who asks, since nothing here changes it. With V set, for a king that steps, an unattacked
+; square goes on to king_safe, and an attacked one is a move that is not legal: carry clear.
 ;
 ; The scan keeps A to the end and compares it with what the tables say of a piece: the side it
 ; attacks, or neither. So one scan serves both sides, and it costs nothing on the way.
 
-        .macro attacked                 ; after a comparison that was equal: the carry is set
-        bvc 9f
-        clc
-9:      rts
-        .endm
-
 ; What attacks from the next square is in the table near, from farther away in far.
-        .macro line step, near, far
+        .macro line number, step, near, far
+attack_line_\number:
         ldx board+(\step),y
         bne 1f
         .irp n, 2,3,4,5,6
@@ -56,29 +55,27 @@
 3:      bmi 5f                          ; the edge
         cmp \far,x
         bne 5f
-2:      attacked
+2:      bvc 9f
+        clc
+        rts
+9:      lda #0x80+2*\number
+        rts
 1:      bmi 5f
         cmp \near,x
         beq 2b
 5:
         .endm
 
-square_attacked:
-        clv
-        eor #BLACK
-        pha
-        txa
-        tay
-        pla
 attack_scan:                            ; the knights last, as counted in searches
-        line 0x0F, NEXT_ABOVE, SEEN_DIAGONAL
-        line 0x11, NEXT_ABOVE, SEEN_DIAGONAL
-        line -0x0F, NEXT_BELOW, SEEN_DIAGONAL
-        line -0x11, NEXT_BELOW, SEEN_DIAGONAL
-        line -0x01, NEXT_ORTHO, SEEN_ORTHO
-        line 0x10, NEXT_ORTHO, SEEN_ORTHO
-        line -0x10, NEXT_ORTHO, SEEN_ORTHO
-        line 0x01, NEXT_ORTHO, SEEN_ORTHO
+        line 0, -0x11, NEXT_BELOW, SEEN_DIAGONAL
+        line 1, -0x0F, NEXT_BELOW, SEEN_DIAGONAL
+        line 2, 0x0F, NEXT_ABOVE, SEEN_DIAGONAL
+        line 3, 0x11, NEXT_ABOVE, SEEN_DIAGONAL
+        line 4, -0x10, NEXT_ORTHO, SEEN_ORTHO
+        line 5, 0x10, NEXT_ORTHO, SEEN_ORTHO
+        line 6, -0x01, NEXT_ORTHO, SEEN_ORTHO
+        line 7, 0x01, NEXT_ORTHO, SEEN_ORTHO
+attack_knights:
         eor #KNIGHT+BLACK
         .irp jump, 0x21,0x1F,0x12,0x0E,-0x0E,-0x12,-0x1F,-0x21
         cmp board+(\jump),y
@@ -87,7 +84,9 @@ attack_scan:                            ; the knights last, as counted in search
         bvs 3f
         clc
         rts
-1:      attacked
+1:      bvc 1f                          ; the carry is set, N clear
+        clc
+1:      rts
 3:      lda castle                      ; the king is safe there, and may go if this is no
         bne 4f                          ; castling
         sec

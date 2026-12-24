@@ -43,6 +43,7 @@ ASSERT(move_legal / 256 == legality_end / 256, "move_legal crosses a page: slowe
 ASSERT(in_check_after / 256 == check_end / 256, "in_check_after crosses a page: slower, move it")
 ASSERT(piece_w / 256 == (loop_end_w - 1) / 256, "gen_captures crosses a page: slower, move it")
 ASSERT(piece_b / 256 == (loop_end_b - 1) / 256, "gen_captures crosses a page: slower, move it")
+ASSERT(quiet_from / 256 == quiet_end / 256, "find_best_quiet crosses a page: slower, move it")
 
 /* What position.s and eval.s take for granted. */
 ASSERT(position_end == update_quiet, "quiet_finish must run on into update_quiet")

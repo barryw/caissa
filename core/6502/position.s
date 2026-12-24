@@ -52,7 +52,7 @@
         .irp t, 1,2,3,4,5,6
         .globl moved_\t
         .endr
-        .globl make_jump, position_end, set_row, unmake_board
+        .globl make_jump, position_end, set_row, unmake_board, CASTLE_LOST
 
 ; The piece that moves takes its slot along. In: X = from, Y = to. Out: A = piece; X, Y as before.
 ; The from square is left for the caller to empty.

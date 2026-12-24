@@ -44,13 +44,18 @@
         zp mv_to, 1             ; the square alone
         zp mv_code, 1           ; the move's high byte: mv_to and the promotion bits
         zp end, 2               ; where the next move goes: its address in storage_from
-        zp storage_ptr, 6
+        zp losing, 2            ; the node's first move not yet tried: its address in storage_from
+        zp storage_ptr, 4
         zp table_ptr, 4
         zp nodes, 4
         zp dispatch, 2
         zp poll, 1
-        zp scratch, 16          ; attacks, generation, exchanges; no value outlives a routine
+        zp scratch, 16          ; attacks, generation, exchanges; no value but victim outlives a
+                                ;   routine
 ; end of zero page
+
+; What take_best_capture leaves for wins_too_little: see exchange.s.
+        .set victim, scratch
 
 ; Scratch of make, by position.s and eval.s: the addresses of the rows of the network for the
 ; square reached, the one left and a captured piece, whose row is read in two halves; and the
@@ -164,6 +169,10 @@
         .endif
 
         .set work_next, WORK+0xA00
+        .set node_alpha_low, work_next          ; the first of node_arrays
+        .set node_alpha_high, node_alpha_low+32
+        .set node_best_low, node_alpha_low+64
+        .set node_best_high, node_alpha_low+96
         work node_arrays, 832
         work zp_exchange, 96
 ; Hashes of earlier positions and, at GAME_PLIES+ply, of the one on the board: a plane for

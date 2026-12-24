@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from random import Random
 
 import chess
 import pytest
@@ -17,8 +18,9 @@ BUILD = CORE / "build/6502"
 POSITIONS = (CORE / "6502/timing/positions.txt").read_text().splitlines()
 ROUTINES = ("move_legal", "in_check_after", "in_check", "gen_captures",
             "gen_quiets", "make", "unmake", "make_null", "unmake_null", "is_repetition",
-            "evaluate_net")
-OUTSIDE_SEARCH = ("square_attacked", "commit", "eval_reset")
+            "evaluate_net", "move_pseudo_legal", "is_quiet", "exchange_ok", "take_best_capture",
+            "wins_too_little", "find_best_quiet", "add_history", "halve_history")
+OUTSIDE_SEARCH = ("attack_scan", "commit", "eval_reset")
 
 
 # What games seldom show; each is also searched with the colours exchanged.
@@ -33,6 +35,7 @@ RARE = [
     "6k1/8/8/2PpP3/4K3/8/8/8 w - d6 0 1",           # en passant takes the checker
     "6k1/8/4K3/3pP3/8/8/8/8 w - d6 0 1",            # a king steps to the en passant square
     "b5k1/8/8/3pP3/8/8/6K1/8 w - d6 0 1",           # check from behind the pawn's path
+    "4k3/2p5/8/3pP3/8/8/8/4K3 w - d6 0 1",          # en passant and taken back: a fair exchange
     "r3k2r/8/8/8/2b5/8/8/R3K2R w KQkq - 0 1",       # castling through check, and out of none
     "r3k2r/8/8/8/8/8/4r3/R3K2R w KQkq - 0 1",       # castling out of check
     "rn2k2r/8/8/8/8/8/8/RN2K2R w KQkq - 0 1",       # only the rook's way is blocked
@@ -68,6 +71,44 @@ RARE_LINES = [f"fen {b.fen(en_passant='fen')}" for fen in RARE
               for b in (chess.Board(fen), chess.Board(fen).mirror())]
 
 
+# The squares on a line with each square or within two steps of it.
+NEAR = [[to for to in chess.SQUARES if to != square
+         and (chess.ray(square, to) or chess.square_distance(square, to) < 3)]
+        for square in chess.SQUARES]
+MOST_MOVES = "fen R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1"      # 218
+
+
+# Where it matters which of two equal pieces captures first; 3 in 40,000 of the random ones.
+EQUALS = ["fen n7/1p2nb1p/1NrrB2k/3p2N1/p7/2PP1BK1/2R5/8 w - - 0 1",
+          "fen 7Q/2R5/2q1b1P1/2N2p2/2r5/P1P5/kpQK1B1p/2rb4 b - - 0 1",
+          "fen 8/r3p3/1k4bp/R2BpBP1/K2PP1q1/3n2n1/2P2bN1/3N4 b - - 1 1"]
+
+
+def crowded(count, seed):
+    """Random positions that the model takes, with many exchanges: most pieces stand about one
+    square, which is on the first or last rank one time in three or more."""
+    random = Random(seed)
+    lines = []
+    while len(lines) < count:
+        board = chess.Board(None)
+        centre = random.randrange(64)
+        if random.random() < 1 / 3:
+            centre = centre % 8 + random.choice((0, 56))
+        for colour in chess.COLORS:
+            pieces = [chess.KING] + random.sample([1] * 8 + [2, 2, 3, 3, 4, 4, 5],
+                                                  random.randrange(4, 16))
+            for piece in pieces:
+                square = random.choice(NEAR[centre] if random.random() < 0.8 else chess.SQUARES)
+                if board.piece_at(square) and piece != chess.KING or \
+                        piece == chess.PAWN and chess.square_rank(square) in (0, 7):
+                    continue
+                board.set_piece_at(square, chess.Piece(piece, colour))
+        board.turn = random.random() < 0.5
+        if len(board.pieces(6, True)) == len(board.pieces(6, False)) == 1 and not board.was_into_check():
+            lines.append(f"fen {board.fen()}")
+    return lines
+
+
 def make(*arguments):
     return subprocess.run(["make", "-s", "-C", str(CORE), "EVAL=net8", *map(str, arguments)],
                           capture_output=True, text=True)
@@ -100,22 +141,35 @@ def altered(image, where, address, change):
 
 
 def test_every_routine_does_what_the_model_does(image, tmp_path):
-    (tmp_path / "positions").write_text("\n".join(POSITIONS[::5] + RARE_LINES) + "\n")
-    result = shadow(image, tmp_path / "positions", 200)
-    assert result.returncode == 0, result.stderr
-    assert f"{40 + len(RARE_LINES)} positions" in result.stdout
-    for name in ROUTINES:
-        calls = re.search(rf"^{name} +([\d.]+)", result.stdout, re.M)
-        assert calls and float(calls[1]) > 0, name
+    lines = POSITIONS[::5] + RARE_LINES
+
+    def run(half):
+        (tmp_path / str(half)).write_text("\n".join(lines[half::2]) + "\n")
+        return shadow(image, tmp_path / str(half), 200)
+
+    with ThreadPoolExecutor() as pool:
+        for half, result in enumerate(pool.map(run, range(2))):
+            assert result.returncode == 0, result.stderr
+            assert f"\n{len(lines[half::2])} positions" in result.stdout
+            for name in ROUTINES:
+                calls = re.search(rf"^{name} +([\d.]+)", result.stdout, re.M)
+                assert calls and float(calls[1]) > 0, name
 
 
-def test_random_games_and_perft(image):
+def test_random_games_and_perft_and_crowded_positions(image, tmp_path):
     """Games by commit, with a walk up and down the plies of a search from one position of each.
-    Perft by the core alone. Side by side, for time."""
+    Perft by the core alone. In 2,000 crowded positions, at the root alone, the exchange of every
+    capture, 8 random values each for move_pseudo_legal, twice over, and the order of all moves
+    with a history full of equals. Side by side, for time."""
     expected = json.loads((CORE / "test/perft_expected.json").read_text())
     with ThreadPoolExecutor() as pool:
         played = pool.submit(shadow, image, "games", 200)
         counted = pool.submit(shadow, image, "perft", 3, *expected)
+        lines = [MOST_MOVES] + EQUALS + crowded(1996, 6)
+        tried = []
+        for i in range(4):
+            (tmp_path / str(i)).write_text("\n".join(lines[i::4]) + "\n")
+            tried.append(pool.submit(shadow, image, tmp_path / str(i), 1))
     result = played.result()
     assert result.returncode == 0, result.stderr
     games, moves, reversible, *rare = map(int, re.findall(r"\d+", result.stdout.split("\n")[0]))
@@ -124,6 +178,9 @@ def test_random_games_and_perft(image):
     result = counted.result()
     assert result.returncode == 0, result.stderr
     assert [int(n) for n in re.findall(r"^\d+$", result.stdout, re.M)] == [n[2] for n in expected.values()]
+    for run in tried:
+        assert run.result().returncode == 0, run.result().stderr
+        assert "\n500 positions, " in run.result().stdout
 
 
 def test_a_wrong_weight_is_noticed(image, tmp_path):
@@ -141,11 +198,15 @@ def test_a_wrong_weight_is_noticed(image, tmp_path):
 @pytest.mark.parametrize("table,offset,change,routine", [
     ("JOINED", 0x78 + 0x0E, 0x01, "in_check_after"),    # one of a knight's jumps
     ("JOINED", 0x78 - 0x10, 0xE0, "move_legal"),        # one square down
-    ("SEEN_ORTHO", 12, 0xE0, "square_attacked"),        # a black rook attacks no more
+    ("SEEN_ORTHO", 12, 0xE0, "attack_scan"),            # a black rook attacks no more
+    ("VALUE", 10, 0x07, "exchange_ok"),                 # a black knight is worth 4
 ])
 def test_a_wrong_table_is_noticed(image, tmp_path, table, offset, change, routine):
     (tmp_path / "positions").write_text("\n".join(POSITIONS[:20]) + "\n")
     wrong = altered(image, tmp_path, symbols(image)[table] + offset, change)
+    if table == "JOINED":           # move_pseudo_legal reads it too, and would be the first to say so
+        names = wrong.with_suffix(".sym")
+        names.write_text(names.read_text().replace(" move_pseudo_legal\n", " absent\n"))
     result = shadow(wrong, tmp_path / "positions", 200)
     assert result.returncode == 1
     assert re.search(rf"{routine} is wrong in [\w/]+ [wb] .*: ", result.stderr), result.stderr
@@ -191,8 +252,8 @@ def test_the_projection_adds_up(image, tmp_path):
     assert total[1] == pytest.approx(sum(routines.values()), abs=1)
     assert total[2] == pytest.approx(sum(left.values()), abs=0.3)
     assert left == pytest.approx({
-        "make, unmake, evaluation": 0, "generation, legality, in_check": 0, "ordering": 615,
-        "pruning": 157,
+        "make, unmake, evaluation": 0, "generation, legality, in_check": 0, "ordering": 0,
+        "pruning": 157 - routines["wins_too_little"],
         "hash table, repetition": 693 - routines["is_repetition"], "control flow": 905}, abs=0.11)
     projected = results["projected cycles per node"]
     assert projected == pytest.approx(total[1] + total[2], abs=0.11)
@@ -203,10 +264,10 @@ def test_the_projection_adds_up(image, tmp_path):
     written = [line[0] for line in size.values() if not line[-1]]
     assert total[0] == sum(line[0] for line in size.values()) == 11879
     assert total[1] == names["code_end"] - names["image_start"]
-    assert total[2] == 11879 - sum(written) == 5828
-    assert results["projected bytes, estimates as they are"] == total[1] + 5828
+    assert total[2] == 11879 - sum(written) == 4778
+    assert results["projected bytes, estimates as they are"] == total[1] + 4778
     assert results["projected bytes, estimates off as before"] == pytest.approx(
-        total[1] + 5828 * total[1] / sum(written), abs=1)
+        total[1] + 4778 * total[1] / sum(written), abs=1)
 
     # What is not in the image is still to be written.
     copy = altered(image, tmp_path, names["image_start"], 0)
@@ -217,7 +278,7 @@ def test_the_projection_adds_up(image, tmp_path):
     assert cycles["generation, legality, in_check"][2] == pytest.approx(2200 - sum(
         routines[name] for name in ("gen_quiets", "move_legal", "in_check_after", "in_check")), abs=0.3)
     assert cycles["hash table, repetition"] == [693, 0, 693]
-    assert size["moves.s"] == [900, 900] and size["sum"][2] == 6728
+    assert size["moves.s"] == [900, 900] and size["sum"][2] == 5678
 
 
 # Code put behind a label, the routine it spoils, and what is said of it.
@@ -226,7 +287,7 @@ FAULTS = [
     ("king_safe", "sta history+5", "move_legal", "in history+5"),
     ("king_safe", "sta storage_from+5", "move_legal", "in storage_from+5"),
     ("king_safe", "sta nodes", "move_legal", "in nodes+0"),
-    ("king_safe", "sta node_arrays+9", "move_legal", "in node_arrays+9"),
+    ("king_safe", "sta node_arrays+9", "move_legal", "in node_alpha_low+9"),
     ("king_safe", "sta acc_high+3", "move_legal", "in acc_high+3"),
     ("king_safe", "sta JOINED+9", "move_legal", "in JOINED+9"),
     ("king_safe", "inc walk_step", "move_legal", "in walk_step+0"),
@@ -239,7 +300,6 @@ FAULTS = [
     ("in_check", "bcc 8f\nbvs 9f\nclc\nrts\n8: bvc 9f\nclc\nrts\n9:", "in_check", ""),  # C = V
     ("in_check", "lda scratch\nbmi 9f\nclc\nrts\n9:", "in_check", ""),      # what was left there
     ("slider", "rts", "move_legal", "called legal"),                       # nothing is pinned
-    ("square_attacked", "inx", "square_attacked", "Y is not the square"),
 ]
 
 
@@ -361,6 +421,36 @@ def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
             assert result.returncode == 1, fault
             assert " is wrong in " in result.stderr and what in result.stderr, \
                 (fault, result.stderr)
+
+
+# The same for what puts moves in order, in crowded positions.
+ORDER_FAULTS = [
+    ("        cpx ep\n        beq exchange_yes\n", "", "exchange_ok", "called losing"),
+    ("        beq exchange_long               ; else", "        ; else", "exchange_ok",
+     "called losing"),                      # no pawn promotes, at the first recapture
+    ("        beq 1f                          ; equals", "        ; equals", "exchange_ok", "called"),
+    ("        eor #KING+BLACK\n", "        eor #QUEEN+BLACK\n", "exchange_ok", "it left 05"),
+    ("        lda #NONE\n        pha\n        lda mv_from\n        pha\n",
+     "        lda #NONE\n        pha\n", "exchange_ok", "it left 00"),
+    ("        bcc capture_next\n        beq capture_tie\n", "        bcc capture_next\n",
+     "take_best_capture", "mv_from+0"),
+    ("        adc #QUEEN\n", "        adc #PAWN\n", "take_best_capture", ""),
+    ("        ldy others+1\n", "", "wins_too_little", ""),
+    ("        beq quiet_end                   ;", "        jmp quiet_next                  ;",
+     "find_best_quiet", ""),                # nothing is better than 255
+    ("        jsr halve_history\n", "", "add_history", "history+"),
+    ("        ora board-3,x\n", "", "move_pseudo_legal", "called possible"),
+    ("        cpy ep\n        beq 1f\n        cpy #0x68", "        cpy #0x68", "is_quiet", "called quiet"),
+]
+
+
+def test_a_wrong_order_is_noticed(image, tmp_path):
+    results = with_faults(image, tmp_path, EQUALS + crowded(50, 7) + RARE_LINES, 1, "exchange.s",
+                          [fault[:2] for fault in ORDER_FAULTS])
+    for (*fault, routine, what), result in zip(ORDER_FAULTS, results):
+        assert result.returncode == 1, fault
+        assert f"{routine} is wrong in " in result.stderr and what in result.stderr, \
+            (fault, result.stderr)
 
 
 def builds(where, image, cases):
