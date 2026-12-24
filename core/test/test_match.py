@@ -335,6 +335,16 @@ def test_what_counts_the_cycles_is_hashed_with_the_image(core, tmp_path):
     assert result["b_sha256"] and result["b_runner_sha256"] is None
 
 
+def test_the_simulator_of_colossus_is_hashed(tmp_path):
+    """It counts Colossus's half of the time rule. Colossus itself is not one file."""
+    colossus, made = engines.make_engine("colossus"), {"a": Random(), "b": Random()}
+    made["b"].binary, made["b"].runner = colossus.binary, colossus.runner
+    result = run_match.run_match("a", "b", OPENINGS, 0, 1, workers=1, out=tmp_path, make=made.__getitem__)
+    simulator = CORE.parent / "tools/fastcolossus/fastcolossus"
+    assert result["b_sha256"] is None
+    assert result["b_runner_sha256"] == hashlib.sha256(simulator.read_bytes()).hexdigest()
+
+
 @pytest.mark.parametrize("a, b, equal", [(Costly(11), Costly(10), False), (Costly(10), Costly(10), True),
                                          (Costly(11), Random(), None)])
 def test_more_cycles_than_the_opponent_is_not_equal_time(tmp_path, a, b, equal):

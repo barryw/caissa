@@ -14,6 +14,7 @@ from pathlib import Path
 import chess
 
 from colossus import ColossusGame, ColossusStall, require_files
+from match_fast import FASTCOLOSSUS     # colossus.py puts its folder on the path
 
 CORE = Path(__file__).resolve().parents[1]
 SRC = CORE.parent / "src"
@@ -63,6 +64,7 @@ class ColossusEngine(Engine):
 
     void_errors = (ColossusStall, RuntimeError, OSError)
     unit = "cycles"
+    runner = FASTCOLOSSUS
 
     def __init__(self, pokes: tuple[tuple[int, int], ...] = ()) -> None:
         require_files()         # before play: a match cannot go on without them

@@ -1861,7 +1861,7 @@ The two checks that were to follow, against the old Caissa (openings 300 to 399 
 
 ### Why 52,000,000 was too much
 
-The figure came from a calibration of 240 Colossus moves in 10 games, with a median of 51.8M and a mean of 59.8M. Those games, against the old Caissa, were over after 24 moves of Colossus on average; these took 50. **Colossus spends less the longer a game lasts:**
+The figure came from a calibration of 240 Colossus moves in 10 games, with a median of 51.8M and a mean of 59.8M. Those games, against the old Caissa, were over after 24 moves of Colossus on average; these took 50. **After move 20 Colossus spends less the longer a game lasts:**
 
 | Colossus's move in the game (after the opening) | Moves | Mean | Median |
 |---|---|---|---|
@@ -1873,7 +1873,7 @@ The figure came from a calibration of 240 Colossus moves in 10 games, with a med
 | 61 to 100 | 706 | 15.3M | 13.5M |
 | later | 151 | 13.6M | 12.5M |
 
-The core takes its whole limit at every move. Colossus used 50.7M for each move of the core, 95% interval 49.0M to 52.3M (openings drawn again 10,000 times). So a limit just under 50.8M would have met the rule here with nothing to spare.
+The core takes its whole limit at almost every move; one ended early, at depth 32. Colossus used 50.7M for each move of the core, 95% interval 49.0M to 52.3M (openings drawn again 10,000 times). So a limit just under 50.8M would have met the rule here with nothing to spare.
 
 Adjusted as in the entry before, the gap is wider. Colossus's side was played again on the instrumented simulator, all 9,925 replies with the recorded moves and cycles: 14.18G of its cycles are the entry of our moves, and rounding up is about 2.48G (estimated). Without both it has 484.8G,
 or 49.0M for each move of the core, and the core used 5.9% more. **A limit of 47,000,000 would lie below the interval in both counts** (47.4M is its lower end after the adjustment), if Colossus's moves take as long again.
@@ -1897,9 +1897,12 @@ In 3 of the 7 draws, 222, 256 and 271, it had been ahead by 400 or more.
 Files, not in the repository, under `core/build/task11/`: `long/games.pgn` and `long/result.json` (with every answer of the core and the cycles of every move of both sides), `long.sh`, `long.out`, `trial-long/`, `trial-old/`, `stats.py`, `replay.py`, `replay-long.txt`, and in `tools/` `colside.py`,
 `adjudication.py`, `lost.py` and what they printed; each takes the directory of a match.
 
-## 2026-12-24: finish line passed: 93.6% against Colossus at equal time on 200 unseen openings
+## 2026-12-24: finish line passed: 93.6% against Colossus at equal time by total cycles, on 200 unseen openings
 
 The same frozen image as in the entry before (`core.bin` `c3615ad85c58...`, `core_sim` `ab4a882958aa...`; the core of `517c4d0`), nothing changed in the engine. Three matches, each played once, in this order. The match runner is that of `c058c89`.
+Colossus ran, and its cycles were counted, on `tools/fastcolossus/fastcolossus`, SHA-256 `971bce271ece...`, in these matches and that of the entry before; from the next match on `result.json` has that hash too.
+
+**"Unseen" means that no opening of the set had been the start of a game.** 7 of the 200 final positions stand inside lines of other sets, and 14 came up in the first ten plies of earlier games, 2 of them (openings 167 and 191) in games against Colossus. Without those 14 the score is 93.4% (372 games).
 
 | Match | Openings | W | D | L | Score | 95%, by pairs | Pass mark | Cycles, core / opponent | |
 |---|---|---|---|---|---|---|---|---|---|
@@ -1959,7 +1962,7 @@ In the match on `openings_tune.txt` the third row was 0.984; Colossus's mean mov
 a bishop and two rook's pawns that cannot promote because the bishop has the wrong colour and the king is in the corner. Scored as draws the result is 93.5%.
 
 **The games not won** (Stockfish, 300,000 nodes a position; kinds only, as these openings are not for tuning): of the 19 lost ones the core had been ahead by more than 200 in 7, each time by more than 400. In 12 of the 19 the largest drop came with both queens on the board, in 17 at a completed depth of 3 or 4. 12 were lost as Black.
-Of the 13 draws it had been ahead by more than 400 in 9. In two of them it was winning a bishop ending and kept only a rook's pawn whose queening square the bishop does not cover, a dead draw, while it scored more than +1,000; others were let go by perpetual checks or by the 50-move rule.
+Of the 13 draws it had been ahead by more than 400 in 9. In two of them it was winning a bishop ending and kept only a rook's pawn whose queening square the bishop does not cover, a dead draw, while it scored more than +1,000; others were let go by perpetual checks or by the 50-move rule, or by losing the material that was to win.
 
 ### Against the old Caissa
 
