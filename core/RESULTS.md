@@ -2360,3 +2360,34 @@ What the match does not count is time: with the book the first two or three move
 The one book move that loses more than 100: **Nf3 after 1. e4 Nc6 2. d4 Nh6 3. d5 Ne5**, 103; Stockfish plays f4.
 
     python3 core/train/make_book.py OUT --grade
+
+## 2026-12-25: Colossus at its strongest: settings, image and rules, written before any match
+
+**The engine**: the default image (`BOOK=0`) of `bf00405`, copied with its simulator to `core/build/final/`; no book, no thinking on Colossus's time.
+
+    110c19c6539c7b9976bb56739184be6a8176f9e5bd786f48b514866255a4700a  core.bin
+    b18658f42ab43b5c5adda16ec2f5e5b66382eb594fd936dc6536ec1ad50cd204  core_sim
+
+**`colossus:strongest`**: 180 s a move, its book on, thinking on our time ("prediction" on). The bytes are those its own menu writes (Shift-T, average mode, 3 minutes 0 seconds), found by comparing its memory: `$B468` to `$B46A` and `$B46B` to `$B46D` are seconds, minutes and hours for the first and for every later 60 moves,
+`$B46E` and `$B46F` minutes and hours. So 3 in `$B46A`, `$B46D` and `$B46F`, 0 in the others. `$B407` = 1 and `$B49B` = 1 are what Shift-Q shows for book and prediction, and its defaults.
+
+**`colossus:long`, played before, was not quite what the menu gives for 45 s:** the menu also writes 45 to `$B46C`, which stayed at 10. After move 60 it had 10 s a move. The cycles counted there are right, and so are the comparisons of time; "45 s a move" holds only up to move 60.
+
+**Prediction is real**: while our engine thinks, Colossus's machine runs on for exactly as many cycles as our move took, then our move is typed. It thinks with interrupts off, uses the key buffer as scratch, and looks at the keyboard matrix itself; so the moves are typed there (`match/keycolossus.c`, the same simulator with a keyboard), each key held until Colossus has taken it.
+After every reply its own board, `$B327` on, is compared with ours; a difference voids the game.
+
+**What counts as time**: Colossus's cycles from the last key of our move to its reply on the list. Its thinking on our time is given apart and not charged.
+**A stall** is a reply over 10,640M cycles, all its time for 60 moves. The runner replaces a stalled opening by the next line of the file and says so.
+
+**The limit of our engine**: from one trial, openings 0 to 9 of `openings_tune.txt` with both colours, at 180,000,000 cycles. Colossus's cycles for each move of ours, less the entry of our move (measured) and the rounding up to 500,000 (250,000 a move), lower end of the 95% interval by games, rounded down to a million. Taken once and then left.
+
+**The matches, each once:**
+
+| | Openings | Games | Our cycles a move |
+|---|---|---|---|
+| 1 | `openings_asm.txt` 0 to 99, not used before | 200 | the limit from the trial |
+| 2, its book in use | `common_openings.txt`, all 50 lines of 2 to 4 plies | 100 | the same |
+| 3, time odds, for the record | `openings_asm.txt` 100 to 149 | 100 | 14,000,000 |
+
+Match 2 does not start from the initial position: Colossus draws its book moves by its clock, which runs the same in every game here, so there would be two games, one with each colour, 50 times over. Of games that are the same only one counts. For the 2 to 4 plies common openings were written down by hand, before play.
+Goal: 90%, for the score and for the lower end of the 95% interval by pairs of games; at the least 50%. If our total in match 1 or 2 is over Colossus's, that match is not at equal time, is reported as such and not repeated without a ruling.
