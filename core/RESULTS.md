@@ -2819,3 +2819,50 @@ So the match is played with SHARE 0.897, U = 12,558,000 cycles. From the trials 
 **The test**: `core_sim --reports` now also has hosts that look every 1,009, 16,421 and 100,003 cycles, so many of each that one looks every 100 cycles; what each reads at a changed depth has to be what was there when that was written. The image of the match fails it, at 16,421 and at 100,003 cycles. Now 16,824,336 changed depths in `test-exact` are right. The suite has two positions more, in which a fall of the score by 31 to 40 decides: with 40 for 30 in the rule it fails now.
 
 **The match was played with `caed91651cd6...`, before this fix, and was not repeated.** 100 of its games, every 20th, were played again by the new image and rule, beside the model: of 5,880 searches of the uneven side 5,821 have the same move, score, nodes and depth, and only other cycles. 59 differ, none in move or depth, by 6 nodes at most: the core is some dozens of cycles later, and a stop by the clock falls on another step. No decision to stop or to go on came out differently, so the fault does not explain the result.
+
+## 2026-12-25: the finished core against whole levels of Stockfish: the rules, written before any counted game
+
+The rating above has two faults of method: the opponents stood between two whole levels and were counted by their nominal number, and the material rule ended 173 of the core's 196 wins but only 97 of Stockfish's. It was also made with an older image, without uneven time. It is made again without the three. No pass mark; the results stand whatever they are.
+
+**Side A**: `asm:core/build/final2/core:14000000:uneven:0.897`, `core.bin` `42ea0bdf592d...`, built by default, no book. A move takes 12,558,000 cycles as a rule and never more than 25,116,000. SHARE stays as it was set in the entry on uneven time. The mean of a move is to be at most 14,000,000: it is given with the largest move, and if it is over, the result is called one at that mean and not at 14M.
+
+**The opponent**: Stockfish 19, the official release for Linux, `0f83d24cc46d...`, `Skill Level` N with `UCI_LimitStrength` false, 1 thread, 16 MB of hash, no book, no tablebases, 120 s + 1 s on a clock of its own. Spec `stockfish:skillN`. Late on the clock is logged and no loss, as before.
+
+**What a level is.** In `src/search.h` and `search.cpp` at tag sf_19: without `UCI_LimitStrength` the level is the option itself, a whole number, and the move is drawn from the four best once depth 1 + level is done. The commit that the source cites, https://github.com/vondele/Stockfish/commit/a08b8d4e9711c2 of 15 January 2023, has the table "master-skill-N" with rating and error, at 120 s + 1 s; the drawing is the same there as in version 19, the search and evaluation around it are not:
+
+| `Skill Level` | Depth of the choice | Makers' rating | Their error |
+|---|---|---|---|
+| 0 | 1 | 1320.1 | 32.9 |
+| 1 | 2 | 1467.6 | 31.3 |
+| 2 | 3 | 1608.4 | 29.4 |
+| 3 | 4 | 1742.3 | 27.8 |
+| 4 | 5 | 1922.9 | 25.9 |
+
+**The matches, each once**, both colours, in this order, on `beast`, 12 workers, `nice` 19, openings of `openings_levels.txt` (new, seed 20261235, 320, none of which ends in a position of another set):
+
+| | Match | Openings | Games |
+|---|---|---|---|
+| 1 | core v level 3 | 0 to 99 | 200 |
+| 2 | core v level 4 | 100 to 199 | 200 |
+| 3 | `colossus` (default level) v level 1 | 200 to 249, 10 spare | 100 |
+| 4 | `colossus` v level 0 | 260 to 309, 10 spare | 100 |
+
+Levels 0 and 1 are the two whose ratings are nearest to 1460, what Colossus came to by the measured levels: 140 and 8 away, level 2 is 148 away.
+
+**No material rule** (`--play-on`): a game ends by mate, stalemate, threefold repetition, fifty moves, bare material, or as a draw at 300 half-moves. How many end at 300 is given.
+
+**Valid** is a match with all its games and no crash, illegal move or void, with at least 1,200 nodes/ms for Stockfish in the mean, and with its clocks overdrawn by at most 1% of the time it used. An invalid one is reported and not repeated without a ruling. No game is left out.
+
+**The rating**: `match/rating.py`, maximum likelihood of one number over the two levels at the makers' ratings, a draw as half a point, 95% by pairs, p for the agreement of the levels, and each level alone.
+
+- If the levels agree (p of 0.05 or more), the rating is that number with its interval.
+- If they do not (p under 0.05), the common number is still given, but the result is then to be stated as the range between the two levels alone, and the interval is said to understate the doubt. No level is dropped and none added.
+- The makers' errors of about 26 to 33 a level, and their +- 100 to the CCRL list, are in no interval and are named beside it.
+- "2000" is claimed only if the lower end of the interval is at least 2000.
+- The difference between core and Colossus is that of the two ratings, its interval from both intervals, sqrt(a² + b²), beside the direct matches.
+
+It is to read "about N on the scale of Stockfish's levels, as its makers measured them, at 14M cycles a move". It is no FIDE rating and no rating among people.
+
+**Trial**, after these rules are committed and before match 1: core v level 3, openings 280 to 291 of `openings_rating.txt`, which no match has used, 24 games, for the plumbing and the time. It decides nothing about the rules; it is not counted.
+
+**Done before**: 40 games of the core against `colossus` by `--play-on`, openings 0 to 19 of `openings_tune.txt`, recorded on `sob` (+38 =1 -1, plumbing, not a result) and played again on `beast` with the simulators built there (`core_sim` `5602fc1ed5eb...`, `fastcolossus` `5c51064a9a7e...`): 2,136 searches with the same move, score, nodes, depth and cycles, 2,118 replies of Colossus with the same moves and cycles.
