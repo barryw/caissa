@@ -2587,3 +2587,33 @@ The Mac is the user's workplace, so from here on everything is played on another
 The runner took no more than 8 workers and refused both matches of core step 2 before their first game; it takes 12 now. So Colossus's step 1 is played first.
 
 Everything runs with the lowest priority (`nice` 19), as the machine has other work; load and nodes per ms are logged. Levels, openings, time, rating and "each once" stay as fixed above.
+
+## 2026-12-25: the core at other addresses, with other tables, and undisturbed by its host
+
+No byte of the core changes: `core.bin` as built by default is still sha256 `110c19c6539c...`, 213 bytes free, 94 with `BOOK=1`. New are the build's checks and defaults, and tests.
+
+**Building**: `make core-image IMAGE=DIR BASE=0x0900 TT_KB=2 ZP=0xA0 BOOK=1`. WORK left out is the first page after the image, BASE + `$6000`, with the book's 2 KB counted whether it is there or not; TT left out is the first page after WORK. With BASE `$2000` that gives the `$8000` and `$9000` of before. From BASE `$4000` on, WORK has to be given, for the page after the image is in the BASIC ROM; the build says so.
+
+**A fault in the build, closed**: it linked in silence with WORK or TT inside the image, inside each other, or in the zero page or the stack, and with BASE there. Now each is an error. A region counts with its whole limit, so memory may begin on the page after another region, not before.
+
+| `test-exact`: 1,200 positions, the two moves before too | Difference to the model | Cycles a node | Longest without a look at the stop flag |
+|---|---|---|---|
+| 4 KB, as before | none | 3,436.7; with a callback 3,680.3 | 36,060 |
+| 0 KB, model with 0 entries | none | 3,571.3 | 35,860 |
+| 2 KB, model with 256 entries | none | 3,746.0, with a callback | 33,622 |
+
+So at equal nodes a node costs 3.9% more without a table than with 4 KB, and 1.8% more with 2 KB (with a callback in both). What the smaller tables cost in strength is not measured here. The whole of `test-exact` takes 2 min 35 s to 2 min 43 s now, with 18 workers on a Ryzen 3900X, 38.5 minutes of processor time. The tests in one piece take 113 to 114 s on that machine, 108 s before; the limit of 87 s is for the Mac, where this was not measured.
+
+**The place costs nothing**: 20 searches of 500 nodes take 36,245,696 cycles at BASE `$2000`, at `$0900` with the zero page at `$A0`, and at `$4000` with WORK `$3000` and TT `$C000`.
+
+**What the tests hold now**
+- Five places, BASE `$0900`, `$0A00`, `$2000` twice and `$4000`, each with the zero page at `$02` and at `$A0`: a whole game of searches as the model's, and random games with every move taken back.
+- In every call of every test `core_sim` stops at a write outside working memory, table, zero page, the answers in the parameter block, the log and the operands that the core patches in its own code; at a store into the stack's page that is no push; at a read from `$A000` to `$BFFF` or from `$D000` on; at more than 48 bytes of stack; and when I changes, be it for one instruction. The most stack measured is 29 bytes.
+- An interrupt every 1,000 cycles, which uses the registers, D, the stack and a byte of its own, changes no answer and no cycle count of the core.
+- The callback ends searches at 200 calls taken by chance: a legal move, the position as it was, table, history and killers as the model has them when it is left at that step, and the next search is the model's.
+- WORK, table, parameter block and log saved, overwritten and put back: the next search is the same one, to the cycle.
+- With the book: a stop at every seventh instruction of a lookup in vain (at every one once, by hand: 7,314 stops, and 7,438 with a callback), and a position of the book reached by `take_back`, by `set_board` and in a game put back.
+
+**One exception**: a BIT that only skips the next instruction, at `open_moves` in `search.s`, reads the BASIC ROM if the zero page begins at `$79` to `$98`. That does no harm, and `core_sim` allows it for this opcode alone; from `$D000` on it allows nothing.
+
+**Planted faults**, each in a copy, all noticed by `core_sim --host`: SEI with CLI behind it, a store at `$0120`, one at `$0400`, a read of `$A123`, a byte read below the stack pointer, a call without CLD, a search that ends without taking its moves back. A page of WORK written as a number is noticed only at another address, not at the usual one: that is what the five places are for.
