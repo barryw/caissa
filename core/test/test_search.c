@@ -37,7 +37,7 @@ static Result run(Position *p, Limits limits)
     search(p, &limits, &r);
     check_same(p, &before);
     CHECK(p->ply == 0);
-    if (limits.nodes) CHECK(r.nodes <= limits.nodes);
+    if (limits.nodes) CHECK(r.nodes <= limits.nodes * (limits.uneven ? 2 : 1));
     if (limits.depth) CHECK(r.depth <= limits.depth);
     if (r.best) CHECK(move_pseudo_legal(p, r.best) && move_legal(p, r.best));
     else CHECK(all_legal(p, (Move[MAX_MOVES]){ 0 }) == 0);
@@ -1401,6 +1401,35 @@ static void set_features(size_t only)
     }
 }
 
+/* Uneven time: never over twice the nodes, and at the usual number unless the search is in trouble;
+ * less where nothing changes; without it the limit is kept to the node. */
+static void test_uneven(void)
+{
+    int fewer = 0, more = 0;
+
+    for (int i = 0; i < 40; i++) {
+        Position p = from_fen(START);
+        Result r;
+
+        for (int ply = 0; ply < 10 + i; ply++) {
+            Move moves[MAX_MOVES];
+            int n = legal_moves(&p, moves);
+            if (!n) break;
+            pos_commit(&p, moves[rnd(n)]);
+        }
+        r = run_fresh(&p, (Limits){ .nodes = 1000, .uneven = true });
+        CHECK(r.nodes <= 2000);
+        if (!r.best) continue;
+        fewer += r.nodes < 1000;
+        more += r.nodes > 1000;
+        if (r.nodes < 1000 && r.score < MATE_FOUND && r.score > -MATE_FOUND) CHECK(r.nodes >= 500);
+        r = run_fresh(&p, (Limits){ .nodes = 1000 });
+        CHECK(r.nodes == 1000 || r.depth == MAX_PLY);
+    }
+    printf("uneven time: of 40 searches %d shorter, %d longer\n", fewer, more);
+    CHECK(fewer > 0 && more > 0);
+}
+
 int main(void)
 {
     /* Built with other sizes, only what depends on them, with the features as they are. */
@@ -1414,6 +1443,7 @@ int main(void)
     test_replacement();
     test_options();
     test_move_bounds();
+    test_uneven();
     test_bare_king();
     test_bare_king_is_mated();
     for (size_t only = 0; only <= N_FEATURES; only++) {

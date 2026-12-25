@@ -240,6 +240,7 @@ static Move storage[STORAGE_MOVES];
  * keeps while iterate() runs, 27. */
 static Position *pos;
 static Limits limits;
+static uint32_t usual_nodes;       /* limits.nodes changes during a search with uneven time */
 static Result result;
 
 _Static_assert(sizeof(Position) + sizeof node + sizeof storage + sizeof refuted + 27 <= 4096,
@@ -809,22 +810,44 @@ static bool deepen(uint8_t depth)
         else if (result.score <= alpha) {
             alpha = -INFINITE;
             result.score = last;        /* until the first move has its own */
+            if (limits.uneven) limits.nodes = 2 * usual_nodes;
         } else return true;
     }
 }
 
+/* With uneven time, after an iteration: is that enough? No sooner than after half the nodes, and then if
+ * the best move has stayed for two iterations. When it has changed, or the score fell by over SCORE_DROP,
+ * the next iteration may take twice the nodes, as may one that falls out of its window (deepen). */
+#define SCORE_DROP 30
+static bool is_enough(uint8_t depth, Move best, int16_t score, uint8_t *same)
+{
+    *same = result.best == best ? *same + 1 : 0;
+    limits.nodes = usual_nodes;
+    if (depth > 2 && (!*same || result.score < score - SCORE_DROP)) limits.nodes = 2 * usual_nodes;
+    else if (*same >= 2 && result.nodes >= usual_nodes / 2) return true;
+    return result.nodes >= limits.nodes;
+}
+
 void search(Position *p, const Limits *l, Result *r)
 {
-    uint8_t last = l->depth && l->depth < MAX_PLY ? l->depth : MAX_PLY;
+    uint8_t last = l->depth && l->depth < MAX_PLY ? l->depth : MAX_PLY, same = 0;
 
     pos = p;
     limits = *l;
+    usual_nodes = limits.nodes;
     memset(&result, 0, sizeof result);
     memset(node.killer, 0, sizeof node.killer);
     search_bit ^= THIS_SEARCH;
     halve_history();        /* what the search before learned counts, but less */
     eval_root(pos);
     result.score = evaluate();
-    for (uint8_t depth = 1; depth <= last && deepen(depth); depth++) result.depth = depth;
+    for (uint8_t depth = 1; depth <= last; depth++) {
+        Move best = result.best;
+        int16_t score = result.score;
+
+        if (!deepen(depth)) break;
+        result.depth = depth;
+        if (limits.uneven && is_enough(depth, best, score, &same)) break;
+    }
     *r = result;
 }

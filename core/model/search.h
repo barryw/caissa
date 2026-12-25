@@ -11,9 +11,11 @@
 /* What ends a search, whichever comes first; 0 means no such limit. nodes
  * counts moves searched, main search and quiescence together, a move that is
  * searched again each time, and is never exceeded. Every node calls stop(ctx)
- * first; true ends the search. */
+ * first; true ends the search. With uneven, nodes is what a search has as a rule: it may stop after half
+ * of them when nothing changes, and take twice as many in trouble; see search(). */
 typedef struct {
     uint32_t nodes;
+    bool uneven;
     uint8_t depth;
     bool (*stop)(void *);
     void *ctx;
