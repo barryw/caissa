@@ -2926,3 +2926,25 @@ What differs from `42ea0bdf592d...`, byte by byte: the 7 bytes; the code behind 
 Branches cross pages elsewhere now, hence the last rows. The most measured of these calls is raised in `api.s` and `EMBEDDING.md`: `legal` 56,662 measured again; for `init`, `set_fen` and `set_board` the old most and the change, 15, 15 and 29 cycles.
 
 **The fault in the build**: `tables.o` did not depend on the variables. An image built again in the same directory with other places kept the old ones in 16 bytes, exit status 0, and then wrote over its own evaluation data. The two example commands at the end of `EMBEDDING.md`, one after the other, did that. Each of the 7 variables changed alone, and back, now gives the bytes of a fresh build; a test builds both ways. The default image is not concerned: built in new directories it is the same file.
+
+## 2026-12-25: the delivered image against Colossus: rules, written before any game
+
+No match above was played by the delivered image. Two are played now, each once, against Colossus, with uneven time and without the book. No pass mark: the results stand whatever they are.
+
+- **Engine**: `core.bin` `ef9447991953...`, run by `core_sim` `5b3cc9fd2bc4...`, both of `7cc7109`. Spec `asm:IMAGE:L:uneven:SHARE`: usual time U = SHARE x L, up to 2U in trouble. The rule for that is the simulator's (`says_stop`), not the core's.
+- **Colossus**: `colossus:strongest` as in the entry "Colossus at its strongest" (180 s a move, book and thinking on our time on), and `colossus` at its default level (book and thinking on our time off). Runners built on this machine: `keycolossus` `5ded27185d31...`, `fastcolossus` `a290a60c5dc3...`.
+- **Openings**: `openings_delivered.txt`, new, 400 lines by `make_openings.py` with seed 20261237, Stockfish 19 `0f83d24cc46d...`. Seed 20261236 came first and was refused by `test_openings.py`, 245 of 400 with White to move, over 60%; nothing was played with it. No line ends in a position that ends a line of another set in `match/`; 15 end in one that stands inside such a line. One of them, 261, stands inside a line of `openings_final.txt` and is in a trial only. 320 ends in a position of the screening set of "stronger `net8` weights", which old networks of the model played against each other from, never against Colossus; it is in match 1, for 300 lines without it and 261 do not fit.
+
+| | L | Openings, both colours | Games | Spare openings |
+|---|---|---|---|---|
+| trial, `colossus:strongest` | 201,000,000 | 210 to 239 | 60 | |
+| trial, `colossus` | 14,000,000 | 240 to 279 | 80 | |
+| **match 1**, `colossus:strongest` | 201,000,000 | 285 to 384 | 200 | 385 to 399 |
+| **match 2**, `colossus` | 14,000,000 | 0 to 199 | 400 | 200 to 209 |
+
+**SHARE** is set by the trials and by nothing else; their scores are given and decide nothing. The trials begin with 0.897. From each: m, the core's mean cycles a move; X, Colossus's cycles for each move of the core as counted, lower end of the 95% interval by games (10,000 resamples, seed 1); E, what an even core uses a move at that L: 200,882,577 in the match at 201,000,000, 13,896,151 in that at 14,000,000. The target is 0.99 x the smaller of E and X, and SHARE for the match is 0.897 x target / m, cut to three decimals. If that is more than 5% from 0.897, the trial is played once more on the same openings with the new SHARE, and the same formula applied to it gives the last value.
+
+**Equal time**: the core's cycles in all are at most Colossus's, as the runner counts them: from the last key of our move to the reply. Colossus's thinking on our time is not charged. If the core uses more, the result is given as not at equal time, with both numbers, and not played again.
+
+**What counts**: all 200 and 400 games. A stall of Colossus replaces its opening by the next spare one, both games, and is reported; over 5% replaced and the match is void. An illegal move or a crash makes a match invalid as evidence; the cause is found first and nothing is repeated without a ruling. Adjudication as in all matches here: a side at least 500 ahead in material for 10 half-moves in a row wins, 300 half-moves are a draw. How many wins came that way is given for both sides.
+Given are score, 95% interval by pairs, Wilson's, Elo to Colossus, cycles of both sides. On `sob` (Ryzen 3900X), at most 18 workers, `nice` 19.
