@@ -8,10 +8,16 @@ Board source: $A700 matches the game only while Colossus is waiting for input
 (it is scratch space during a search), and it is stored from the computer's
 side: mirrored with colours swapped when Colossus plays Black. The text screen
 holds no board.
+
+Colossus can think on our time ("prediction", $B49B). Then neither works: $A700 is
+scratch, and so is the KERNAL's key buffer while it thinks. With keys=True the moves
+are typed on the C64's keyboard matrix, which is what Colossus looks at, and the board
+is read from $B327 on, which always holds the game as it is drawn.
 """
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -21,9 +27,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from match_fast import REPO, FastColossus  # noqa: E402
 from vice_colossus import legalize_from_to  # noqa: E402
 
+KEYCOLOSSUS = REPO / "core" / "build" / "keycolossus"   # see keycolossus.c
+CPU_HZ = 985_248
 CHUNK = 500_000
 STATIC_CYCLES = 6_000_000      # search stopped without entering its move
-BUDGET_CYCLES = 700_000_000
+BUDGET_CYCLES = 700_000_000     # at the default 10 s a move; both grow with the level
 # After listing its move Colossus still uses $A700 as scratch for a while (seen
 # after castling); 9M cycles was enough in every case tried.
 SETTLE_CYCLES = 10_000_000
@@ -51,7 +59,7 @@ class ColossusMissing(Exception):
     """Colossus cannot run here. Not a stall, so it must stop a match."""
 
 
-def require_files() -> None:
+def require_files(keys: bool = False) -> None:
     """Raise ColossusMissing naming every file fastcolossus needs and lacks.
 
     It says so itself only on stderr, which FastColossus discards. The character ROM
@@ -60,6 +68,8 @@ def require_files() -> None:
     sizes = {REPO / "tools" / "fastcolossus" / "fastcolossus": 1,
              runtime / "ready.ram.bin": 0x10000,
              runtime / "ready_cpu.ram.bin": 0x10000}
+    if keys:
+        sizes[KEYCOLOSSUS] = 1
     missing = [str(path) for path, size in sizes.items()
                if not path.is_file() or path.stat().st_size < size]
     if missing:
@@ -79,9 +89,70 @@ def parse_moves(screen: str) -> dict[int, str]:
     return moves
 
 
+class KeyedColossus(FastColossus):
+    """Colossus with a keyboard. inject_move() types as a person does who watches the cursor:
+    each key is held until it has been taken. While Colossus thinks it looks at the keyboard
+    every 10,000 cycles, but only every 240,000 when it sees a mate, and it misses a shorter press.
+    """
+
+    # columns of the matrix, each with its rows 0 to 7; "." is a key not needed here
+    MATRIX = ("\x14\r......", "3WA4.SE.", "5RD6CF..", "7.G8BH..",
+              "......N.", "........", "........", "1..2..Q.")
+    CURSOR, FROM = 0xB417, 0xB453   # squares as 10 * rank + file; FROM until the next key
+    STATE = 0xB42F          # changes at once when the move has been entered
+    STEP, GAP, LONGEST = 20_000, 60_000, 1_000_000      # cycles
+
+    def __init__(self) -> None:     # as FastColossus, but for the program
+        self.proc = subprocess.Popen(
+            [str(KEYCOLOSSUS), "server"], cwd=str(REPO), stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+        self._expect("READY")
+
+    def press(self, key: str, taken=lambda: False, longest: int = LONGEST) -> None:
+        """Hold a key for at least 60,000 cycles and until taken(), but not over longest."""
+        column, row = next((c, rows.index(key)) for c, rows in enumerate(self.MATRIX)
+                           if key in rows)
+        self._send(f"X {column} {row}")
+        self._expect("OK")
+        self.run(self.GAP)
+        held = self.GAP
+        while held < longest and not taken():
+            self.run(self.STEP)
+            held += self.STEP
+        self._send("X")
+        self._expect("OK")
+        self.run(self.GAP)
+
+    def inject_move(self, uci: str) -> None:
+        def at(address):
+            return self.mem(address, 1)[0]
+
+        for square in (uci[:2], uci[2:4]):
+            file, rank = ord(square[0]) - ord("a") + 1, int(square[1])
+            self.press(square[1], lambda: at(self.CURSOR) // 10 == rank)
+            self.press(square[0].upper(), lambda: at(self.CURSOR) % 10 == file)
+            if at(self.CURSOR) != 10 * rank + file:
+                return              # never enter another square; the caller types again
+            if square == uci[:2]:
+                self.press("\r", lambda: at(self.FROM) == 10 * rank + file)
+            else:
+                waiting = at(self.STATE)
+                self.press("\r", lambda: at(self.STATE) != waiting)
+        for piece in uci[4:].upper():
+            self.press(piece, longest=300_000)
+
+
 class ColossusGame:
-    def __init__(self, opening: list[str],
-                 pokes: tuple[tuple[int, int], ...] = ()) -> None:
+    """seconds is the level that pokes set; the limits that tell a stall grow with it."""
+
+    def __init__(self, opening: list[str], pokes: tuple[tuple[int, int], ...] = (),
+                 keys: bool = False, seconds: int = 10) -> None:
+        self.keys = keys
+        # Longer than its time for 60 moves cannot be thinking.
+        self.budget = max(BUDGET_CYCLES, seconds * 60 * CPU_HZ)
+        self.static = max(STATIC_CYCLES, STATIC_CYCLES * seconds // 10)
+        self.log: list[str] = []    # one line for each reply, see reply()
+        self._thinking = 0          # cycles our pending move took
         self.retypes = 0        # keys Colossus dropped
         self.best_line = 0      # replies taken from the best line
         self.board = chess.Board()
@@ -90,8 +161,8 @@ class ColossusGame:
         self._pending: str | None = None      # our move, not yet entered
         self._unconfirmed: tuple[int, str] | None = None  # taken from best line
         self._colour: chess.Color | None = None  # Colossus's side, set by Shift-G
-        require_files()
-        self._col = FastColossus()
+        require_files(keys)
+        self._col = KeyedColossus() if keys else FastColossus()
         try:
             self._col.disable_prediction()
             self._col.poke(0xB407, [0])       # no opening book
@@ -100,6 +171,12 @@ class ColossusGame:
             self._key(0xD3)                   # Shift-S: both sides human
             for ply, move in enumerate(self.board.move_stack, 1):
                 self._enter(move.uci(), ply)
+                if keys:            # it hears no key while it shows a move
+                    self._col.run(4_000_000)
+            if keys:
+                for addr, value in pokes:
+                    if (now := self._col.mem(addr, 1)[0]) != value:
+                        raise ColossusStall(f"setting ${addr:04X} is {now}, not {value}")
         except BaseException:
             self.close()
             raise
@@ -116,6 +193,10 @@ class ColossusGame:
         Colossus can drop keys, so re-type after RETYPE_IDLE chunks with an empty
         buffer and no echo. The buffer is cleared on echo so no copy survives into a
         later move.
+
+        With keys=True the count begins when the last key is let go. There the key buffer
+        may be scratch: it says nothing, and must not be written. A lost key can leave a
+        from-square behind, which DEL takes back.
         """
         spent = since = idle = 0
         self._col.inject_move(uci)
@@ -124,42 +205,61 @@ class ColossusGame:
             spent += CHUNK
             since += CHUNK
             if ply in parse_moves(self._col.read_screen()):
-                self._col.poke(0x00C6, [0])
+                if not self.keys:
+                    self._col.poke(0x00C6, [0])
                 return since
             if spent >= ENTRY_CYCLES:
                 raise ColossusStall(f"{uci} (ply {ply}) not accepted\n"
                                     + self._col.read_screen())
-            idle = idle + 1 if self._col.mem(0x00C6, 1)[0] == 0 else 0
+            idle = idle + 1 if self.keys or self._col.mem(0x00C6, 1)[0] == 0 else 0
             if idle >= RETYPE_IDLE:
+                if self.keys:
+                    self._col.press("\x14", longest=300_000)
                 self._col.inject_move(uci)
                 self.retypes += 1
                 since = idle = 0
 
-    def push(self, uci: str) -> None:
-        """Our move; it is typed in by the next reply()."""
+    def assumed(self) -> str | None:
+        """The move of ours that Colossus expects and thinks about now."""
+        found = re.search(r"Assumed:\s*([a-h][1-8])[-x]([a-h][1-8])", self._col.read_screen())
+        return found and found[1] + found[2]
+
+    def push(self, uci: str, cycles: int = 0) -> None:
+        """Our move, which took so many cycles; it is typed in by the next reply()."""
         if self._pending:
             raise ValueError("push() twice without reply()")
         self.board.push_uci(uci)
         self._pending = uci
+        self._thinking = cycles
 
     def reply(self) -> tuple[chess.Move, int]:
-        """Colossus's move (also pushed on self.board) and the cycles it used."""
-        spent = 0
+        """Colossus's move (also pushed on self.board) and the cycles it used.
+
+        If Colossus has moved before, it first runs on for as long as our move took: it may
+        think then, and that is not in the cycles. The log says which move it assumed at the
+        end of that, "-" for none, and what it showed of its search when it replied."""
+        spent, assumed = 0, None
         if self._pending:
+            if self.keys and self._colour is not None:
+                # SETTLE_CYCLES of our time have passed since its last move.
+                self._col.run(max(0, self._thinking - SETTLE_CYCLES))
+                assumed = self.assumed()
             spent = self._enter(self._pending, self.board.ply())
             self._pending = None
         elif self._colour is not None:
             raise ValueError("reply() twice without push()")
         if self._colour is None:
             self._colour = self.board.turn
+            self._turned = not self.board.move_stack    # beginning a game as White turns the board
             spent = 0                         # two-player mode: not thinking
             self._col.poke(0x0277, [0xC7])    # Shift-G: Colossus moves
             self._col.poke(0x00C6, [1])
 
         ply = self.board.ply() + 1
         positions, changed_at = None, spent
+        screen = ""
         while True:
-            screen = self._col.read_screen()
+            before, screen = screen, self._col.read_screen()
             moves = parse_moves(screen)
             if self._unconfirmed and self._unconfirmed[0] in moves:
                 n, taken = self._unconfirmed
@@ -168,19 +268,28 @@ class ColossusGame:
                                         f"{moves[n]}\n{screen}")
                 self._unconfirmed = None
             if ply in moves:
+                # What it shows of its search is soon that of the next one.
+                shown = re.search(r"Lookahead=\s*(\d+)\s+Positions=\s*(\d+)", before or screen)
+                depth, count = map(int, shown.groups()) if shown else (0, 0)
                 self._col.run(SETTLE_CYCLES)
                 screen = self._col.read_screen()
-                return self._commit(parse_moves(screen)[ply], screen), spent
+                move = self._commit(parse_moves(screen)[ply], screen)
+                self.log.append(f"move {move.uci()} cycles {spent} positions {count} depth {depth} "
+                                f"assumed {assumed or '-'} think {self._thinking}")
+                if self.keys and self.read_board() != self.board.board_fen():
+                    raise ColossusStall(f"Colossus's board {self.read_board()} is not "
+                                        f"{self.board.board_fen()}\n{screen}")
+                return move, spent
             shown = re.search(r"Positions=\s*(\d+)", screen)
             if shown and shown[1] != positions:
                 positions, changed_at = shown[1], spent
-            elif shown and int(positions) and spent - changed_at >= STATIC_CYCLES:
+            elif shown and int(positions) and spent - changed_at >= self.static:
                 best = self._col.pondered_move(screen)
                 if best:
                     self._unconfirmed = (ply, best)
                     self.best_line += 1
                     return self._commit(best, screen, listed=False), changed_at
-            if spent >= BUDGET_CYCLES:
+            if spent >= self.budget:
                 raise ColossusStall(f"no reply at ply {ply}\n{screen}")
             self._col.run(CHUNK)
             spent += CHUNK
@@ -201,16 +310,18 @@ class ColossusGame:
         return move
 
     def read_board(self) -> str:
-        """Piece placement (FEN field) at $A700; only valid after reply(), and
-        stale when that reply was taken from the best line (not yet on it)."""
-        data = self._col.mem(0xA700, 120)
+        """Piece placement (FEN field) at $A700, or $B327 with keys; only valid after reply(),
+        and stale when that reply was taken from the best line (not yet on it)."""
+        data = self._col.mem(0xB327 if self.keys else 0xA700, 120)
         rows = []
         for r in range(8):
             row = "".join(_PIECES.get(data[13 + r * 10 + f], "1") for f in range(8))
             rows.append(re.sub(r"1+", lambda m: str(len(m[0])), row))
         placement = "/".join(rows)
-        if self._colour == chess.BLACK:
+        if self.keys or self._colour == chess.BLACK:    # $B327: White's side first, in Black's codes
             placement = chess.BaseBoard(placement).mirror().board_fen()
+        if self.keys and self._turned:
+            placement = placement[::-1]
         return placement
 
     def close(self) -> None:

@@ -118,7 +118,7 @@ def play_game(white, black, opening: list[str], fen: str | None = None) -> dict:
                 streak = 0
             if not game_end(board, streak):
                 colour = board.turn
-                call(colour, "push", move.uci())
+                call(colour, "push", move.uci(), cost)
     except Void:
         raise
     except Exception as e:
@@ -244,13 +244,16 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     for name in ("games.pgn", "result.json"):
         if (out / name).exists():
             raise FileExistsError(f"{out / name} exists; choose another --out")
-    hashes, runners, units = [], [], []     # taken before play: a rebuild may replace a file
+    hashes, runners, units, predicts = [], [], [], []   # taken before play: a rebuild may replace a file
     for spec in (a, b):
         engine = make(spec)     # bad spec or failed build: stop before playing
         engine.close()
         hashes.append(_sha256(engine.binary))
         runners.append(_sha256(engine.runner))
         units.append(engine.unit)
+        predicts.append(engine.predicts)
+    if any(predicts) and units != ["cycles"] * 2:
+        raise ValueError("prediction needs an opponent that counts cycles")
     openings_hash = _sha256(openings_file)
     started = time.time()
     # Stalled openings are replaced by the next ones in the file, so the openings

@@ -5,6 +5,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import chess
 import pytest
@@ -42,7 +43,7 @@ class Fake(engines.Engine):
             self.board.push(move)
         return move, 10
 
-    def push(self, uci):
+    def push(self, uci, cost=0):
         self.board.push_uci(uci)
 
 
@@ -201,7 +202,7 @@ def test_colossus_against_old_in_both_colours():
 
 
 def test_colossus_without_its_files_stops_the_match_before_play(tmp_path, monkeypatch):
-    def missing():
+    def missing(keys=False):
         raise ColossusMissing("ready.ram.bin")
     monkeypatch.setattr(engines, "require_files", missing)
     assert not issubclass(ColossusMissing, engines.ColossusEngine.void_errors)
@@ -212,11 +213,70 @@ def test_colossus_without_its_files_stops_the_match_before_play(tmp_path, monkey
 
 def test_colossus_long_pokes_the_time_control(monkeypatch):
     seen = {}
-    monkeypatch.setattr(engines, "require_files", lambda: None)
+    monkeypatch.setattr(engines, "require_files", lambda *_: None)
     monkeypatch.setattr(engines, "ColossusGame",
-                        lambda opening, pokes: seen.setdefault("pokes", dict(pokes)))
+                        lambda opening, pokes, **_: seen.setdefault("pokes", dict(pokes)))
     engines.make_engine("colossus:long").new_game([])
     assert seen["pokes"] == {0xB468: 0, 0xB469: 45, 0xB46A: 0, 0xB46E: 45, 0xB46F: 0}
+
+
+def test_colossus_at_its_strongest(monkeypatch):
+    seen = []
+    monkeypatch.setattr(engines, "require_files", lambda *_: None)
+    monkeypatch.setattr(engines, "ColossusGame", lambda opening, **k: seen.append(k))
+    for spec in ("colossus:strongest", "colossus:strongest-unpredicting"):
+        engine = engines.make_engine(spec)
+        engine.new_game([])
+        assert engine.predicts == (spec == "colossus:strongest")
+        pokes = dict(seen[-1].pop("pokes"))
+        assert seen.pop() == {"keys": True, "seconds": 180}
+        assert pokes.pop(0xB49B) == engine.predicts
+        # what the menu writes for 0 seconds, 3 minutes..., see test_colossus.py
+        assert pokes == {0xB407: 1, 0xB468: 0, 0xB469: 0, 0xB46A: 3, 0xB46B: 0, 0xB46C: 0, 0xB46D: 3,
+                         0xB46E: 0, 0xB46F: 3}
+    with pytest.raises(ValueError):
+        engines.make_engine("colossus:stronger")
+
+
+def test_the_opponent_is_told_how_long_the_move_took():
+    """Colossus thinks for as long; without that number its prediction is nothing."""
+    class Told(Fake):
+        def push(self, uci, cost=0):
+            super().push(uci)
+            told.append((uci, cost))
+    told = []
+    play_game(Told(WALK), Told(WALK), [], fen=ROOK_UP)
+    assert told[:2] == [("a1a2", 10), ("e8d8", 10)]
+
+
+def test_prediction_needs_an_opponent_that_counts_cycles(tmp_path):
+    made = {"a": Random(), "b": Random()}
+    made["b"].predicts = True
+    with pytest.raises(ValueError, match="cycles"):
+        run_match.run_match("a", "b", OPENINGS, 0, 1, workers=1, out=tmp_path, make=made.__getitem__)
+    assert not list(tmp_path.iterdir())
+
+
+def test_the_wall_clock_grows_with_the_limit(monkeypatch):
+    seen = []
+
+    class Timer:
+        def __init__(self, seconds, kill):
+            seen.append(seconds)
+
+        def start(self):
+            raise InterruptedError
+
+    monkeypatch.setattr(engines.threading, "Timer", Timer)
+    monkeypatch.setattr(engines.os, "access", lambda *_: True)
+    for cycles in (14_000_000, 180_000_000):
+        engine = engines.AsmEngine("x/core", cycles)
+        engine.proc = SimpleNamespace(kill=None)
+        engine._position = lambda: None
+        engine._send = lambda line: None
+        with pytest.raises(InterruptedError):
+            engine._search()
+    assert seen == [engines.MOVE_TIMEOUT, 1800]
 
 
 # ---- the 6502 core at equal time ----

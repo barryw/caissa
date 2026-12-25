@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
 import colossus  # noqa: E402
+import engines  # noqa: E402
 from colossus import ColossusGame, parse_moves  # noqa: E402
 
 
@@ -55,8 +56,8 @@ def cautious_move(b, rng):
 def game():
     made = []
 
-    def make(opening):
-        made.append(ColossusGame(opening))
+    def make(opening, **settings):
+        made.append(ColossusGame(opening, **settings))
         return made[-1]
 
     yield make
@@ -188,7 +189,7 @@ class SettledWithoutEntering:
 
 
 def test_accepts_best_line_and_charges_only_search_time(monkeypatch):
-    monkeypatch.setattr(colossus, "require_files", lambda: None)
+    monkeypatch.setattr(colossus, "require_files", lambda *_: None)
     monkeypatch.setattr(colossus, "FastColossus", SettledWithoutEntering)
     g = ColossusGame([])
     g._col.cycles = 0
@@ -212,7 +213,7 @@ class ListsDifferentMove(SettledWithoutEntering):
 
 
 def test_best_line_reply_contradicted_by_the_list_is_a_stall(monkeypatch):
-    monkeypatch.setattr(colossus, "require_files", lambda: None)
+    monkeypatch.setattr(colossus, "require_files", lambda *_: None)
     monkeypatch.setattr(colossus, "FastColossus", ListsDifferentMove)
     g = ColossusGame([])
     g.reply()
@@ -237,10 +238,139 @@ class DropsFirstTyping(SettledWithoutEntering):
 
 
 def test_retyping_is_counted_and_not_charged_to_colossus(monkeypatch):
-    monkeypatch.setattr(colossus, "require_files", lambda: None)
+    monkeypatch.setattr(colossus, "require_files", lambda *_: None)
     monkeypatch.setattr(colossus, "FastColossus", DropsFirstTyping)
     g = ColossusGame([])
     g.reply()
     g.push("e7e5")
     mv, cyc = g.reply()
     assert (mv.uci(), cyc, g.retypes) == ("g1f3", colossus.CHUNK, 1)
+
+
+# ---- at its strongest: 180 s a move, its book, thinking on our time ----
+
+STRONGEST = engines.STRONGEST_POKES
+
+
+def test_the_menu_writes_what_strongest_pokes(game):
+    """Shift-T, Return for average mode, then 3 minutes and 0 seconds; Shift-Q shows book and prediction."""
+    g = game([], pokes=((0xB407, 1), (0xB49B, 1)))
+    down, up, enter = 0x11, 0x91, 0x0D
+
+    def press(*codes):
+        for code in codes:
+            g._col.poke(0x0277, [code])
+            g._col.poke(0x00C6, [1])
+            g._col.run(1_000_000)
+
+    press(0xD4, enter, up, up, up, enter, *[down] * 10, enter)
+    assert {a: g._col.mem(a, 1)[0] for a, _ in STRONGEST} == dict(STRONGEST)
+    press(0xD1, up, enter)
+    assert (g._col.mem(0xB407, 1), g._col.mem(0xB49B, 1)) == ([0], [1])
+    press(up, enter)
+    assert (g._col.mem(0xB407, 1), g._col.mem(0xB49B, 1)) == ([0], [0])
+
+
+def quick(book=0, prediction=1):
+    """Two seconds a move in place of 180: the same way through Colossus and the driver, but cheap."""
+    time = {0xB469: 2, 0xB46A: 0, 0xB46C: 2, 0xB46D: 0, 0xB46E: 2, 0xB46F: 0}
+    return tuple({**dict(STRONGEST), **time, 0xB407: book, 0xB49B: prediction}.items())
+
+
+OWN = "e2e4 e7e5 g1f3 d7d6 a2a3 h7h6".split()
+
+
+def test_it_thinks_on_our_time_and_a_right_guess_is_used(game):
+    """Colossus White. The same reply of ours, guessed and not guessed (prediction off)."""
+    logs = []
+    for prediction in (1, 0):
+        g = game(OWN, pokes=quick(prediction=prediction), keys=True)
+        g.reply()
+        guess = g.assumed()
+        if prediction:
+            ours = guess
+        g.push(ours, 30_000_000)
+        g.reply()       # compares the boards itself
+        assert g.retypes == 0
+        logs.append(dict(zip(g.log[-1].split()[::2], g.log[-1].split()[1::2])))
+    assert [x["assumed"] for x in logs] == [ours, "-"]
+    assert int(logs[0]["cycles"]) < int(logs[1]["cycles"])
+    assert int(logs[0]["positions"]) > int(logs[1]["positions"])
+
+
+def test_a_wrong_guess_as_black_keeps_the_boards_together(game):
+    g = game(["a2a3", "h7h5", "b1c3"], pokes=quick(), keys=True)
+    g.reply()
+    guess = g.assumed()
+    ours = next(m.uci() for m in g.board.legal_moves if m.uci() != guess)
+    g.push(ours, 15_000_000)
+    g.reply()
+    assert g.read_board() == g.board.board_fen()
+    assert guess and f"assumed {guess} think 15000000" in g.log[-1]
+
+
+def test_its_book_answers_at_once_from_the_first_move(game):
+    """As White from the initial position it turns the board round, which reply() must allow for."""
+    white, black = (game(o, pokes=STRONGEST, keys=True, seconds=180) for o in ([], ["e2e4"]))
+    white.reply()
+    white.push("d7d5" if white.board.peek().uci() == "e2e4" else "g8f6", 12_000_000)
+    for g in (white, black):
+        g.reply()
+        assert int(g.log[-1].split()[3]) < 10_000_000 and int(g.log[-1].split()[5]) < 100, g.log
+
+
+def test_a_key_lost_while_it_thinks_is_typed_again(game, monkeypatch):
+    g = game(OWN, pokes=quick(), keys=True)
+    g.reply()
+    press, count = g._col.press, []
+
+    def loses_the_fifth(key, *args, **more):
+        count.append(key)
+        if len(count) != 5:
+            press(key, *args, **more)
+    monkeypatch.setattr(g._col, "press", loses_the_fifth)
+    g.push("b8c6", 12_000_000)
+    g.reply()
+    assert g.retypes == 1 and g.read_board() == g.board.board_fen()
+
+
+def test_keys_are_held_until_it_looks(game):
+    """It sees a mate, has nothing left to think about, and looks at the keyboard 24 times less often."""
+    g = game("e2e3 h7h5 e1e2 c7c5 b1a3 g7g6 b2b3 b8a6 d2d4 c5d4 d1d4 g8f6 g1f3 f8g7 c2c4 e8g8".split(), pokes=quick(), keys=True)
+    assert g.reply()[0].uci() == "c1b2"
+    g.push("a6b4", 12_000_000)
+    assert "Lookahead=12" in g._col.read_screen()
+    g.reply()
+    assert g.retypes == 0
+
+
+def test_another_board_inside_colossus_is_a_stall(game, monkeypatch):
+    g = game(OWN, pokes=quick(), keys=True)
+    monkeypatch.setattr(g, "read_board", lambda: chess.STARTING_BOARD_FEN)
+    with pytest.raises(colossus.ColossusStall, match="Colossus's board"):
+        g.reply()
+
+
+def test_a_setting_that_is_not_in_force_is_a_stall(game):
+    with pytest.raises(colossus.ColossusStall, match=r"B46A is 0, not 3"):
+        class Deaf(colossus.KeyedColossus):
+            def poke(self, addr, values):
+                if addr != 0xB46A:
+                    super().poke(addr, values)
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(colossus, "KeyedColossus", Deaf)
+            game([], pokes=STRONGEST, keys=True)
+
+
+def test_the_stall_limits_grow_with_the_level(monkeypatch):
+    monkeypatch.setattr(colossus, "require_files", lambda *_: None)
+    monkeypatch.setattr(colossus, "FastColossus", SettledWithoutEntering)
+    normal, long, strongest = (ColossusGame([], seconds=s) for s in (10, 45, 180))
+    assert (normal.budget, normal.static) == (colossus.BUDGET_CYCLES, colossus.STATIC_CYCLES)
+    assert long.budget > 2_000_000_000      # 680M were seen
+    assert strongest.budget >= 4_000_000_000
+    assert strongest.static == 18 * colossus.STATIC_CYCLES
+    monkeypatch.setattr(SettledWithoutEntering, "pondered_move", lambda *_: None)
+    with pytest.raises(colossus.ColossusStall, match="no reply"):
+        normal.reply()
+    assert normal._col.cycles < colossus.BUDGET_CYCLES + 20_000_000

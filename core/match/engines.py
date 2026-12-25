@@ -1,6 +1,6 @@
 """Engines the match runner can pit against each other.
 
-Specs: colossus | colossus:long | old:NODES | oldfull:DEPTH |
+Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
 model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import chess
 
-from colossus import ColossusGame, ColossusStall, require_files
+from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
 from match_fast import FASTCOLOSSUS     # colossus.py puts its folder on the path
 
 CORE = Path(__file__).resolve().parents[1]
@@ -23,7 +23,14 @@ OLD_DEPTH = 6           # no effect: cref searches to depth 64 when given a node
 MOVE_TIMEOUT = 600      # seconds; a hung engine counts as crashed
 # $B468..$B46F time control for colossus:long. The default level has 10 in
 # $B469/$B46E (about 14M cycles a move); 45 gives a median of about 54M.
+# The menu would write 45 to $B46C too, the time after move 60, which stays at 10 s here.
 LONG_POKES = ((0xB468, 0), (0xB469, 45), (0xB46A, 0), (0xB46E, 45), (0xB46F, 0))
+
+# What its menu writes for 180 s a move, its book on, thinking on our time: test_colossus.py.
+# Seconds, minutes and hours for the first 60 moves, for the next 60, then minutes and hours.
+STRONGEST_POKES = ((0xB407, 1), (0xB49B, 1),
+                   (0xB468, 0), (0xB469, 0), (0xB46A, 3), (0xB46B, 0), (0xB46C, 0), (0xB46D, 3),
+                   (0xB46E, 0), (0xB46F, 3))
 
 
 class Engine:
@@ -32,8 +39,10 @@ class Engine:
 
     void_errors: tuple[type[Exception], ...] = ()  # voids the game, no loss
     unit = "nodes"
+    timeout = MOVE_TIMEOUT
     binary: str | Path | None = None    # the file that plays, if it is one
     runner: str | Path | None = None    # the program that runs it and counts, if that is another
+    predicts = False    # thinks on the opponent's time: has to be told how long that was
     answers: list[str] = []     # what it said to each go of this game, if that is worth keeping
 
     def new_game(self, opening: list[str], fen: str | None = None) -> None:
@@ -49,7 +58,7 @@ class Engine:
             self.board.push(move)
         return move, cost
 
-    def push(self, uci: str) -> None:
+    def push(self, uci: str, cost: int = 0) -> None:
         self.board.push_uci(uci)
 
     def counters(self) -> dict[str, int]:
@@ -66,9 +75,13 @@ class ColossusEngine(Engine):
     unit = "cycles"
     runner = FASTCOLOSSUS
 
-    def __init__(self, pokes: tuple[tuple[int, int], ...] = ()) -> None:
-        require_files()         # before play: a match cannot go on without them
-        self.pokes = pokes
+    def __init__(self, pokes: tuple[tuple[int, int], ...] = (), keys: bool = False,
+                 seconds: int = 10) -> None:
+        require_files(keys)     # before play: a match cannot go on without them
+        self.pokes, self.keys, self.seconds = pokes, keys, seconds
+        self.predicts = dict(pokes).get(0xB49B) == 1
+        if keys:
+            self.runner = KEYCOLOSSUS
         self.game = None
         self._done = {"retypes": 0, "best_line": 0}
 
@@ -76,17 +89,22 @@ class ColossusEngine(Engine):
         if fen:
             raise ValueError("Colossus can only start from the initial position")
         self.close()
-        self.game = ColossusGame(opening, pokes=self.pokes)
+        self.game = ColossusGame(opening, pokes=self.pokes, keys=self.keys,
+                                 seconds=self.seconds)
 
     @property
     def board(self):
         return self.game.board
 
+    @property
+    def answers(self):
+        return self.game.log if self.game else []
+
     def go(self):
         return self.game.reply()
 
-    def push(self, uci):
-        self.game.push(uci)
+    def push(self, uci, cost=0):
+        self.game.push(uci, cost)
 
     def counters(self):
         return {k: n + (getattr(self.game, k) if self.game else 0)
@@ -175,7 +193,7 @@ class ModelEngine(Engine):
     def _search(self):
         self._position()
         self._send(f"go {self.limit}")
-        timer = threading.Timer(MOVE_TIMEOUT, self.proc.kill)
+        timer = threading.Timer(self.timeout, self.proc.kill)
         timer.start()
         try:
             reply = self.proc.stdout.readline().split()
@@ -214,6 +232,7 @@ class AsmEngine(ModelEngine):
         self.runner = self.binary
         self.binary = image + ".bin"
         self.limit = f"cycles {cycles}"
+        self.timeout = max(MOVE_TIMEOUT, cycles // 100_000)
 
     def new_game(self, opening, fen=None):
         super().new_game(opening, fen)
@@ -226,8 +245,13 @@ class AsmEngine(ModelEngine):
 
 def make_engine(spec: str) -> Engine:
     kind, _, rest = spec.partition(":")
-    if kind == "colossus" and rest in ("", "long"):
-        return ColossusEngine(LONG_POKES if rest else ())
+    if spec == "colossus":
+        return ColossusEngine()
+    if spec == "colossus:long":
+        return ColossusEngine(LONG_POKES, seconds=45)
+    if spec in ("colossus:strongest", "colossus:strongest-unpredicting"):
+        pokes = {**dict(STRONGEST_POKES), 0xB49B: int(spec == "colossus:strongest")}
+        return ColossusEngine(tuple(pokes.items()), keys=True, seconds=180)
     if kind == "old":
         return OldEngine(True, OLD_DEPTH, nodes=int(rest))
     if kind == "oldfull":
