@@ -30,6 +30,8 @@ CENTRE_OF = (88, 104, 0, 0, 0, 0, 104, 104)     # as in gen_tables.c
 TABLE_BYTES = 8192 - 8000 + 4 * 256 + 6 * 128   # what the present net leaves for products
 MOST_OVERFLOWS = 11                             # check_overflows
 PAWN = 0
+ONE_VIEW = ((0, 0),)
+EITHER_VIEW = ((0, 0), (0, 7), (7, 0), (7, 7))  # of a curve net: who sees the files exchanged
 
 
 def high_byte_changes(weights, data):
@@ -106,10 +108,10 @@ def arrange(weights, data):
             return arranged, order
 
 
-def cells(owner, kind, square):
+def cells(owner, kind, square, view):
     """The 16 weights of a row of gen_tables.c: (inputs, units)."""
-    inputs = np.repeat([owner * 384 + kind * 64 + square,
-                        (1 - owner) * 384 + kind * 64 + (square ^ 56)], 8)
+    inputs = np.repeat([owner * 384 + kind * 64 + (square ^ view[0]),
+                        (1 - owner) * 384 + kind * 64 + (square ^ 56 ^ view[1])], 8)
     return inputs, np.tile(np.arange(8), 2)
 
 
@@ -131,15 +133,16 @@ def overflows(change, gone):
     return (change != as_byte(change)).astype(int) + (rest != as_byte(rest))
 
 
-def repair(weights):
+def repair(weights, views=ONE_VIEW):
     """Returns the weights with no more than MOST_OVERFLOWS in a promotion, and how many units of
     weight that moved. Each step makes the smallest move that saves the worst promotion one."""
     w, moved = weights.weight.astype(int), 0
     shifts = np.array(sorted(range(-254, 255), key=abs))
     while True:
         worst = MOST_OVERFLOWS
-        for kind, start, to, taken in promotions():
-            new, old, gone = cells(0, kind, to), cells(0, PAWN, start), cells(1, taken, to)
+        for (kind, start, to, taken), view in itertools.product(promotions(), views):
+            new, old, gone = (cells(0, kind, to, view), cells(0, PAWN, start, view),
+                              cells(1, taken, to, view))
             count = overflows(w[new] - w[old], w[gone])
             if count.sum() > worst:
                 worst, found = count.sum(), (new, old, w[new] - w[old], w[gone], count)

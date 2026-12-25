@@ -29,6 +29,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dataset  # noqa: E402
+import port_net  # noqa: E402
 from fit_hand import SPLIT_SEED, contested, log_loss, replace_file, sigmoid, targets  # noqa: E402
 
 SCALE = 225
@@ -240,10 +241,11 @@ def main():
             print(f"epoch {epoch + 1}: validation loss {loss(values, *parts[1]):.5f}", flush=True)
 
     values = train(*parts[0], args.epochs, args.batch, args.rate, args.seed, args.penalty, report)
-    weights = quantise(values)
+    weights, moved = port_net.repair(quantise(values), port_net.EITHER_VIEW)
     integer = log_loss(sigmoid(evaluate(weights, parts[1][0]) / SCALE), parts[1][1])
     result = (f"{len(parts[0][0])} training positions; {len(parts[1][0])} validation positions, "
-              f"loss {loss(values, *parts[1]):.5f}, as integers {integer:.5f}; scale {SCALE}")
+              f"loss {loss(values, *parts[1]):.5f}, as integers {integer:.5f}; scale {SCALE}; "
+              f"weights moved by {moved} for the 6502")
     print(result)
     replace_file(args.out, header(weights, [
         args.note, "Command, in core/: python3 train/fit_curve.py " + shlex.join(sys.argv[1:]),

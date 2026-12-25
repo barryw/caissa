@@ -10,6 +10,7 @@ from test_perft import CORE
 sys.path.insert(0, str(CORE / "train"))
 import dataset  # noqa: E402
 import fit_curve  # noqa: E402
+import port_net  # noqa: E402
 import tune_net  # noqa: E402
 
 MODEL = CORE / "build" / "curve" / "model"
@@ -92,3 +93,9 @@ def test_tuning_plays_the_curves():
                              half=np.zeros_like(weights.half))
     assert duel.play(2, 10, 200, weights, blind)[0] == 20
     duel.close()
+
+
+def test_every_promotion_fits_the_log_of_an_update():
+    """In all four views: each side may see the files exchanged."""
+    weights = fit_curve.read_header(CORE / "model" / "curve_weights.h")
+    assert port_net.repair(weights, port_net.EITHER_VIEW)[1] == 0

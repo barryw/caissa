@@ -23,6 +23,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fit_curve  # noqa: E402
 import fit_net  # noqa: E402
+import port_net  # noqa: E402
 
 CORE = Path(__file__).resolve().parents[1]
 WORKERS = 8
@@ -131,6 +132,8 @@ def main():
 
     fit = fit_curve if "WHOLE" in args.net.read_text() else fit_net
     weights = tune(fit.read_header(args.net), args.games, args.nodes, args.seed, report)
+    if fit is fit_curve:        # port_net.py does it for the others
+        weights, _ = port_net.repair(weights, port_net.EITHER_VIEW)
     comment = fit.read_comment(args.net) + [
         "Then, in core/: python3 train/tune_net.py " + shlex.join(sys.argv[1:])]
     fit_net.replace_file(args.out, fit.header(weights, comment))
