@@ -2266,21 +2266,37 @@ The core plays as before: `test-exact` finds no difference to the model, and the
 | | Bytes | |
 |---|---|---|
 | before, after the small points of the review of the speed work | 13,710 | 626 free |
-| **now** | **14,116** | **220 free**: 205 in one piece before the tables, 15 behind them |
+| **now**, after the review | **14,123** | **213 free**: 198 in one piece before the tables, 15 behind them |
 
-**406 bytes for all of it**, 401 more than the 13,715 of the entry before. `make` 77 with what the calls have in common for their end, `take_back` 71, `legal` and `state`, which are one routine, 243, the log's address and the writing of a move 44, the entries for a new position 56, the text 243, `load_start` 469.
+**413 bytes for all of it**, 408 more than the 13,715 of the entry before. `make` 77 with what the calls have in common for their end, `take_back` 78, `legal` and `state`, which are one routine, 243, the log's address and the writing of a move 44, the entries for a new position 56, the text 243, `load_start` 469.
 Working memory: 59 bytes free of 4,096. The position a game began with is stored there as the 70 bytes that `set_board` takes.
 
-| Cycles, at most | | |
-|---|---|---|
-| take-back after 300 half-moves, with a callback of 16 cycles | 1,498,405 | about 1.5 s on a C64; it grows with the game, 4,000 to 5,000 a half-move |
-| between two calls of the callback in it | 47,946 | of 50,000: from the start to the first move played again, in 6,000 crowded positions made for it |
-| `make` | 33,626 | |
-| `legal`, `state` | 23,321 | |
+Only `search` and `take_back` ask the callback, and only for them hold the 50,000 cycles. The other calls have no limit; `core_sim` fails if one takes more than the bound here, which is a little over the most measured. **All of these are the most measured, none is proved.**
+
+| Cycles | Most measured | Bound | |
+|---|---|---|---|
+| take-back after 300 half-moves | 1,502,040 | | about 1.5 s on a C64; it grows with the game |
+| between two calls of the callback in a take-back, the ways in and out too | 26,612 | 50,000 | one move in the log, position A; 25,040 in 6,000 crowded positions made by chance (worst: B), 24,386 in the 200 games |
+| `legal`, `state` | 56,661 | 57,000 | position C, 166 legal moves, found by the review; 56,404 in D; 23,321 in the 6,000 |
+| `make` | 33,626 | 34,000 | in the 200 games |
+| `init` | 30,220 | 31,000 | |
+| `set_board` | 27,183 | 28,000 | in the review |
+| `set_fen` | 30,991 | | a crowded position (E) |
+| `set_fen`, numbers with many zeros in front | 90,211 | 91,000 | 254 characters, 310 cycles for each 0; 82,146 with a clock of 200 digits |
+
+    A  1bq2Q1R/2PRPn1r/Q1K5/B4qQq/1r4pP/NB1N1Rq1/Qq1qq1q1/1b1Qn1k1 b q h3 0 1
+    B  RQ1r1b2/P2B1PP1/nbpp2KP/n3p3/3N1P2/1ppRP1PP/2pp3p/B1kr1Nq1 b - - 0 1
+    C  NBRNqNqR/b1q4B/b6K/Q4q1N/q6q/2q4N/2krqRqR/Rr3Nnn b KQq c3 0 1
+    D  NkqR1q1R/r6N/1q4qB/B3q2N/q5qb/1q5N/3q3Q/RRr1NbnK b Q h3 0 1
+    E  r1Q1k2r/P1B1qn1p/1BPP1P1b/1p2p1N1/1PP2pP1/1N2p2p/p1b1p1P1/Rn2K2R b KQkq - 0 1
+
+A, C and D come from the review of this work, which climbed from position to position by the cycles; in A every legal move is made and taken back. The 6,000 are seeded chance: both kings and up to 30 other men, 16 pawns first, put on random empty squares; every second one with kings and rooks at home and their rights.
+
+**Corrected by the review**: this entry said 23,321 for `legal` and `state` "at most", which was only the most of positions made by chance. And a take-back of the only move in the log did not call the callback at all, 50,123 cycles in A. `take_back` calls it now once for each move of the log, first between `load_start` and `eval_reset`. That cost 7 bytes; the longest gap was 47,946 before, or 48,045 in the review.
 
 Stack of the calls 27 bytes at most, of the search 29 as before. Zero page as before.
 
-**Cycles a node**: 3,427.8 against 3,427.5 of the commit before, in 250 of the positions of `test-exact` at 4,100 nodes: 0.3 more, 0.01%. The likely cause is the count of the pieces against a bare king, which is a subroutine now because `state` needs it too; not looked into. `core-speed` after 13,900,000 cycles: mean 4,114 nodes, 4,115 before.
+**Cycles a node**: 3,427.8 against 3,427.5 of the commit before, in 250 of the positions of `test-exact` at 4,100 nodes: 0.3 more, 0.01%. The cause, confirmed by the review from the totals of the routines: `count_pieces`, the count against a bare king, is a subroutine now because `state` needs it too, and costs `evaluate` 0.29 cycles a node. In 250 positions of the review it was 3,442.66 against 3,442.56, and 3,442.67 before this task, so nothing is lost against that. Kept: in line it would take about 30 bytes more. `core-speed` after 13,900,000 cycles: mean 4,114 nodes, 4,115 before.
 The longest searches that are stopped before they know a legal move take 274,911, 111,046 and 313,888 cycles, 5 more than before.
 
 **Tests**: `test_embed.py` plays seeded random games and asks after each half-move for the legal moves and the state, which python-chess says too, then takes back every move. In the suite 31 games of up to 130 half-moves; in `test-exact` 200 of up to 300, 53,533 moves. `core_sim --host` tests the rest: the log full, absent and exactly full, the flags, 2,400 boards made by chance against what the model says of the same as a text.
