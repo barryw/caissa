@@ -134,7 +134,7 @@ search_root:
         lda #>storage_from
         sta end+1
         sta seen                        ; nothing is known: it is over WAITS_CAPTURE
-        jmp open
+        jmp open_look
 
 root_done:                              ; X = 0
         lda best_from
@@ -212,7 +212,7 @@ finish:
         rts
 
 ; Takes back the move or pass searched at the ply before. Out: X = ply; checker. Changes
-; A, Y, V, scratch.
+; A, Y, V, scratch. not_above and raise do the same in line.
 take_back:
         ldx ply
         lda node_try-1,x
@@ -527,21 +527,15 @@ open_child:
         sbc node_alpha_high-1,x
         sta beta+1
         ldy node_depth-1,x
-        beq 2f
+        beq open_leaf
         lda checker
         bpl 1f
         dey
         lda node_try-1,x
-        and #REDUCED
-        beq 2f
-        dey
-        bpl 2f                          ; always
-1:      lda node_try-1,x                ; a check costs no depth
-        and #NARROW
-        sta node_try-1,x
+        asl
+        bmi 3f                          ; REDUCED
 2:      sty depth
-        lda node_try-1,x
-        beq open_wide
+        beq open_wide                   ; node_try is 0
         ldy beta                        ; alpha = beta - 1
         lda beta+1
         cpy #1
@@ -550,6 +544,14 @@ open_child:
         sty alpha
         sta alpha+1
         jmp open
+1:      lda node_try-1,x                ; a check costs no depth
+        and #NARROW
+        sta node_try-1,x
+        bpl 2b                          ; always
+3:      dey                             ; from 2 or more
+        bne 2b                          ; always
+open_leaf:                              ; the last ply of depth has the whole window
+        sty depth
 open_wide:                              ; alpha = -beta of the ply before
         sec
         lda #0
@@ -559,10 +561,8 @@ open_wide:                              ; alpha = -beta of the ply before
         sbc node_beta_high-1,x
         sta alpha+1
 
-; Begins the node on the board. In: alpha, beta, depth, checker, end, ply.
+; Begins the node on the board. In: alpha, beta, depth, checker, end; X = ply, over 0.
 open:
-        ldx ply
-        beq open_look
         lda reversibles,x
         cmp #4
         bcc 3f
@@ -949,6 +949,12 @@ store:                                  ; A = bound, X = ply
 root_ended:
         jmp root_done
 
+; The checker of the ply before again. In: X = ply.
+        .macro checker_back
+        lda node_checker-1,x
+        sta checker
+        .endm
+
 ; The node on the board has the score in value: what does it mean for the ply before?
 returned:
         ldx ply
@@ -964,10 +970,53 @@ returned:
         cmp value
         lda node_alpha_high-1,x
         sbc value+1
-        bcs not_above
+        bcc above
+        checker_back
+        lda node_try-1,x
+        bmi pass_back
+        jsr unmake
+        ldx ply
+        lda node_best_low,x
+        cmp value
+        lda node_best_high,x
+        sbc value+1
+        bcs 1f
+        lda value
+        sta node_best_low,x
+        lda value+1
+        sta node_best_high,x
+1:      txa
+        beq 2f
+; The node goes on with the next move: end and losing are again its own.
+go_on:                                  ; X = ply
+        lda node_losing_low,x
+        sta losing
+        lda node_losing_high,x
+        sta losing+1
+        lda node_end_low,x
+        sta end
+        lda node_end_high,x
+        sta end+1
+        jmp next_known
+pass_back:
+        jsr unmake_null
+        ldx ply
+        bne go_on                       ; always
+; If searched again, it lost what it had won: the best is the one before.
+2:      lda node_move_from
+        sta best_from
+        lda node_move_to
+        sta best_to
+        lda node_alpha_low
+        sta best_score
+        lda node_alpha_high
+        sta best_score+1
+        bne go_on                       ; always
+
+above:
         lda node_try-1,x
         beq raise
-        bmi raise
+        bmi raise_pass
         and #REDUCED
         bne 3f
         lda value
@@ -989,60 +1038,27 @@ returned:
         jsr count_node
         jmp open_child
 
-not_above:
-        jsr take_back
-        lda node_try,x
-        bmi go_on                       ; a pass
-        lda node_best_low,x
-        cmp value
-        lda node_best_high,x
-        sbc value+1
-        bcs 1f
-        lda value
-        sta node_best_low,x
-        lda value+1
-        sta node_best_high,x
-1:      txa
-        bne go_on
-; If searched again, it lost what it had won: the best is the one before.
-        lda node_move_from
-        sta best_from
-        lda node_move_to
-        sta best_to
-        lda node_alpha_low
-        sta best_score
-        lda node_alpha_high
-        sta best_score+1
-        bne go_on                       ; always
-
-raise:
-        jsr take_back
-        lda node_try,x
-        bpl raise_move
+raise_pass:
+        checker_back
+        jsr unmake_null
+        ldx ply
         lda value                       ; a pass: its score, a mate perhaps, is not that of a move
         cmp node_beta_low,x
         lda value+1
         sbc node_beta_high,x
-        bcc go_on
+        bcc to_go_on
         lda node_beta_low,x
         sta node_best_low,x
         lda node_beta_high,x
         sta node_best_high,x
         jmp refuted
+to_go_on:
+        jmp go_on
 
-; The node goes on with the next move: end and losing are again its own.
-go_on:                                  ; X = ply
-        lda node_losing_low,x
-        sta losing
-        lda node_losing_high,x
-        sta losing+1
-        lda node_end_low,x
-        sta end
-        lda node_end_high,x
-        sta end+1
-        jmp next_known
-
-raise_move:
+raise:
+        checker_back
+        jsr unmake
+        ldx ply
         lda undo_from,x
         sta node_move_from,x
         sta mv_from
@@ -1067,7 +1083,7 @@ raise_move:
         cmp node_beta_low,x
         lda value+1
         sbc node_beta_high,x
-        bcc go_on
+        bcc to_go_on
 
 ; The move refutes the node: a quiet one is worth trying early elsewhere.
         lda node_depth,x
