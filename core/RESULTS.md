@@ -2550,3 +2550,16 @@ What can be used of it does not rest on who won:
 2. **Late on its clock is no loss for Stockfish.** The clock is there to give it the time of the calibration. It is set to 0 and gets its increment; every such move is logged with the ms and counted in the report.
 
 The trial is not played again. All other rules stand.
+
+### Step 1 of the core, and the levels of step 2
+
+Each match once, 40 games, 4 workers, no fault, no opening replaced, Stockfish never late, 364 to 403 nodes/ms: not starved.
+
+| `UCI_Elo` | Openings | W | D | L | Score | 95%, by pairs |
+|---|---|---|---|---|---|---|
+| 1800 | 100 to 119 | 25 | 0 | 15 | 62.5% | 46.8% to 78.2% |
+| 2000 | 120 to 139 | 13 | 2 | 25 | 35.0% | 20.2% to 49.8% |
+| 2200 | 140 to 159 | 9 | 2 | 29 | 25.0% | 12.2% to 37.8% |
+| 2400 | 160 to 179 | 9 | 1 | 30 | 23.8% | 11.7% to 35.8% |
+
+50% lies between 1800 and 2000, so step 2 is played at these. The score falls more slowly than the scale says: the four levels disagree among themselves (p = 0.014).
