@@ -2681,7 +2681,7 @@ The load is that of our 12 workers and little else; Stockfish was never late on 
 ### Limits
 
 - **The scale is a staircase**: the nominal number moves by one, the opponent only at certain points. The nominal and the measured reading differ by 67 for the core and 36 for Colossus, about as much as the interval is wide.
-- Stockfish's hardware matters more than its clock says: `beast` gives it about 3.5 times the nodes of the Mac in the same time. If more time makes it stronger, as the faulty trial hints, both ratings would be higher on a slower machine. This was not measured cleanly.
+- Stockfish's hardware matters more than its clock says: `beast` gives it about 3.5 times the nodes of the Mac in the same time. More time makes it stronger, as the clean trial in the last entry shows (+53 for ten times the time, +8 to +99), so both ratings would come out somewhat higher on a slower machine: some 30 on the Mac, if the effect grows with the logarithm.
 - The scale was fitted in January 2023 with the Stockfish of that time. Whether it still holds for version 19 was not checked by us, and nothing was found about it.
 - The openings are random moves, balanced by Stockfish. No book on either side.
 - Stockfish's choice is random and seeded by the clock: the matches can be repeated only as a whole, not game by game.
@@ -2700,3 +2700,16 @@ The trial of the rating was invalid: a starved machine, 30 games lost on time. I
 - **Reading**: score of the long side, 95% by pairs. All above 50%: more time makes this level stronger. All below: weaker. If it holds 50%: no effect shown, and the ends of the interval say how large one may still be.
 - What it says of the machines: `beast` gave Stockfish about 3.5 times the nodes of the Mac, the trial gives 10 times the time. If the effect grows with the logarithm of the time, 3.5 times is 0.54 of the Elo measured here; that is an assumption.
 - **No rating is changed by it**, whatever comes out.
+
+### The result: more time makes it stronger
+
+Played once, `core/build/rating/trial2`, and valid by the rule: 200 games, no crash, illegal move or replaced opening, 1,363 nodes/ms for the long side and 1,421 for the short one, never late. Load 0.3 to 14.1, median 12.4.
+
+**`stockfish:2000` with ten times the time: +107 =16 -77, 57.5% (51.1% to 63.9% by pairs, 50.6% to 64.1% Wilson), about +53 Elo (+8 to +99).** As White 49-6-45, as Black 58-10-32. It used 162.9 s a game against 16.3 s, and 4.63 million nodes a move against 0.48 million.
+
+The interval lies above 50%, so the time matters at a set UCI_Elo, though the move is chosen at depth 5 within milliseconds. The likely way is the hash table and the statistics that the longer search leaves for the next move; that was not tested by itself.
+
+- **120 s + 1 s was the right choice**: a shorter time would have given a weaker opponent and too high a rating.
+- **The machine matters**: 3.5 times the nodes are worth about 29 Elo (4 to 54) if the effect grows with the logarithm of the time. By that much the ratings on `beast` would be lower than on the Mac. No rating is changed.
+- The makers name a time but no machine, so it stays open which speed is the right one.
+- 144 of the 200 games ended by the material rule, 77 of 107 wins of the long side and 67 of 77 of the short one.
