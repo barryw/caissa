@@ -217,7 +217,8 @@ def test_colossus_long_pokes_the_time_control(monkeypatch):
     monkeypatch.setattr(engines, "ColossusGame",
                         lambda opening, pokes, **_: seen.setdefault("pokes", dict(pokes)))
     engines.make_engine("colossus:long").new_game([])
-    assert seen["pokes"] == {0xB468: 0, 0xB469: 45, 0xB46A: 0, 0xB46E: 45, 0xB46F: 0}
+    assert seen["pokes"] == {0xB468: 0, 0xB469: 45, 0xB46A: 0, 0xB46B: 0, 0xB46C: 45, 0xB46D: 0,
+                             0xB46E: 45, 0xB46F: 0}
 
 
 def test_colossus_at_its_strongest(monkeypatch):
@@ -571,7 +572,9 @@ def make_fake(spec):    # by name, for worker processes
             "late": lambda: Stalls(OPENINGS[18:24])}[spec]()
 
 
-def decided(tmp_path, b, workers, a="slow", **kwargs):
+def decided(tmp_path, b, workers, a=None, **kwargs):
+    # With one worker no pair can overtake another: there the wait would test nothing.
+    a = a or ("slow" if workers > 1 else "hunter")
     r = run_match.run_match(a, b, OPENINGS, 0, workers=workers, make=make_fake,
                             out=tmp_path / str(workers), **kwargs)
     return r, {k: r[k] for k in ("w", "d", "l", "sprt", "void", "openings_used", "replaced",

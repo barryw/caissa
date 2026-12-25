@@ -264,8 +264,8 @@ def test_retyping_is_counted_and_not_charged_to_colossus(monkeypatch):
 STRONGEST = engines.STRONGEST_POKES
 
 
-def test_the_menu_writes_what_strongest_pokes(game):
-    """Shift-T, Return for average mode, then 3 minutes and 0 seconds; Shift-Q shows book and prediction."""
+def test_the_menu_writes_what_strongest_and_long_poke(game):
+    """Shift-T, Return for average mode, then minutes and seconds; Shift-Q shows book and prediction."""
     g = game([], pokes=((0xB407, 1), (0xB49B, 1)))
     down, up, enter = 0x11, 0x91, 0x0D
 
@@ -275,7 +275,10 @@ def test_the_menu_writes_what_strongest_pokes(game):
             g._col.poke(0x00C6, [1])
             g._col.run(1_000_000)
 
-    press(0xD4, enter, up, up, up, enter, *[down] * 10, enter)
+    press(0xD4, enter, enter, *[up] * 35, enter)        # from 0:10 to 0:45
+    assert {a: g._col.mem(a, 1)[0] for a, _ in engines.LONG_POKES} == dict(engines.LONG_POKES)
+    assert {a for a, _ in engines.LONG_POKES} == set(range(0xB468, 0xB470))
+    press(0xD4, enter, up, up, up, enter, *[down] * 45, enter)
     assert {a: g._col.mem(a, 1)[0] for a, _ in STRONGEST} == dict(STRONGEST)
     press(0xD1, up, enter)
     assert (g._col.mem(0xB407, 1), g._col.mem(0xB49B, 1)) == ([0], [1])
@@ -309,6 +312,50 @@ def test_it_thinks_on_our_time_and_a_right_guess_is_used(game):
     assert int(logs[0]["cycles"]) < int(logs[1]["cycles"])
     assert 0 < int(logs[1]["entry"]) < int(logs[1]["cycles"])
     assert int(logs[0]["positions"]) > int(logs[1]["positions"])
+
+
+def test_strongest_runs_for_as_long_as_our_move_took(monkeypatch):
+    """At 2 s a move SETTLE_CYCLES alone are enough for all its thinking, so the cycles are counted."""
+    class FirstKey(Exception):
+        pass
+
+    def press(*_, **more):
+        raise FirstKey
+    engine = engines.make_engine("colossus:strongest")
+    try:
+        engine.new_game(["e2e4", "e7e5"])
+        engine.go()                                     # from its book
+        col, ran = engine.game._col, []
+        run = col.run
+        monkeypatch.setattr(col, "run", lambda cycles: (ran.append(cycles), run(cycles)))
+        monkeypatch.setattr(col, "press", press)
+        engine.push("a7a6", 30_000_000)
+        with pytest.raises(FirstKey):
+            engine.go()
+        assert sum(ran) == 30_000_000 - colossus.SETTLE_CYCLES == 20_000_000
+    finally:
+        engine.close()
+
+
+def test_the_log_has_the_cycles_it_really_had(game):
+    """None before its first move; never less than SETTLE_CYCLES later, however fast we were."""
+    g = game(["e2e4"], pokes=quick(), keys=True)
+    g.reply()
+    g.push("g1f3", 1_000)
+    g.reply()
+    late = game([], pokes=quick(), keys=True)
+    late.push("e2e4", 30_000_000)
+    late.reply()
+    assert [x.split()[-1] for x in g.log + late.log] == ["0", "10000000", "0"]
+
+
+def test_a_best_line_is_no_reply_when_the_boards_are_compared(monkeypatch):
+    monkeypatch.setattr(colossus, "require_files", lambda *_: None)
+    monkeypatch.setattr(colossus, "KeyedColossus", SettledWithoutEntering)
+    g = ColossusGame([], keys=True)
+    with pytest.raises(colossus.ColossusStall, match="stands still.*e2e4"):
+        g.reply()
+    assert not g.board.move_stack and g.best_line == 0
 
 
 def test_a_wrong_guess_as_black_keeps_the_boards_together(game):

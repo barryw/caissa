@@ -23,8 +23,10 @@ OLD_DEPTH = 6           # no effect: cref searches to depth 64 when given a node
 MOVE_TIMEOUT = 600      # seconds; a hung engine counts as crashed
 # $B468..$B46F time control for colossus:long. The default level has 10 in
 # $B469/$B46E (about 14M cycles a move); 45 gives a median of about 54M.
-# The menu would write 45 to $B46C too, the time after move 60, which stays at 10 s here.
-LONG_POKES = ((0xB468, 0), (0xB469, 45), (0xB46A, 0), (0xB46E, 45), (0xB46F, 0))
+# These are the bytes its menu writes for 45 s. Matches up to 2026-12-24 (core/build/task11) were
+# played without $B46B to $B46D, so with 10 s a move after move 60: see RESULTS.md, 2026-12-25.
+LONG_POKES = ((0xB468, 0), (0xB469, 45), (0xB46A, 0), (0xB46B, 0), (0xB46C, 45), (0xB46D, 0),
+              (0xB46E, 45), (0xB46F, 0))
 
 # What its menu writes for 180 s a move, its book on, thinking on our time: test_colossus.py.
 # Seconds, minutes and hours for the first 60 moves, for the next 60, then minutes and hours.

@@ -153,6 +153,7 @@ class ColossusGame:
         self.static = max(STATIC_CYCLES, STATIC_CYCLES * seconds // 10)
         self.log: list[str] = []    # one line for each reply, see reply()
         self._thinking = 0          # cycles our pending move took
+        self._ran = 0               # cycles run on our time since Colossus's last move
         self._turned = False        # the board is drawn with Black at the bottom
         self.retypes = 0        # keys Colossus dropped
         self.best_line = 0      # replies taken from the best line
@@ -233,22 +234,28 @@ class ColossusGame:
         self._pending = uci
         self._thinking = cycles
 
+    def _run_on_our_time(self, cycles: int) -> None:
+        self._col.run(cycles)
+        self._ran += cycles
+
     def reply(self) -> tuple[chess.Move, int]:
         """Colossus's move (also pushed on self.board) and the cycles it used.
 
         If Colossus has moved before, it first runs on for as long as our move took: it may
         think then, and that is not in the cycles. The log says which move it assumed at the
-        end of that, "-" for none, how many of the cycles went by until our move was listed, and what it showed of its search when it replied."""
+        end of that, "-" for none, how many of the cycles went by until our move was listed,
+        what it showed of its search when it replied, and as "think" the cycles really run on
+        our time: 0 before its first move, SETTLE_CYCLES at the least later."""
         spent, entry, assumed = 0, 0, None
         if self._pending:
             if self.keys and self._colour is not None:
-                # SETTLE_CYCLES of our time have passed since its last move.
-                self._col.run(max(0, self._thinking - SETTLE_CYCLES))
+                self._run_on_our_time(max(0, self._thinking - self._ran))
                 assumed = self.assumed()
             spent = entry = self._enter(self._pending, self.board.ply())
             self._pending = None
         elif self._colour is not None:
             raise ValueError("reply() twice without push()")
+        ran, self._ran = self._ran, 0
         if self._colour is None:
             self._colour = self.board.turn
             self._turned = not self.board.move_stack    # beginning a game as White turns the board
@@ -272,11 +279,11 @@ class ColossusGame:
                 # What it shows of its search is soon that of the next one.
                 shown = re.search(r"Lookahead=\s*(\d+)\s+Positions=\s*(\d+)", before or screen)
                 depth, count = map(int, shown.groups()) if shown else (0, 0)
-                self._col.run(SETTLE_CYCLES)
+                self._run_on_our_time(SETTLE_CYCLES)
                 screen = self._col.read_screen()
                 move = self._commit(parse_moves(screen)[ply], screen)
                 self.log.append(f"move {move.uci()} cycles {spent} entry {entry} positions {count} "
-                                f"depth {depth} assumed {assumed or '-'} think {self._thinking}")
+                                f"depth {depth} assumed {assumed or '-'} think {ran}")
                 if self.keys and self.read_board() != self.board.board_fen():
                     raise ColossusStall(f"Colossus's board {self.read_board()} is not "
                                         f"{self.board.board_fen()}\n{screen}")
@@ -286,6 +293,11 @@ class ColossusGame:
                 positions, changed_at = shown[1], spent
             elif shown and int(positions) and spent - changed_at >= self.static:
                 best = self._col.pondered_move(screen)
+                if best and self.keys:
+                    # Not a reply here: it is not on Colossus's board, so that cannot be compared,
+                    # and Colossus may never make it (seen where it hangs, RESULTS.md).
+                    raise ColossusStall(f"its search stands still at ply {ply}, best line {best}, "
+                                        f"no move listed\n{screen}")
                 if best:
                     self._unconfirmed = (ply, best)
                     self.best_line += 1
