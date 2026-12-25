@@ -600,9 +600,31 @@ open_look:
 ; mv_from and mv_code hold the hash move, or 0.
 open_static:
         lda depth
-        bne 1f
-        jmp open_quiescence
-1:      ldx ply
+        bne open_deep
+        lda checker
+        bpl to_plain
+        jsr evaluate
+        sta value
+        stx value+1
+        cmp beta
+        txa
+        sbc beta+1
+        bcc 2f
+        jmp cut
+2:      lda alpha
+        cmp value
+        lda alpha+1
+        sbc value+1
+        bcs 1f
+        lda value
+        sta alpha
+        lda value+1
+        sta alpha+1
+1:      lda #QUIESCENT
+        ldx value+1                     ; the best score
+        jmp open_stage
+open_deep:
+        ldx ply
         bne 1f
         lda best_from                   ; the best of the iteration before
         ora best_to
@@ -643,7 +665,9 @@ to_plain:
         sbc beta+1
         bcc 1f
         lda trial                       ; so far above beta that it will stay there
-        jmp known
+        sta value
+        stx value+1
+        jmp cut
 1:      cpy #2
         bcc open_plain
         ldx ply
@@ -729,28 +753,6 @@ open_moves:                             ; Y = stage, A = node_flags = 0
         sta node_stage,x
         jmp next_stage
 
-open_quiescence:
-        lda checker
-        bpl open_plain
-        jsr evaluate
-        sta value
-        stx value+1
-        cmp beta
-        txa
-        sbc beta+1
-        bcs to_returned
-        lda alpha
-        cmp value
-        lda alpha+1
-        sbc value+1
-        bcs 1f
-        lda value
-        sta alpha
-        lda value+1
-        sta alpha+1
-1:      lda #QUIESCENT
-        ldx value+1                     ; the best score
-        jmp open_stage
 to_returned:
         jmp returned
 
@@ -781,8 +783,8 @@ table_clock:
         cmp beta
         lda value+1
         sbc beta+1
-        bcs to_returned
-        bcc 4f                          ; always
+        bcc 4f
+        jmp cut
 3:      lda alpha                       ; a bound above
         cmp value
         lda alpha+1
@@ -966,6 +968,18 @@ root_ended:
         sta checker
         .endm
 
+; The same if it is known not to be below beta: that is no better than alpha for the ply before. X need not be ply.
+cut:
+        ldx ply
+        sec
+        lda #0
+        sbc value
+        sta value
+        lda #0
+        sbc value+1
+        sta value+1
+        jmp not_above
+
 ; The node on the board has the score in value: what does it mean for the ply before?
 returned:
         ldx ply
@@ -982,6 +996,7 @@ returned:
         lda node_alpha_high-1,x
         sbc value+1
         bcc above
+not_above:
         checker_back
         lda node_try-1,x
         bmi pass_back
