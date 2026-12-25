@@ -13,10 +13,11 @@
  *     position startpos|fen FEN [moves MOVE...]  moves as in e2e4, a7a8q
  *     option NAME VALUE                          VALUE is an integer
  *     go nodes N [depth D]                       N may be 0, no limit, if D is given
+ *     hash                                       of the position, for the opening book
  *     quit                                       as does the end of input
  *
- * Only go answers, with one line: move MOVE score CP nodes N depth D. The move
- * is 0000 when there is no legal move. Anything else on input is an error: a
+ * go answers with one line, move MOVE score CP nodes N depth D, and hash with hash and 8 hex digits; the
+ * others do not answer. The move is 0000 when there is no legal move. Anything else on input is an error: a
  * message on standard error and exit status 1, never a guess at the meaning.
  */
 #define _POSIX_C_SOURCE 200809L   /* getline */
@@ -210,6 +211,10 @@ static int run_protocol(void)
         else if (!strncmp(line, "position ", 9)) read_position(&p, line + 9);
         else if (!strncmp(line, "option ", 7)) read_option(line + 7);
         else if (!strncmp(line, "go ", 3)) go(&p, line + 3);
+        else if (!strcmp(line, "hash")) {
+            printf("hash %08lx\n", (unsigned long)p.hash);
+            if (fflush(stdout)) fail("cannot write the answer");
+        }
         else fail("unknown command: %s", line);
     }
     if (ferror(stdin)) fail("cannot read the input");

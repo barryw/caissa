@@ -76,7 +76,8 @@ $(B)/kernel.size: $(B)/kernel.elf
 	$(MOS)/llvm-size -A $< > $@.tmp && mv $@.tmp $@
 
 # The 6502 core: build/6502/core.bin and core.sym. BASE, WORK, TT and ZP place it (numbers as
-# 0x2000), TT_KB is 0, 2 or 4, and BOOK=1 will add the opening book.
+# 0x2000), TT_KB is 0, 2 or 4, and BOOK=1 adds the opening book, 6502/book.bin,
+# which train/make_book.py makes.
 #   make core-image build/6502/shadow
 #   build/6502/shadow build/6502/core 6502/timing/positions.txt 1750
 BASE := 0x2000
@@ -89,7 +90,7 @@ STORAGE_MOVES := 448
 ASM := 6502
 IMAGE := build/6502
 CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
-CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen tables)
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen book tables)
 
 .PHONY: core-image FORCE
 core-image: $(IMAGE)/core.bin
@@ -110,6 +111,7 @@ $(IMAGE)/constants.inc: $(IMAGE)/gen_tables
 
 $(IMAGE)/%.o: $(ASM)/%.s $(ASM)/layout.inc $(IMAGE)/constants.inc $(IMAGE)/variables
 	$(ASSEMBLE)
+$(IMAGE)/book.o: $(ASM)/book.bin
 $(IMAGE)/tables.o: $(IMAGE)/tables.s
 	$(ASSEMBLE)
 

@@ -76,11 +76,12 @@ def test_a_game_with_what_the_searches_before_left(image):
     both(image, lines)
 
 
-ELSEWHERE = ("BASE=0x4000", "WORK=0xC000", "TT=0x1000", "ZP=0x90")
+ELSEWHERE = ("BASE=0x4000", "WORK=0xC000", "TT=0x1000", "ZP=0x90", "BOOK=1")
 
 
 def test_the_host_interface(image, tmp_path):
-    """All that core_sim.c checks of it, see check_host: in the usual place and elsewhere, side by side."""
+    """All that core_sim.c checks of it, see check_host: in the usual place, and elsewhere with a book that
+    is not asked for, side by side."""
     def run(where, variables):
         made = make("core-image", f"IMAGE={where}", *variables)
         assert made.returncode == 0, made.stdout + made.stderr
@@ -100,13 +101,17 @@ def test_texts_of_positions(image, tmp_path):
     assert texts > 200 and taken > 100 and made == 40 * texts and made_taken > 100
 
 
-@pytest.mark.parametrize("call", [0, CALL])
-def test_the_stop_flag_does_not_wait(image, call):
-    """From the call to the return, and with the node limit of real play."""
+def test_the_stop_flag_does_not_wait(image):
+    """From the call to the return, and with the node limit of real play; with a callback and without, side by
+    side, and the lines in two parts."""
     lines = [*PAWNS, *CROWDED, MOST_MOVES]
-    result = compare(image, lines, str(NODES), f"stop{call}", 0xAA, call=call)
-    agrees(result, len(lines))
-    assert int(re.search(r"polls (\d+)", result.stdout)[1]) <= 50000
+    jobs = [(lines[part::2], call) for part in range(2) for call in (0, CALL)]
+    with ThreadPoolExecutor() as pool:
+        results = pool.map(lambda i: compare(image, jobs[i][0], str(NODES), f"stop{i}", 0xAA, call=jobs[i][1]),
+                           range(len(jobs)))
+        for (some, _), result in zip(jobs, results):
+            agrees(result, len(some))
+            assert int(re.search(r"polls (\d+)", result.stdout)[1]) <= 50000
 
 
 @pytest.mark.parametrize("position", [POSITIONS[1], PAWNS[0], CROWDED[0], MOST_MOVES])

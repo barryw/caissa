@@ -16,6 +16,8 @@
  *   core_sim IMAGE --host                   what the interface promises, but for the play
  *   core_sim IMAGE --games FILE             games with what legal and state must say, and every move taken back:
  *                                           see play_games
+ *   core_sim IMAGE --book N                 an image with BOOK=1: every entry of the book, every Nth position a
+ *                                           move behind it, and entries that are of no use: see check_book
  *
  * IMAGE.bin and IMAGE.sym are the linked core and its symbols. An answer has the cycles of the
  * search, from the host's JSR to the RTS. A position line that goes on from the last one plays only its new
@@ -37,6 +39,9 @@
  * --compare sets a time that does not run out. The callback leaves junk in A, X, Y and the flags, but A = 0
  * and the time where the search wants it. Its own cycles count as the search's, but not in the time between
  * two calls.
+ *
+ * The environment variable FLAGS=N is what the host has in FLAGS; without it 0, no book. --compare with the book
+ * stops at a position that is in it, for there the model searches.
  *
  * A search that is told to end may go on until it knows a legal move, however long that takes; it is an error if
  * it plays another move after the next look at the stop flag, or returns more than 100,000 cycles after both.
@@ -70,7 +75,7 @@ static void at_step(void);
 /* The host's side of the interface, on purpose not taken from the symbols: entries of the jump table and
  * places of the parameter block, both from the image's start. */
 enum { INIT = 0x00, SET_FEN = 0x03, SET_BOARD = 0x06, MAKE_MOVE = 0x09, TAKE_BACK = 0x0C, LEGAL = 0x0F,
-       STATE = 0x12, SEARCH = 0x15, STOP = 0x18, NAME = 0x20, STATUS = 0x40, IN = 0x42, MOVE = 0x44,
+       STATE = 0x12, SEARCH = 0x15, STOP = 0x18, NAME = 0x20, STATUS = 0x40, FLAGS_AT = 0x41, IN = 0x42, MOVE = 0x44,
        JIFFIES = 0x46, NODES = 0x48, DEPTH = 0x4C, CALLBACK = 0x4D, LOG = 0x4F, LOG_MAX = 0x51, BEST = 0x53,
        SCORE = 0x55, NODES_DONE = 0x57, DEPTH_DONE = 0x5B, GAME_STATE = 0x5C, COUNT = 0x5D, LIST = 0x5E,
        LOG_COUNT = 0x60, STOPPED = 0x62, VALID = 0x63, PARAMETERS_END = 0x80 };
@@ -545,6 +550,7 @@ static void spoil(const Position *p)
     cpu.mem[at.other_search] = other;
     exchange();
     load_state(p);
+    cpu.mem[at.checker] = in_check(p) ? NONE : p->list_sq[p->side][0];     /* a call finds out anew: this is wrong */
     exchange();
 }
 
@@ -892,7 +898,7 @@ static void check_identity(void)
     CHECK(!memcmp(name, "CAISSA\1", 7));
     CHECK((name[7] | name[8] << 8) == at.work && (name[9] | name[10] << 8) == at.table_first);
     CHECK(name[11] == TT_ENTRIES / 32 && name[12] == at.zp);
-    CHECK((name[13] | name[14] << 8) == symbol("eval_end") - image_start);
+    CHECK((name[13] | name[14] << 8) == symbol("load_end") - image_start);
     for (int i = 0; i < 9; i++) CHECK(cpu.mem[image_start + 3 * i] == 0x4C);
 }
 
@@ -1593,14 +1599,214 @@ static void check_host(void)
     print_calls();
 }
 
+/* ---- the opening book ---- */
+
+enum { BOOK_ENTRY = 5, BOOK_MOST = 409 };   /* an entry: hash bits 8 to 31, low byte first, and the move */
+
+static struct {
+    uint8_t *data;                  /* in the core's memory */
+    int count, met, outside, every, left_out, deepest;
+    bool seen[BOOK_MOST];
+    uint64_t most, sum, answers;    /* cycles of a search that the book answers */
+} book;
+
+static uint8_t *book_entry(int i) { return book.data + 2 + BOOK_ENTRY * i; }
+
+static int find_in_book(const Position *p)
+{
+    for (int i = 0; i < book.count; i++) {
+        const uint8_t *e = book_entry(i);
+        if ((uint32_t)(e[0] | e[1] << 8 | e[2] << 16) == p->hash >> 8) return i;
+    }
+    return -1;
+}
+
+static Move book_move(int i) { return book_entry(i)[3] | book_entry(i)[4] << 8; }
+
+/* The book answers p with m, and that leaves no trace. In turn alone, with a callback, which is asked once, and
+ * with a callback that says to stop after a stop that is there already: neither matters, and both are dropped. */
+static void must_answer(const Position *p, Move m)
+{
+    static uint8_t before[65536];
+    int how = book.answers % 3, zp = the.exchange, zp_end = the.exchange + at.zp_end - at.zp;
+    Answer a;
+
+    spoil(p);
+    if (how == 2) must_stop();
+    during.call_cycles = how ? 16 : 0;
+    during.cancel = how == 2;
+    memset(&cpu.mem[image_start + BEST], 0x77, DEPTH_DONE + 1 - BEST);
+    memcpy(before, cpu.mem, sizeof before);
+    CHECK(!search_with(4100, 0, how == 1 ? 60 : 0, &a));
+    if (a.result.best != m || a.result.score || a.result.nodes || a.result.depth) {
+        char fen[96];
+        pos_to_fen(p, fen);
+        fail("the book has %04x, the answer is %04x, score %d, nodes %lu, depth %d: %s", m, a.result.best,
+             a.result.score, (unsigned long)a.result.nodes, a.result.depth, fen);
+    }
+    CHECK(during.calls == (how ? 1 : 0) && !cpu.mem[image_start + STOPPED]);
+    for (int i = at.work; i < at.work_end; i++)
+        if (cpu.mem[i] != before[i] && (i < zp || i >= zp_end)) fail("an answer of the book changes %s", place(i));
+    if (TT_ENTRIES) CHECK(!memcmp(&cpu.mem[at.table_first], &before[at.table_first], 8 * TT_ENTRIES));
+    must_be(p, "after an answer of the book");
+    during.call_cycles = during.cancel = 0;
+    book.answers++;
+    book.sum += a.cycles;
+    if (a.cycles > book.most) book.most = a.cycles;
+}
+
+/* The search goes on as if there were no book: as the model's, from an empty table. */
+static void must_search(const Position *p, uint32_t nodes)
+{
+    Position copy = *p;
+
+    search_clear();
+    search_here(&copy, nodes, false);
+}
+
+/* From p on all that the book can meet, the core playing along: for the side with the book its move, for the other
+ * every one. Of the positions that are not in it, every so many. */
+static void walk_book(const Position *p, bool ours, int depth)
+{
+    cpu6502_t *kept = malloc(sizeof *kept);
+    Move moves[MAX_MOVES];
+    int n = 0, i = ours ? find_in_book(p) : -1;
+
+    if (!kept) fail("out of memory");
+    if (depth > book.deepest) book.deepest = depth;
+    if (!ours) n = legal_moves(p, moves);
+    else if (i < 0) must_search(p, 12);
+    else {
+        if (!is_legal(p, book_move(i))) fail("entry %d is not legal", i);
+        must_answer(p, book_move(i));
+        if (!book.seen[i]) moves[n++] = book_move(i);
+        book.met += !book.seen[i];
+        book.seen[i] = true;
+    }
+    *kept = cpu;
+    while (n--) {
+        Position next = *p;
+        pos_commit(&next, moves[n]);
+        if (!ours && find_in_book(&next) < 0) {
+            book.outside++;
+            if (++book.left_out < book.every) continue;
+            book.left_out = 0;
+        }
+        next = *p;
+        play_move(&next, moves[n]);
+        walk_book(&next, !ours, depth + 1);
+        cpu = *kept;
+    }
+    free(kept);
+}
+
+/* An entry made for a position, with one move after another: the book answers with those that are legal. */
+static void check_strange_moves(void)
+{
+    static const char *const FENS[] = { "4r1k1/8/8/8/8/5n2/4B3/4K3 w - - 0 1", "4r1k1/8/8/8/8/8/4B3/4K3 w - - 0 1",
+        "r3k2r/8/8/8/2b5/8/8/R3K2R w KQkq - 0 1", "4k3/8/8/2PpP3/8/8/8/4K3 w - d6 0 1",
+        "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1", "7k/6Q1/6K1/8/8/8/8/8 b - - 0 1" };
+    int answered = 0, refused = 0;
+
+    for (int i = 0; i < 6; i++) {
+        Move moves[MAX_MOVES + 40];
+        Position p;
+        uint8_t *entry = book_entry(book.count - 1);
+        begin(&p, FENS[i]);
+        int n = gen_captures(&p, moves);
+        n += gen_quiets(&p, moves + n);
+        moves[n++] = 0;
+        for (int k = 0; k < 20; k++) moves[n++] = chance(65536);
+        for (int k = 0; k < 3; k++) entry[k] = p.hash >> 8 * (k + 1);
+        while (n--) {
+            entry[3] = moves[n];
+            entry[4] = moves[n] >> 8;
+            if (is_legal(&p, moves[n])) must_answer(&p, moves[n]), answered++;
+            else {
+                begin(&p, FENS[i]);         /* empties the table */
+                must_search(&p, 3);
+                refused++;
+            }
+        }
+    }
+    CHECK(answered > 40 && refused > 100);
+}
+
+/* Books of other lengths: the last entry counts, the one behind it does not. */
+static void check_lengths(Position *p)
+{
+    static const int COUNTS[] = { 0, 1, 2, 255, 256, 257, 408, 409 };
+
+    memset(book_entry(0), 0, BOOK_ENTRY * BOOK_MOST);
+    for (int i = 0; i < 8; i++)
+        for (int behind = 0; behind < 2; behind++) {
+            int k = COUNTS[i] - 1 + behind;
+            if (k < 0 || k == BOOK_MOST) continue;
+            begin(p, START_FEN);
+            uint8_t *entry = book_entry(k);
+            for (int b = 0; b < 3; b++) entry[b] = p->hash >> 8 * (b + 1);
+            entry[3] = 0x14;
+            entry[4] = 0x34;
+            book.data[0] = COUNTS[i];
+            book.data[1] = COUNTS[i] >> 8;
+            if (behind) must_search(p, 3);
+            else must_answer(p, 0x3414);
+            for (int b = 0; b < 3; b++) {   /* one byte of the hash is another */
+                begin(p, START_FEN);
+                entry[b] ^= 0x10;
+                must_search(p, 3);
+                entry[b] ^= 0x10;
+            }
+            memset(entry, 0, BOOK_ENTRY);
+        }
+}
+
+static void check_book(int every)
+{
+    Position p;
+    Answer a, b;
+    uint8_t *flags = &cpu.mem[image_start + FLAGS_AT];
+
+    book.data = &cpu.mem[symbol("book")];
+    book.count = book.data[0] | book.data[1] << 8;
+    book.every = every;
+    if (book.count > BOOK_MOST) fail("a book of %d entries", book.count);
+
+    *flags = 1;
+    check_no_position();
+    /* Only bit 0 asks for the book. */
+    begin(&p, START_FEN);
+    CHECK(find_in_book(&p) >= 0);
+    *flags = 0xFE;
+    must_search(&p, 60);
+    /* A search needs a limit, whether the book knows the position or not. */
+    *flags = 0xFF;
+    begin(&p, START_FEN);
+    search_with(60, 0, 0, &a);
+    must_stop();
+    CHECK(search_with(0, 0, 0, &b) == NO_LIMIT && same(&a.result, &b.result) && !cpu.mem[image_start + STOPPED]);
+    CHECK(search_with(60, 0, 5, &b) == NO_LIMIT);
+
+    begin(&p, START_FEN);
+    walk_book(&p, true, 0);
+    walk_book(&p, false, 0);
+    printf("entries %d met %d outside %d deepest %d\n", book.count, book.met, book.outside, book.deepest);
+    printf("answers %llu cycles %llu most %llu\n", (unsigned long long)book.answers,
+           (unsigned long long)(book.sum / book.answers), (unsigned long long)book.most);
+    if (book.met != book.count) fail("the lines of the book meet %d of %d entries", book.met, book.count);
+    check_strange_moves();
+    check_lengths(&p);
+    printf("stack %u polls %llu\n", deepest, (unsigned long long)longest);
+}
+
 int main(int argc, char **argv)
 {
-    const char *text = getenv("FILL"), *call_text = getenv("CALL");
+    const char *text = getenv("FILL"), *call_text = getenv("CALL"), *flags_text = getenv("FLAGS");
     const char *mode = argc > 2 ? argv[2] : "";
 
     if (argc != 2 && !(argc == 3 && (!strcmp(mode, "--host") || !strcmp(mode, "--beside")))
-        && !(argc == 4 && !strcmp(mode, "--games")) && !(argc == 5 && (!strcmp(mode, "--compare") || !strcmp(mode, "--fen")))) {
-        fprintf(stderr, "usage: core_sim IMAGE [--beside | --host | --games FILE | --fen FILE COUNT | --compare FILE NODES[,NODES...]]\n");
+        && !(argc == 4 && (!strcmp(mode, "--games") || !strcmp(mode, "--book"))) && !(argc == 5 && (!strcmp(mode, "--compare") || !strcmp(mode, "--fen")))) {
+        fprintf(stderr, "usage: core_sim IMAGE [--beside | --host | --games FILE | --book N | --fen FILE COUNT | --compare FILE NODES[,NODES...]]\n");
         return 2;
     }
     fill = text ? strtol(text, NULL, 0) : 0xAA;
@@ -1610,6 +1816,7 @@ int main(int argc, char **argv)
     load_image(argv[1]);
     for (int i = 0; i < 2; i++) the.last[i] = cpu.mem[the.last_rank[i]];
     install_host();
+    if (flags_text) cpu.mem[image_start + FLAGS_AT] = read_integer(flags_text, 0, 255);
     cpu.write_hook = write_byte;
     cpu.read_hook = read_byte;
     during.call_cycles = call_text ? read_integer(call_text, 0, 1000000) : 0;
@@ -1617,6 +1824,7 @@ int main(int argc, char **argv)
     if (argc == 2 || beside) run_core_protocol();
     else if (!strcmp(mode, "--host")) check_host();
     else if (!strcmp(mode, "--games")) play_games(argv[3]);
+    else if (!strcmp(mode, "--book")) check_book(read_integer(argv[3], 1, 1000000));
     else if (!strcmp(mode, "--fen")) try_texts(argv[3], read_integer(argv[4], 0, 1000000));
     else compare(argv[3], argv[4]);
     return 0;

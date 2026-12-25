@@ -13,7 +13,7 @@ SECTIONS
 {
     . = BASE;
     image_start = .;
-    .text : { *(.text.front) *attack.o(.text) *(.text.gap) *moves.o(.text) *(.text.still) *(.text) *fen.o(.host) }
+    .text : { *(.text.front) *attack.o(.text) *(.text.gap) *moves.o(.text) *(.text.still) *(.text) *fen.o(.host) *(.text.book) }
     text_end = .;
     /* The tables, which begin pages, take the last ones, and the rest of the host calls what they
      * leave there. So the room that is left is in one piece, before them. */
@@ -21,14 +21,17 @@ SECTIONS
     code_end = .;
     .eval BASE + CODE_LIMIT : { *(.eval) }
     eval_end = .;
+    .book BASE + CODE_LIMIT + EVAL_LIMIT : { *(.book) }
+    load_end = BOOK ? . : eval_end;
     /DISCARD/ : { *(.comment) }
 }
 
 ASSERT(BASE % 256 == 0 && WORK % 256 == 0 && TT % 256 == 0, "BASE, WORK and TT must begin a page")
 ASSERT(TT_KB == 0 || TT_KB == 2 || TT_KB == 4, "TT_KB must be 0, 2 or 4")
-ASSERT(BOOK == 0, "BOOK=1 needs the opening book, which does not exist yet")
+ASSERT(BOOK == 0 || BOOK == 1, "BOOK must be 0 or 1")
 ASSERT(text_end <= tables_start && code_end - BASE <= CODE_LIMIT, "code and fixed tables exceed 14336 bytes")
 ASSERT(eval_end - (BASE + CODE_LIMIT) <= EVAL_LIMIT, "evaluation data exceeds 8192 bytes")
+ASSERT(BOOK == 0 || SIZEOF(.book) <= BOOK_LIMIT, "the book exceeds 2048 bytes")
 
 /* The BASIC ROM, then the I/O and the KERNAL ROM. */
 ASSERT(BASE + CODE_LIMIT <= 0xA000 || (BASE >= 0xC000 && BASE + CODE_LIMIT <= 0xD000),

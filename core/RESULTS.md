@@ -2301,3 +2301,36 @@ The longest searches that are stopped before they know a legal move take 274,911
 
 **Tests**: `test_embed.py` plays seeded random games and asks after each half-move for the legal moves and the state, which python-chess says too, then takes back every move. In the suite 31 games of up to 130 half-moves; in `test-exact` 200 of up to 300, 53,533 moves. `core_sim --host` tests the rest: the log full, absent and exactly full, the flags, 2,400 boards made by chance against what the model says of the same as a text.
 23 faults were planted in copies. 20 were noticed at once. Two showed gaps in the tests, closed now: a text with 16 squares between two strokes, and an en passant square behind the board array, where old moves can look like pawns. One is not noticed: `take_back` without its `eval_reset`. Today that changes nothing, since a move was made before and left the evaluation's log in order; the call stays, for every call that plays moves shall have it.
+
+## 2026-12-25: the opening book, from self-play
+
+An image with `BOOK=1` has `core/6502/book.bin`: 409 positions with a move, 2,047 bytes, in a region of its own behind the evaluation data. With bit 0 of FLAGS set, `search` answers with the move if the position is in it and the move is legal.
+
+**How it is made**: `python3 core/train/make_book.py core/6502/book.bin`, 6 seconds with 8 workers. The engine plays itself from the start position; no other source. The side with the book has the model's move at 200,000 nodes. The other side has every move whose score at 2,000 nodes is within 60 of the best, each equally likely.
+The likeliest position gets the next entry, for White and Black together: 201 entries for White, 208 for Black. Each search is one of its own from an empty table, of the position alone; so the file is the same with 2, 3 or 8 workers, and `make test-exact` makes it again and compares it.
+
+| Entries by the move of the side with the book | 1st | 2nd | 3rd | 4th | 5th |
+|---|---|---|---|---|---|
+| White | 1 | 14 | 166 | 18 | 2 |
+| Black | 17 | 180 | 11 | | |
+
+So the book is wide, not deep: it knows two or three moves, whatever the other side opens with.
+
+| | |
+|---|---|
+| lookup | 119 bytes, all in the room before the tables: 94 left of the 213, 79 of them in one piece |
+| `BOOK=0` | no byte of the image changes: `core.bin` is the same file as before, sha256 `110c19c6539c...` |
+| `BOOK=1` | besides the lookup and the book only the address of one JSR and the length in the header differ |
+| ... with FLAGS 0 | `test-exact` on that image: no difference, 3,436.7 cycles a node with and without; 12 cycles more for a whole search |
+| an answer of the book | 11,898 cycles in the mean of 519, 19,622 at most |
+| a position that is not in it | up to about 14,000 cycles more, once a search; then the callback is asked again |
+| zero page, working memory, stack | nothing new; 16 bytes of stack |
+
+**A fault on the way**, never committed: a lookup in vain and the beginning of the search in one piece went on for 50,065 cycles without a look at the stop flag, over the limit of 50,000. `poll` is called between them now, for 3 bytes: 34,092 with the book, 36,060 as before without.
+
+### Does it help? The match, fixed before it is played
+
+`python3 core/match/book_match.py DIR`, once, with its defaults: 8,000 numbers, seed 20261228, which no other run has used. The model at 4,100 nodes a move on both sides, from the start position. The opponent has no book, and its first 5 moves are drawn from those the book expects of it, each equally likely.
+For 8,000 numbers and both colours the engine plays the same draws once with the book and once without: 32,000 games. Pairs that repeat both games of an earlier one are left out. What counts is the difference in score within the pairs: **the book helps if its 95% interval lies above 0, and harms if it lies below.** No second match if the result is not liked.
+
+This favours the book, for the opponent plays by the same rule that the book was made with. It says nothing about opponents that open in another way: they leave the book sooner.

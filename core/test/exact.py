@@ -1,8 +1,9 @@
 """The finished 6502 core against the model in whole searches, and what a search costs.
 
     python3 test/exact.py           1,200 positions, with both memory fills, the second time with a
-                                    callback, texts for set_fen, and 200 games of up to 300
-                                    half-moves with every move taken back; make test-exact
+                                    callback, texts for set_fen, 200 games of up to 300
+                                    half-moves with every move taken back, and the whole opening
+                                    book, made again and asked; make test-exact
     python3 test/exact.py measure   nodes in the time of a move in the 1,000 positions of games
 
 1,000 positions are from games that the model plays against itself from openings_selfplay.txt,
@@ -186,6 +187,11 @@ def main():
         for limit in (CYCLES, CYCLES - RESERVE):
             measure(games, limit)
         return
+    with_book = FILES / "book"
+    made = make("core-image", f"IMAGE={with_book}", "BOOK=1")
+    assert made.returncode == 0, made.stdout + made.stderr
+    if test_embed.make_book.pack(test_embed.make_book.build(workers=WORKERS)) != test_embed.BOOK.read_bytes():
+        sys.exit("6502/book.bin is not what train/make_book.py makes")
     jobs = [(part, fill) for fill in (0xAA, 0x55) for part in range(PARTS + 3)]
     texts = FILES / "texts"
     FILES.mkdir(parents=True, exist_ok=True)
@@ -200,6 +206,7 @@ def main():
         tried = pool.submit(try_fens, BUILD / "core", texts, 1000)
         embedded = [pool.submit(test_embed.play, BUILD / "core", FILES / f"games{i}", test_embed.games(i, 10))
                     for i in range(100, 120)]
+        asked = pool.submit(test_embed.ask_the_book, with_book / "core", 1)
         results = list(pool.map(run, jobs))
     for result in [tried.result(), *results]:
         if result.returncode:
@@ -242,6 +249,7 @@ def main():
     print(f"take-back {max(p[4] for p in played)} cycles, {max(p[5] for p in played)} between two calls; "
           f"make {max(p[6] for p in played)}, state {max(p[7] for p in played)}; stack {max(p[8] for p in played)}")
     assert sum(p[0] for p in played) == 200 and all(states)
+    print("book:", asked.result().strip().replace("\n", "; "))
     print(f"stack {stack} bytes, {polls} cycles without a look at the stop flag, highest ply {ply}")
     assert stack <= 48 and polls <= 50000 and ply == 32
     print("1200 positions with fills 0xAA and 0x55: no difference")

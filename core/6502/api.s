@@ -44,6 +44,14 @@
 ; and VALID, and the 2 * LOG_COUNT bytes of the log; without VALID there is no position. The table it may save too, or
 ; else fill with 0 before it goes on: then the next moves may differ, for the core has forgotten what it searched.
 ;
+; The book: if bit 0 of FLAGS is set, the image has a book (BOOK=1) and that has a legal move for the position, search
+; answers with it: SCORE, NODES_DONE and DEPTH_DONE are 0, STATUS is 0. In all else it is a search: without a
+; position or a limit it is refused with status 4 or 5, whatever the book has, so that a host's mistake
+; shows at the first move; the callback is called when it begins; the stop flag is cleared, but a stop
+; does not keep the book from answering. History and table stay as they were. The book looks at the position alone,
+; not at the clock or repetitions. An answer took 19,622 cycles at most, those of the
+; callback not counted. If the book has none, the callback is called again before the search begins.
+;
 ; A search that is told to end returns at most 100,000 cycles after that, once it knows a legal move; what
 ; the callback and interrupts take comes on top. Until then it goes on, and for that there is no
 ; bound: a position can have many captures that turn out illegal. From the first instruction of a search it
@@ -111,7 +119,7 @@ name:   .ascii "CAISSA"
         .byte 1                         ; version of this interface
         .word WORK, TT
         .byte 4*TT_KB, ZP
-        .word eval_end-BASE             ; length of the image
+        .word load_end-BASE             ; length of the image, book included
 
 ; Room before the parameter block for two tables of fen.s, by type of piece.
 SPARE:                                  ; those a side has at first, at 0 its pawns
@@ -412,7 +420,11 @@ search:
         bne search_ends                 ; always
 4:      ldx #<STOPPED
 3:      stx look+1
+        .if BOOK
+        jsr book_or_search
+        .else
         jsr search_run
+        .endif
         lda best_score+1
         eor #0x80
         sta best_score+1

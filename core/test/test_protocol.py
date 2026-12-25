@@ -1,5 +1,6 @@
 """The line protocol of the C model, as the match runner uses it."""
 import random
+import re
 import subprocess
 
 import chess
@@ -48,6 +49,17 @@ def test_new_starts_over(model):  # noqa: F811
     assert one == again
     start, _, new = replies(talk(model, "go nodes 9", *game, "new", "go nodes 9"))
     assert start == new                         # and it goes back to the first position
+
+
+def test_hash_knows_the_position_not_the_way_to_it(model):  # noqa: F811
+    lines = ["g1f3 g8f6 b1c3", "b1c3 g8f6 g1f3", "g1f3 g8f6 b1c3 h8g8 a2a3 g8h8", "g1f3 g8f6 a2a3 h8g8 b1c3 g8h8",
+             "e2e4 a7a6 e4e5 d7d5", "e2e4 d7d5 e4e5 a7a6", "e2e4", "e2e3"]
+    said = replies(talk(model, *(line for moves in lines
+                                 for line in (f"position startpos moves {moves}", "hash"))))
+    assert all(re.fullmatch("[0-9a-f]{8}", reply[1]) and reply[0] == "hash" for reply in said)
+    a, b, no_castling, same, en_passant, none, *rest = (reply[1] for reply in said)
+    assert a == b and no_castling == same
+    assert len({a, no_castling, en_passant, none, *rest}) == 6
 
 
 def test_special_moves_and_results(model):  # noqa: F811

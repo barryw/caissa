@@ -609,11 +609,12 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         ("ZP=0x00", "zero page must begin at $02 or later"),
         ("STORAGE_MOVES=700", "working memory exceeds 4096 bytes"),
         ("STORAGE_MOVES=320", "STORAGE_MOVES must be over 320"),
-        ("BOOK=1", "BOOK=1 needs the opening book"),
+        ("BOOK=2", "BOOK must be 0 or 1"),
+        ("BOOK=1 BASE=0x4800", "book touches $A000-$BFFF or $D000-$FFFF"),
     ]
-    for (variable, message), said in zip(cases, builds(tmp_path, image,
-                                                       [[variable] for variable, _ in cases])):
-        assert message in said, variable
+    for (variables, message), said in zip(cases, builds(tmp_path, image,
+                                                       [variables.split() for variables, _ in cases])):
+        assert message in said, variables
 
 
 def test_weights_that_break_an_assumption_are_refused(tmp_path):
@@ -673,6 +674,7 @@ def test_a_region_over_its_limit_does_not_link(image, tmp_path):
     cases = [
         ("attack.s", ".space 14336", "code and fixed tables exceed 14336 bytes"),
         ("attack.s", '.section .eval,"a"\n.space 8193', "evaluation data exceeds 8192 bytes"),
+        ("book.s", '.section .book,"a"\n.space 8', "the book exceeds 2048 bytes"),
         ("fen.s", "beq move_legal", "R_MOS_PCREL_8 out of range"),
         ("layout.inc", "zp one_more, 33", "zero page exceeds 96 bytes"),
     ]
@@ -688,7 +690,7 @@ def test_a_region_over_its_limit_does_not_link(image, tmp_path):
         else:
             text += line + "\n"
         (source / file).write_text(text)
-        variables.append([f"ASM={source}"])
+        variables.append([f"ASM={source}"] + ["BOOK=1"] * (file == "book.s"))
     for (_, line, message), said in zip(cases, builds(tmp_path, image, variables)):
         assert message in said, line
 
