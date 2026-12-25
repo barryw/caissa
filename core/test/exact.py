@@ -23,7 +23,7 @@ import chess
 
 from test_shadow import BUILD, CORE, EQUALS, MOST_MOVES, PERFT, POSITIONS, RARE_LINES, bare_kings, make
 
-NODES = 3850            # about what 13,900,000 cycles allow: see core-speed
+NODES = 4100            # about what 13,900,000 cycles allow: see core-speed
 CYCLES = 14_000_000
 RESERVE = 100_000       # the match driver sets the stop flag so much earlier
 CALL = 16               # cycles of the callback, about those of a host that reads the KERNAL's clock
