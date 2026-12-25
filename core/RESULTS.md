@@ -2622,3 +2622,31 @@ So at equal nodes a node costs 3.9% more without a table than with 4 KB, and 1.8
 Corrected by the review: this entry named only the second read, and `core_sim` let every BIT through, in the area of the host's log too.
 
 **Planted faults**, each in a copy, all noticed by `core_sim --host`: SEI with CLI behind it, a store at `$0120`, one at `$0400`, a read of `$A123`, a byte read below the stack pointer, a call without CLD, a search that ends without taking its moves back. A page of WORK written as a number is noticed only at another address, not at the usual one: that is what the five places are for.
+
+## 2026-12-25: uneven time for the 6502 core: what it reports, and the rules of its measurement, written before any game
+
+**The core reports, the host decides.** After each iteration a search writes best move, score, nodes and depth to the places of the final answers in the parameter block, the depth last; the depth is 0 until the first iteration has ended. A new byte, TROUBLE (PARAMETERS+36), is not 0 from a fail low at the root to the end of that iteration. No limit, clock or rule is in the core. `api.s` has the text for a host.
+
+| | Before | Now |
+|---|---|---|
+| code and fixed tables, of 14,336 | 14,123, 213 free | 14,150, 186 free |
+| the same with `BOOK=1` | 94 free | 66 free |
+| zero page, stack | 89, 29 at most | the same |
+| cycles a node, 1,000 positions of games, 4,100 nodes | 3,436.7 | 3,436.8 |
+| the same with a callback | 3,680.3 | 3,680.4 |
+| cycles added to one of these searches | | mean 583, most 1,305 |
+
+No routine takes a cycle more in a node: the code from `count_node` to `search_end` is at the same addresses as before. The 0.1 is the reports, about 150 cycles each. `core.bin` as built by default is now sha256 `caed91651cd6...`.
+A first version in one piece moved the search by 35 bytes and cost 2 cycles a node, by branches that then crossed a page; so most of `report` lies behind the search.
+
+**The rule** is `says_stop` in `6502/sim/core_sim.c`, the model's with time for nodes: usual time U, stop after an iteration from U/2 on if the best move has stayed for two iterations; up to 2U when it has changed, the score fell by over 30, or TROUBLE is set. It is off by default; `go uneven U` turns it on. It is asked at every interrupt of the host, one each 16,421 cycles, which takes 150 cycles more for it, and these count. As with even time, stop is called 100,000 cycles before a limit, and one interrupt more, so that no move is over 2U. The runner's spec is `asm:IMAGE:14000000:uneven:SHARE`, U = SHARE x 14,000,000. The runner takes up to 18 workers now.
+
+**Tested**, `test-exact`: 1,198 positions, looked at between any two instructions, so also in the middle of a report: 5,102 iterations with the model's move, score, nodes and depth at the moment when the depth changes, and TROUBLE at its 220 fail lows; and `says_stop`, with nodes for time, stops where the model does, asked before each step of a node and between any two instructions (946 of 2,396 searches shorter than usual, 596 longer). A short version is in the suite. Planted faults, all noticed: the depth written first, TROUBLE never set, never cleared, or cleared after the depth, the depth of the search before left in place, and, by `test-exact` alone, a fall of 40 for 30 in the rule.
+
+**Rules of the measurement**, fixed before any game:
+
+1. Openings: `openings_uneven.txt`, 1,300 from `make_openings.py` with the new seed 20261234, no position that ends an opening of another set. The seeds 20261231, 20261232 and 20261233 came first and were refused by `test_openings.py`, as 816, 808 and 788 of the 1,300 had White to move, over the 60% it allows; this one has 749. Nothing was played with them. Stockfish 19 is the official build for Linux; it makes the first 300 lines of `openings_rating.txt` again to the byte. 0 to 299 are for trials, 300 to 1,299 for the match.
+2. **Trials set SHARE, nothing else.** Side A is `asm:IMAGE:14000000:uneven:SHARE`, side B `asm:IMAGE:14000000`, the same image, 300 openings, 600 games. SHARE begins at 0.907, from the model. Q is the mean cycles of a move of A over that of B. If Q is from 0.980 to 0.995, SHARE stands; if not, the next is SHARE x 0.9875 / Q, cut to three decimals, and the trial is played again, at most four times. The scores of trials are given and decide nothing.
+3. **The match**: once, the same two sides with that SHARE, 1,000 openings, both colours, 2,000 games, no SPRT, no early end. Equal time counts by total cycles, as the runner does: if A has used more than B in all, the result is given as not at equal time, with both numbers, and not played again.
+4. Given are score, 95% interval by pairs (`by_pairs` in `rating.py`), Elo, and the cycles of both, whatever comes out. It is no gate. A crash or an illegal move makes the match void as evidence; the cause is found first.
+5. On `sob` (Ryzen 3900X), 18 workers, `nice` 19. Cycles are counted, not timed, so the load of the machine changes nothing.
