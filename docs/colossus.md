@@ -115,6 +115,8 @@ chess data and is not used for tuning.
 - `$B465`: game mode. Default is `2`; `5` is correspondence mode and can run without returning inside normal raw cycle caps.
 - `$B466/$B467`: mode/time-control menu values. These are real menu variables, but changing them did not alter the first-move raw search budget in the tested path.
 - `$B469/$B46E`: normal-mode move-time bytes. `02` produced about one C64 minute on `e2e4`; `0A` produced about five C64 minutes. `$B468/$B46A/$B46F` are kept at `0` in the self-timed profiles.
+- What the menu itself writes (Shift-T, average mode; found on 2026-12-25): `$B468/$B469/$B46A` seconds, minutes and hours for the first 60 moves, `$B46B/$B46C/$B46D` for each later 60, `$B46E/$B46F` minutes and hours. 180 s a move is 3 in `$B46A`, `$B46D` and `$B46F`, 0 in the others. Setting only `$B469/$B46E` leaves 10 s a move after move 60.
+- `$B417`: the cursor's square, 10 * rank + file. `$B327` on: the game's board as drawn, right during prediction too (`core/match/colossus.py`).
 - `$B49B`: prediction enabled flag. Default is `1`; set to `0` for engine-vs-engine matches. If left enabled, Colossus may display `Assumed:` and start calculating against its predicted opponent move instead of the move our engine actually supplied.
 
 ## Board/Move State Notes
@@ -139,6 +141,8 @@ For VICE-backed engine-vs-engine matches, `$B49B` must be patched to `0` to
 disable Colossus's prediction mode. The harness does this automatically. With
 prediction enabled, Colossus may display `Assumed:` and calculate against a
 guessed opponent move, which desynchronizes automation.
+
+Prediction works with a keyboard: while Colossus thinks it uses the KERNAL's key buffer as scratch and polls the matrix at `$DC01`. `core/match/keycolossus.c` adds the matrix to fastcolossus, and `colossus:strongest` in `core/match/engines.py` plays with prediction on.
 
 Raw black-side matches start Colossus as White by injecting the shifted `G`
 command byte (`--input-bytes c7`) from the ready image. The raw runner accepts
