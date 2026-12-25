@@ -36,7 +36,7 @@
         .set BEST, PARAMETERS+19        ; as MOVE; 0 if there is no legal move
         .set SCORE, PARAMETERS+21       ; signed, for the side to move
         .set NODES_DONE, PARAMETERS+23  ; 4 bytes
-        .set DEPTH_DONE, PARAMETERS+27
+        .set DEPTH_DONE, PARAMETERS+27  ; written last; 0: none yet, or the three before it are being written
         .set GAME_STATE, PARAMETERS+28  ; see IN_PLAY and the others below
         .set COUNT, PARAMETERS+29       ; of the legal moves
         .set LIST, PARAMETERS+30        ; where they are, each as MOVE
@@ -47,6 +47,9 @@
                                         ;   by init, set_fen or set_board; a host may write 0 when no call runs
         .set VALID, PARAMETERS+35       ; 0: there is no position; 1: there is one, and LOG has all moves that
                                         ;   led to it; bit 7 set: there is one, but LOG has not
+; An answer again, and no part of a game:
+        .set TROUBLE, PARAMETERS+36     ; not 0: all moves failed low at the root, and that iteration goes on.
+                                        ;   0 when no search runs
 
         .set DONE, 0
         .set BAD_POSITION, 1
@@ -108,7 +111,7 @@
         zp window, 4            ; of the root: alpha, beta
         zp best_from, 1         ; the move to play; both 0 while none is known
         zp best_to, 1
-        zp best_score, 2        ; api.s copies these to the parameter block in one piece
+        zp best_score, 2
         zp nodes, 4
         zp reached, 1           ; iterations completed
         zp started, 2           ; the time when the search began

@@ -7,7 +7,8 @@ openings_selfplay.txt 4000, openings_asm.txt 400, openings_strength.txt 2000. Ea
 random stream, leaving out every position that ends an opening of a set already
 in this directory. After them came openings_long.txt 100 20261224, with its own seed
 and leaving out the same positions; then openings_confirm.txt 1000 20261225,
-openings_speed.txt 400 20261227 and openings_rating.txt 820 20261229 in the same way.
+openings_speed.txt 400 20261227, openings_rating.txt 820 20261229 and openings_uneven.txt 1300
+20261234 in the same way.
 A set that exists is never written again: results refer to its lines by number.
 
 Stockfish only rejects lopsided positions; no book or database is used. Output

@@ -3,7 +3,9 @@
     python3 test/exact.py           1,200 positions, with both memory fills, the second time with a
                                     callback, texts for set_fen, 200 games of up to 300
                                     half-moves with every move taken back, and the whole opening
-                                    book, made again and asked; make test-exact
+                                    book, made again and asked; the positions
+                                    again with tables of 0 and 2 KB; and what a search reports after
+                                    each iteration, with uneven time by nodes; make test-exact
     python3 test/exact.py measure   nodes in the time of a move in the 1,000 positions of games
 
 1,000 positions are from games that the model plays against itself from openings_selfplay.txt,
@@ -36,9 +38,13 @@ WORKERS = int(os.environ.get("WORKERS", PARTS))
 FILES = CORE / "build/exact"
 
 
-def ask(program, lines):
-    result = subprocess.run(program, input="\n".join(lines) + "\n", capture_output=True, text=True)
+def ask(program, lines, tick=0):
+    """The answers; with an interrupt every so many cycles, if tick is not 0."""
+    result = subprocess.run(program, input="\n".join(lines) + "\n", env={**os.environ, "TICK": str(tick)},
+                            capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+    if tick:
+        test_embed.check_interrupts(result.stderr, tick)
     return result.stdout.splitlines()
 
 
@@ -151,6 +157,21 @@ def fens():
     return list(dict.fromkeys(texts))
 
 
+def report(image, lines, nodes, name):
+    """What core_sim --reports counts: see check_reports and check_uneven there."""
+    FILES.mkdir(parents=True, exist_ok=True)
+    path = FILES / name
+    path.write_text("\n".join(lines) + "\n")
+    result = subprocess.run([BUILD / "core_sim", image, "--reports", path, nodes], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    words = result.stdout.split()
+    return dict(zip(words[::2], map(int, words[1::2])))
+
+
+def add_up(parts):
+    return {key: (max if key == "deepest" else sum)(part[key] for part in parts) for key in parts[0]}
+
+
 def try_fens(image, path, count):
     """Every text of the file and count made from each by chance: the core takes what the model takes."""
     return subprocess.run([BUILD / "core_sim", image, "--fen", path, str(count)],
@@ -193,22 +214,35 @@ def main():
     if test_embed.make_book.pack(test_embed.make_book.build(workers=WORKERS)) != test_embed.BOOK.read_bytes():
         sys.exit("6502/book.bin is not what train/make_book.py makes")
     jobs = [(part, fill) for fill in (0xAA, 0x55) for part in range(PARTS + 3)]
+    # The other tables: every position once each, one of them with the callback.
+    sizes = {}
+    for size, fill in ((0, 0xAA), (2, 0x55)):
+        made = make("core-image", f"build/6502/core_sim-tt{size}", f"IMAGE={FILES / f'image-tt{size}'}",
+                    f"TT_KB={size}")
+        assert made.returncode == 0, made.stdout + made.stderr
+        sizes[size] = [(part, fill, size) for part in range(PARTS + 3)]
     texts = FILES / "texts"
     FILES.mkdir(parents=True, exist_ok=True)
     texts.write_text("\n".join(fens() + model_fens(games[::10])) + "\n")
 
     def run(job):
-        part, fill = job
+        part, fill, size = (*job, 4)[:3]
         lines, nodes = [*((games[i::PARTS], str(NODES)) for i in range(PARTS)),
                         (directed(), "1,50,300,5000"), (directed(), str(NODES)), (SHUT_IN, "40000")][part]
-        return compare(BUILD / "core", lines, nodes, f"{part}-{fill:02x}", fill, call=CALL * (fill == 0x55))
+        image, program = (BUILD, "core_sim") if size == 4 else (FILES / f"image-tt{size}", f"core_sim-tt{size}")
+        return compare(image / "core", lines, nodes, f"{part}-{fill:02x}-tt{size}", fill, program, CALL * (fill == 0x55))
     with ThreadPoolExecutor(WORKERS) as pool:
         tried = pool.submit(try_fens, BUILD / "core", texts, 1000)
         embedded = [pool.submit(test_embed.play, BUILD / "core", FILES / f"games{i}", test_embed.games(i, 10))
                     for i in range(100, 120)]
         asked = pool.submit(test_embed.ask_the_book, with_book / "core", 1)
+        others = {size: pool.map(run, some) for size, some in sizes.items()}
+        reported = [pool.submit(report, BUILD / "core", lines[i::PARTS], nodes, f"reports-{nodes}-{i}")
+                    for lines, nodes in ((games, str(NODES * 9 // 10)), (directed(), "60,700,2500"))
+                    for i in range(PARTS)]
         results = list(pool.map(run, jobs))
-    for result in [tried.result(), *results]:
+        others = {size: list(some) for size, some in others.items()}
+    for result in [tried.result(), *results, *itertools.chain(*others.values())]:
         if result.returncode:
             sys.exit(result.stderr)
     def of_games(fill):
@@ -249,10 +283,25 @@ def main():
     print(f"take-back {max(p[4] for p in played)} cycles, {max(p[5] for p in played)} between two calls; "
           f"make {max(p[6] for p in played)}, state {max(p[7] for p in played)}; stack {max(p[8] for p in played)}")
     assert sum(p[0] for p in played) == 200 and all(states)
+    seen = add_up([future.result() for future in reported])
+    print("reports and uneven time:", ", ".join(f"{key} {n}" for key, n in seen.items()))
+    assert seen["positions"] == 1200 - len(SHUT_IN) and seen["iterations"] > 4500 and seen["troubles"] > 150
+    assert seen["shorter"] > 700 and seen["longer"] > 400 and seen["at_report"] > 900 and seen["cut"] < 5
+    assert all(seen[f"every_{k}"] > 20 * seen["iterations"] for k in (1009, 16421, 100003))
     print("book:", asked.result().strip().replace("\n", "; "))
     print(f"stack {stack} bytes, {polls} cycles without a look at the stop flag, highest ply {ply}")
     assert stack <= 48 and polls <= 50000 and ply == 32
     print("1200 positions with fills 0xAA and 0x55: no difference")
+    for size, some in others.items():
+        text = "".join(r.stdout for r in some)
+        assert text.count("before") == 1000 + 198 * 2 + 2
+        nodes, cycles = (sum(map(int, column)) for column in
+                         zip(*re.findall(r"^nodes (\d+) cycles (\d+)", "".join(r.stdout for r in some[:PARTS]), re.M)))
+        ends = re.findall(r"^stack (\d+) polls (\d+)", text, re.M)
+        stack, polls = (max(map(int, column)) for column in zip(*ends))
+        assert stack <= 48 and polls <= 50000
+        print(f"1200 positions with a table of {size} KB: no difference; {cycles / nodes:.1f} cycles a node, "
+              f"stack {stack} bytes, {polls} cycles without a look at the stop flag")
 
 
 if __name__ == "__main__":

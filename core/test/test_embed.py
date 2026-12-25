@@ -82,10 +82,22 @@ def games(seed, count, longest=300):
     return lines
 
 
-def play(image, path, lines):
+def check_interrupts(said, tick):
+    """What core_sim says of them with TICK: as many as the cycles of the core have room for."""
+    found = re.fullmatch(r"(\d+) interrupts in (\d+) cycles\n", said)
+    assert found, "no interrupt came"
+    count, cycles = map(int, found.groups())
+    assert count > 1000 and abs(count * tick / cycles - 1) < 0.01, said
+
+
+def play(image, path, lines, tick=0):
+    """With an interrupt every so many cycles, if tick is not 0."""
     path.write_text("\n".join(lines) + "\n")
-    result = subprocess.run([BUILD / "core_sim", image, "--games", path], capture_output=True, text=True)
+    result = subprocess.run([BUILD / "core_sim", image, "--games", path], env={"TICK": str(tick)},
+                            capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+    if tick:
+        check_interrupts(result.stderr, tick)
     return check(result.stdout)
 
 

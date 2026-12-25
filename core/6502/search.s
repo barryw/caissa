@@ -60,9 +60,8 @@
 ; Searches the position until a limit is reached.
 ; In:  the position at ply 0; NODES and DEPTH, 0 for no limit; STOPPED, and look patched; history, table
 ;      and other_search as the last search or search_clear left them.
-; Out: best_from, best_to: the move, both 0 if there is none; best_score; nodes; reached, the
-;      depth completed; the position as before. Changes all but fullmove, past_hash and
-;      what else is of the game.
+; Out: in the parameter block, see report: the move, 0 if there is none; its score; the nodes; the depth
+;      completed; the position as before. Changes all but fullmove, past_hash and what else is of the game.
 search_run:
         lda #0
         sta ply
@@ -147,7 +146,7 @@ root_done:                              ; X = 0
         sbc window+3
         bcs 3f
         inc reached
-        lda reached
+        jsr report                      ; A = reached
         cmp DEPTH
         beq finish
         cmp #MAX_PLY
@@ -162,6 +161,7 @@ root_done:                              ; X = 0
         sta best_score+1
         lda #1
         sta window+1
+        sta TROUBLE
         bne search_root                 ; always
 3:      lda #0xFF
         sta window+3
@@ -197,16 +197,17 @@ unwind:
         lda ply
         bne unwind_ply
 finish:
-        ldx #0
-        ldy #4
-        sec
-1:      lda nodes,x
-        adc NODES,x
-        sta nodes,x
-        inx
-        dey
-        bne 1b
-        rts
+
+; Writes what the search has found to the parameter block, after every iteration and at its end. A host may look
+; at any moment and goes by DEPTH_DONE, so that is 0 while the others are written. Out: A = reached. Changes X,
+; Y, C, V.
+; Most of it lies behind the search, which so has the pages it was timed for.
+report:
+        lda #0
+        sta DEPTH_DONE
+        lda best_from
+        sta BEST
+        jmp report_rest
 
 ; Takes back the move or pass searched at the ply before. Out: X = ply; checker. Changes
 ; A, Y, V, scratch. not_above and raise do the same in line.
@@ -1129,6 +1130,28 @@ refuted:
         lda #0xA0
         jmp store
 search_end:
+
+report_rest:
+        lda best_to
+        sta BEST+1
+        lda best_score
+        sta SCORE
+        lda best_score+1
+        eor #0x80
+        sta SCORE+1
+        ldx #0
+        ldy #4
+        sec
+1:      lda nodes,x                     ; counts up to 0: see search_run
+        adc NODES,x
+        sta NODES_DONE,x
+        inx
+        dey
+        bne 1b
+        sty TROUBLE                     ; 0
+        lda reached
+        sta DEPTH_DONE
+        rts
 
 ; ---- between searches ----
 

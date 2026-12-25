@@ -7,6 +7,7 @@
  *                                           interrupt calls stop after C cycles; the callback ends the
  *                                           search when it is called for the Kth time
  *       go cycles C [nodes N] [depth D]     a move of a match: see below
+ *       go uneven U [nodes N] [depth D]     the same with uneven time: see says_stop
  *   core_sim IMAGE --beside                 the same, and the model has to agree with every search: see check_beside
  *   core_sim IMAGE --compare FILE NODES[,NODES...]
  *                                           searches each position of FILE with both; the lines
@@ -16,6 +17,9 @@
  *   core_sim IMAGE --host                   what the interface promises, but for the play
  *   core_sim IMAGE --games FILE             games with what legal and state must say, and every move taken back:
  *                                           see play_games
+ *   core_sim IMAGE --reports FILE NODES[,NODES...]
+ *                                           what a search says after each iteration, and what a host with uneven
+ *                                           time makes of it, are the model's: see check_reports, check_uneven
  *   core_sim IMAGE --book N                 an image with BOOK=1: every entry of the book, every Nth position a
  *                                           move behind it, and entries that are of no use: see check_book
  *
@@ -30,6 +34,8 @@
  * called RESERVE cycles early. More than C is an error. The answer has the sum as its cycles, and ends with
  * "making M interrupts I", the cycles of the moves and the number of interrupts. What begins a game is not
  * counted: the first position line after new, or one that does not go on from the last.
+ * With the word uneven first, U is what a move takes as a rule, and twice that is all that it may take. The host
+ * decides at each of the interrupts, which then take RULE cycles more.
  *
  * --compare ends at the first difference in move, score, nodes, depth, killers, history, table or
  * position. It prints for every line the nodes, the cycles and those before the first move, then
@@ -40,6 +46,10 @@
  * and the time where the search wants it. Its own cycles count as the search's, but not in the time between
  * two calls.
  *
+ * With TICK=N an interrupt comes every N cycles of the core. It uses the registers, D, the stack and a byte of its
+ * own; its cycles are not counted. So everything has to come out as without it, the cycles too. How many there
+ * were, and in how many cycles, goes to stderr.
+ *
  * The environment variable FLAGS=N is what the host has in FLAGS; without it 0, no book. --compare with the book
  * stops at a position that is in it, for there the model searches.
  *
@@ -48,11 +58,12 @@
  * An answer of the protocol has at its end the cycles from the order to the return, or 0.
  *
  * Every call is made with junk in the registers and the zero page, and must leave zero page, flags and stack as
- * they were. Before each search all of working memory but the game, and every operand that any
- * search has patched, are set to one value: 0xAA, or that of the environment variable FILL. Left
- * alone are the two operands that gen_captures puts back before it returns (see moves.s); they are
+ * they were, and I during it too. It may take 48 bytes of stack. Before each search all of working memory but the
+ * game, and every operand that any search has patched, are set to one value: 0xAA, or that of the environment
+ * variable FILL. Left alone are the two operands that gen_captures puts back before it returns (see moves.s); they are
  * compared with the image instead. A write outside the core's own memory or to what the host sets in the
- * parameter block is an error, and so is a read from $D000 on or behind the end of a text. */
+ * parameter block is an error, and so is a read of what may be ROM or I/O, $A000 to $BFFF and from $D000 on, or
+ * behind the end of a text. Two instructions are excused from the first: see excused. */
 #include <setjmp.h>
 
 #include "position.c"               /* state.h and the comparison see what is static in the model */
@@ -78,28 +89,32 @@ enum { INIT = 0x00, SET_FEN = 0x03, SET_BOARD = 0x06, MAKE_MOVE = 0x09, TAKE_BAC
        STATE = 0x12, SEARCH = 0x15, STOP = 0x18, NAME = 0x20, STATUS = 0x40, FLAGS_AT = 0x41, IN = 0x42, MOVE = 0x44,
        JIFFIES = 0x46, NODES = 0x48, DEPTH = 0x4C, CALLBACK = 0x4D, LOG = 0x4F, LOG_MAX = 0x51, BEST = 0x53,
        SCORE = 0x55, NODES_DONE = 0x57, DEPTH_DONE = 0x5B, GAME_STATE = 0x5C, COUNT = 0x5D, LIST = 0x5E,
-       LOG_COUNT = 0x60, STOPPED = 0x62, VALID = 0x63, PARAMETERS_END = 0x80 };
+       LOG_COUNT = 0x60, STOPPED = 0x62, VALID = 0x63, TROUBLE = 0x64, PARAMETERS_END = 0x80 };
 enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT };
 enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIENT };
 
 /* What the host has in memory besides: an interrupt handler, the callback, which is played here in C, the
  * text of a position, whose 0 is the last byte before TEXT_END, or its 70 bytes, that end there too, and the log
- * of the moves, which begins anywhere. */
+ * of the moves, which begins anywhere: at the first $xx33 where the core leaves room
+ * and reads nothing: the BIT over lda #STAGE_KNOWN_QUIETS in search.s reads one byte wherever that is. */
 #define HANDLER   0x0320
 #define HOST_CALL 0x0340
+#define TICKER    0x0350
+#define TICKS     0x0370
 #define TEXT_END  0x0800
-#define LOG_AT    0x0A33
 #define LOG_ROOM  600               /* moves */
+#define LOG_SPAN  (2 * LOG_ROOM + 256)      /* and what must not be read behind them */
 #define BOARD     70
 
 #define JIFFY   16421               /* cycles */
 #define IRQ     219                 /* what the KERNAL's interrupt takes, entry and RTI included: measured with
                                      * Colossus, see RESULTS.md */
+#define RULE    150                 /* and what says_stop would take in it, generously */
 #define RESERVE 100000              /* cycles from the order to end to the end of the time of a move */
 
 static struct {
-    uint16_t make, run, end, exchange, cleared, start_position, board;
-    uint16_t killer_from, killer_to, best_from;
+    uint16_t make, run, end, open_moves, exchange, cleared, start_position, board;
+    uint16_t killer_from, killer_to, best_from, nodes, look;
     uint16_t last_rank[2];
     uint8_t last[2];
 } the;
@@ -124,6 +139,7 @@ static uint64_t longest_call[8];
 static const struct { const char *name; uint64_t bound; } CALLS_WITHOUT[8] = {
     { "init", 31000 }, { "set_fen", 91000 }, { "set_board", 28000 }, { "make", 34000 }, { NULL, 0 },
     { "legal", 57000 }, { "state", 57000 } };
+static uint16_t log_at = 0x0A33;
 static uint16_t log_start, log_end, log_written;    /* what the host's log is, and how far it is filled */
 static int entry_now;               /* of the call under way */
 static uint8_t host_zp[256], host_flags = FLAG_I | FLAG_C | FLAG_V;
@@ -144,6 +160,7 @@ static struct {
     uint64_t making;                /* cycles of the moves made since the last search */
     uint64_t next;                  /* when the next interrupt comes, from the start of the moves */
     uint32_t interrupts;
+    bool uneven;                    /* says_stop is asked at each of them */
 } match;
 static bool beside;                 /* the model searches too: so many times, */
 static int searches_beside, searches_ended, latest_step;    /* up to its limit or an end, or left at a step */
@@ -152,14 +169,20 @@ static uint16_t at_pc;              /* the instruction under way */
 static uint64_t last_look;          /* the one that last read the stop flag */
 static uint64_t step_of[65536];     /* the last time each was reached */
 
+/* Interrupts that nobody should notice. */
+static struct { uint64_t every, next, count, cycles; bool on; } tick;     /* cycles: of all calls */
+
 /* By address: what search.s calls. */
 static struct { uint64_t calls, cycles, most; } called[65536];
+
+/* The four answers of a search as they were when DEPTH_DONE was last written, but for a 0. */
+static uint8_t written[DEPTH_DONE + 1 - BEST];
 
 static bool put_back(uint16_t address) { return address == the.last_rank[0] || address == the.last_rank[1]; }
 
 static bool is_answer(int place)
 {
-    return place == STATUS || (place >= BEST && place <= VALID);
+    return place == STATUS || (place >= BEST && place <= TROUBLE);
 }
 
 static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
@@ -171,22 +194,32 @@ static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
     else if (address >= at.work && address < at.work_end) ;
     else if (TT_ENTRIES && address >= at.table_first && address < at.table_first + 8 * TT_ENTRIES) ;
     else if (address >= parameters && address < image_start + PARAMETERS_END) {
-        if (!is_answer(address - image_start)) fail("a write to %s from %s", place(address), place(c->pc));
+        if (!is_answer(address - image_start)) fail("a write to %04x from %s", address, place(c->pc));
     }
     else if (address >= image_start && address < image_end) patched[address] = !put_back(address);
     else if (address >= at.ROW_LOW && address < at.ROW_LOW + 128) patched[address] = true;
     else if (entry_now == MAKE_MOVE && address >= log_start && address < log_end) ;
-    else if (address >> 8 != 1) fail("a write to %s from %s", place(address), place(c->pc));
+    else if (tick.on && address == TICKS) ;
+    else fail("a write to %04x from %s", address, place(c->pc));       /* pushes do not come here */
     c->mem[address] = value;
+    if (address == image_start + DEPTH_DONE && value) memcpy(written, &c->mem[image_start + BEST], sizeof written);
 }
+
+/* Is the instruction under way one of the two that may read $A000 to $BFFF? Both are a BIT before open_moves in
+ * search.s that only skips the next instruction, and nothing there minds being read. The one over ldy #STAGE_HASH
+ * reads $B7A0 in every layout: $A0 is LDY, $B7 the distance from stage_from back to stage_hash, -73. If the code
+ * between them gets 25 bytes shorter, that is $D0A0: from $D000 on nothing is excused, so it is noticed. The one over sta value+1 reads there if the zero page
+ * is at $79 to $98. */
+static bool excused(void) { return at_pc == the.open_moves - 4 || at_pc == the.open_moves - 1; }
 
 /* Not even a BIT that only skips the next instruction may touch the I/O or the KERNAL ROM. */
 static uint8_t read_byte(cpu6502_t *c, uint16_t address)
 {
     if (address >= 0xD000 || (address >= TEXT_END && address < TEXT_END + 256))
         fail("a read of %04x from %s", address, place(c->pc));
-    if (address >= LOG_AT && address < LOG_AT + 2 * LOG_ROOM + 256 && (entry_now != TAKE_BACK || address >= log_written))
-        fail("a read of %d bytes into the log from %s", address - LOG_AT, place(c->pc));
+    if (address >> 13 == 5 && !excused()) fail("a read of %04x from %s", address, place(c->pc));
+    if (address >= log_at && address < log_at + LOG_SPAN && (entry_now != TAKE_BACK || address >= log_written))
+        fail("a read of %d bytes into the log from %s", address - log_at, place(c->pc));
     if (address == image_start + STOPPED && c->mem[at_pc] == 0xAD) {
         last_look = steps;
         if (during.told && during.known && c->mem[address]) during.seen = true;
@@ -208,28 +241,69 @@ static void find_search(void)
     the.make = symbol("make");
     the.run = symbol("search_run");
     the.end = symbol("search_end");
+    the.open_moves = symbol("open_moves");
     the.exchange = symbol("zp_exchange");
     the.cleared = symbol("stop_cleared");
     the.start_position = symbol("start_position"); the.board = symbol("board");
     the.killer_from = symbol("killer_from");
     the.killer_to = symbol("killer_to");
     the.best_from = symbol("best_from");
+    the.nodes = symbol("nodes");
+    the.look = symbol("look");
 }
+
+static bool overlap(int start, int end) { return log_at < end && log_at + LOG_SPAN > start; }
 
 /* After load_image, which fills all of memory first. */
 static void install_host(void)
 {
     static const uint8_t PRESS[] = { 0x48, 0xF8, 0x20, 0, 0, 0x68, 0x40 };  /* PHA SED JSR stop PLA RTI */
+    /* PHA TXA PHA TYA PHA SED INC TICKS LDA #$5A TAX TAY PLA TAY PLA TAX PLA RTI */
+    static const uint8_t COUNT_UP[] = { 0x48, 0x8A, 0x48, 0x98, 0x48, 0xF8, 0xEE, TICKS & 0xFF, TICKS >> 8, 0xA9, 0x5A,
+                                        0xAA, 0xA8, 0x68, 0xA8, 0x68, 0xAA, 0x68, 0x40 };
 
     for (int i = 0; i < 256; i++) host_zp[i] = 7 * i + 3;
     memcpy(cpu.mem, host_zp, sizeof host_zp);
     memcpy(&cpu.mem[HANDLER], PRESS, sizeof PRESS);
     cpu.mem[HANDLER + 3] = image_start + STOP;
     cpu.mem[HANDLER + 4] = (image_start + STOP) >> 8;
+    memcpy(&cpu.mem[TICKER], COUNT_UP, sizeof COUNT_UP);
+    uint16_t skipped = symbol("STAGE_KNOWN_QUIETS") << 8 | 0xA9;
+    while (overlap(skipped, skipped + 1) || overlap(image_start, symbol("load_end")) || overlap(at.work, at.work_end)
+           || overlap(at.table_first, at.table_first + 8 * TT_ENTRIES)) log_at += 0x100;
+    if (log_at + LOG_SPAN > 0xA000) fail("no room for the host's log");
 }
 
 static void push(uint8_t value) { cpu.mem[0x100 + cpu.sp--] = value; }
 static uint8_t pull(void) { return cpu.mem[0x100 + ++cpu.sp]; }
+
+static void interrupt(uint16_t handler)
+{
+    push(cpu.pc >> 8);
+    push(cpu.pc & 0xFF);
+    push(cpu.status & ~0x10);
+    cpu.pc = handler;
+    cpu.status |= FLAG_I;
+}
+
+/* All of an interrupt that has nothing to do with the core. */
+static void run_tick(void)
+{
+    uint64_t cycles = cpu.cycles;
+    uint8_t sp = cpu.sp, ticks = cpu.mem[TICKS] + 1;
+
+    tick.next += tick.every;
+    tick.count++;
+    tick.on = true;
+    interrupt(TICKER);
+    while (cpu.sp != sp) {
+        at_pc = cpu.pc;
+        nmos6502_step(&cpu);
+    }
+    tick.on = false;
+    if (cpu.mem[TICKS] != ticks) fail("the interrupt does not do its work");
+    cpu.cycles = cycles;
+}
 
 /* The host's callback. */
 static void host_call(void)
@@ -239,6 +313,8 @@ static void host_call(void)
 
     uint64_t *most = entry_now == SEARCH ? &longest : &longest_replay;
 
+    if (entry_now == SEARCH && !during.calls && (cpu.mem[image_start + DEPTH_DONE] || cpu.mem[image_start + TROUBLE]))
+        fail("the callback finds a depth or trouble when the search begins");
     if (cpu.cycles - looked > *most) *most = cpu.cycles - looked;
     if (!(cpu.status & FLAG_I) != !(host_flags & FLAG_I) || cpu.status & FLAG_D)
         fail("the callback gets a wrong I or D");
@@ -252,6 +328,149 @@ static void host_call(void)
     cpu.cycles += during.call_cycles;
     if (cpu.a) during.told = cpu.cycles;
     looked = cpu.cycles;
+}
+
+/* ---- uneven time ---- */
+
+/* The host's side of it, to be copied by a real one: it needs the parameter block and a clock, no more. The rule is
+ * that of is_enough and deepen in the model's search.c, with time for nodes. Before the call of search the host sets
+ * usual and calls begin_uneven; while the search runs its interrupt asks says_stop, at any moment but often enough
+ * to meet nearly every iteration, and calls stop when that says so.
+ *
+ * The time that it is given is not only what has passed since the host began to count: the time from the call of
+ * stop to the end of the search comes on top, 100,000 cycles at most (RESERVE), and that to the next time it is
+ * asked (JIFFY). Without these two a move can take more than twice the usual time.
+ *
+ * An iteration has ended when DEPTH_DONE is another than before and not 0. While it is 0 there is none yet, or the
+ * core is writing the other answers. TROUBLE is 0 again before the depth is written, so that it never counts for
+ * the iteration after. */
+#define SCORE_FELL 30
+
+static struct {
+    uint64_t usual, limit;          /* in the clock's unit */
+    uint16_t best;                  /* of the iteration before, like score and depth */
+    int16_t score;
+    uint8_t depth, same;            /* same: iterations in which the best move stayed */
+} uneven;
+
+static uint32_t get(uint16_t address, int bytes)
+{
+    uint32_t value = 0;
+
+    while (bytes--) value = value << 8 | cpu.mem[address + bytes];
+    return value;
+}
+
+/* The depth of the last search is there until the next begins, some 2,100 cycles after the call. */
+static void begin_uneven(uint64_t usual)
+{
+    memset(&uneven, 0, sizeof uneven);
+    uneven.usual = uneven.limit = usual;
+    cpu.mem[image_start + DEPTH_DONE] = 0;
+}
+
+static bool says_stop(uint64_t time)
+{
+    uint8_t depth = cpu.mem[image_start + DEPTH_DONE];
+
+    if (depth && depth != uneven.depth) {
+        uint16_t best = get(image_start + BEST, 2);
+        int16_t score = get(image_start + SCORE, 2);
+
+        uneven.same = best == uneven.best ? uneven.same + 1 : 0;
+        uneven.limit = uneven.usual;
+        if (depth > 2 && (!uneven.same || score < uneven.score - SCORE_FELL)) uneven.limit = 2 * uneven.usual;
+        else if (uneven.same >= 2 && time >= uneven.usual / 2) return true;
+        uneven.best = best;
+        uneven.score = score;
+        uneven.depth = depth;
+    }
+    if (cpu.mem[image_start + TROUBLE]) uneven.limit = 2 * uneven.usual;
+    return time >= uneven.limit;
+}
+
+/* ---- what a test sees of the reports ---- */
+
+/* An iteration that ended, or, with depth 0, a fail low at the root, of which only nodes counts. */
+typedef struct { Result list[4 * MAX_PLY]; int count; uint8_t depth; bool trouble; } Trace;
+
+static struct {
+    bool on, nodes_known;           /* on: look between any two instructions of a search */
+    Trace trace;
+    uint32_t nodes;                 /* searched so far */
+    bool rule;                      /* ask says_stop, nodes being the time: */
+    bool only_at_look;              /*   only before a step of a node */
+    bool stopped, at_report;        /*   it has said so; just when an iteration ended */
+} watch;
+
+/* Hosts that look every so many cycles, each by the clock of its own interrupt: for each interval so many, spread
+ * evenly over it, that one of them looks every 100 cycles. A report takes longer, so whatever is written there, one
+ * of each kind looks into it, and has not seen the iteration before if that was shorter than the interval. */
+static struct {
+    uint32_t every, hosts;
+    uint64_t looks;                 /* of all, in this search */
+    uint8_t seen[1000];             /* the depth that each saw last */
+    uint64_t changed;               /* in how many looks it was another, over all searches */
+} lookers[] = { { .every = 1009 }, { .every = 16421 }, { .every = 100003 } };
+enum { LOOKERS = sizeof lookers / sizeof *lookers };
+
+static void begin_looking(void)
+{
+    for (int i = 0; i < LOOKERS; i++) {
+        lookers[i].hosts = lookers[i].every / 101;
+        lookers[i].looks = 0;
+        memset(lookers[i].seen, 0, sizeof lookers[i].seen);
+    }
+}
+
+/* What a host reads when it finds another depth has to be what was there when that was written. */
+static void let_them_look(void)
+{
+    const uint8_t *answers = &cpu.mem[image_start + BEST];
+    uint8_t depth = cpu.mem[image_start + DEPTH_DONE];
+
+    for (int i = 0; i < LOOKERS; i++)
+        while (lookers[i].looks * lookers[i].every / lookers[i].hosts <= cpu.cycles) {
+            uint8_t *seen = &lookers[i].seen[lookers[i].looks++ % lookers[i].hosts];
+            if (!depth || depth == *seen) continue;
+            *seen = depth;
+            lookers[i].changed++;
+            if (memcmp(answers, written, sizeof written))
+                fail("a host that looks every %u cycles finds depth %d with answers of another iteration",
+                     lookers[i].every, depth);
+        }
+}
+
+static void trace_event(Trace *t, Result r)
+{
+    if (t->count == sizeof t->list / sizeof *t->list) fail("too many iterations");
+    t->list[t->count++] = r;
+    t->trouble = !r.depth;
+    if (r.depth) t->depth = r.depth;
+}
+
+static void look_on(uint16_t pc)
+{
+    uint8_t depth = cpu.mem[image_start + DEPTH_DONE], trouble = cpu.mem[image_start + TROUBLE];
+    uint32_t nodes = get(the.nodes, 4) + get(image_start + NODES, 4) + 1;
+
+    if (pc == the.look) watch.nodes_known = true;
+    if (!watch.nodes_known) return;
+    let_them_look();
+    if (nodes == watch.nodes + 1) watch.nodes++;        /* else INC has not come to the high bytes yet */
+    if (depth && depth != watch.trace.depth) {
+        if (trouble) fail("an iteration has ended, and TROUBLE is set");
+        trace_event(&watch.trace, (Result){ get(image_start + BEST, 2), get(image_start + SCORE, 2),
+                                            get(image_start + NODES_DONE, 4), depth });
+    }
+    else if (trouble && !watch.trace.trouble) trace_event(&watch.trace, (Result){ .nodes = watch.nodes });
+    if (pc == the.look && !trouble != !watch.trace.trouble) fail("TROUBLE is cleared in an iteration");
+    if (!watch.rule || watch.stopped || (watch.only_at_look && pc != the.look)) return;
+    uint8_t before = uneven.depth;
+    if (!says_stop(watch.nodes)) return;
+    watch.stopped = true;
+    watch.at_report = depth && depth != before;
+    during.cycle = 1;               /* the interrupt that calls stop, at once */
 }
 
 /* A JSR of the host to an entry of the jump table, up to the RTS. Returns STATUS. */
@@ -307,16 +526,21 @@ static int call(int entry, Answer *answer)
             cpu.cycles += IRQ;
             match.next += JIFFY;
             match.interrupts++;
+            if (!match.uneven) continue;
+            cpu.cycles += RULE;
+            /* With what comes after it: see says_stop. */
+            if (!says_stop(match.making + cpu.cycles + RESERVE + JIFFY)) continue;
+            match.uneven = false;       /* it need not ask again */
+            during.cycle = 1;           /* stop is called at once */
         }
+        if (pc == the.run && get(image_start + DEPTH_DONE, 1)) fail("a search begins with a depth");
+        if (watch.on && before == 0xFF) look_on(pc);
+        if (tick.every && before == 0xFF && cpu.cycles >= tick.next) run_tick();
         if (before == 0xFF) step_of[pc] = ++steps;
         if (before == 0xFF && ((during.cycle && cpu.cycles >= during.cycle) || during.step == steps)) {
             before = cpu.sp;
             during.told = cpu.cycles;
-            push(cpu.pc >> 8);
-            push(cpu.pc & 0xFF);
-            push(cpu.status & ~0x10);
-            cpu.pc = HANDLER;
-            cpu.status |= FLAG_I;
+            interrupt(HANDLER);
             cpu.cycles += 7;
             during.cycle = during.step = 0;
         }
@@ -324,6 +548,7 @@ static int call(int entry, Answer *answer)
         nmos6502_step(&cpu);
         if (cpu.sp == before) before = 0xFF;
         if (before == 0xFF && cpu.sp < lowest) lowest = cpu.sp;
+        if (before == 0xFF && (cpu.status ^ host_flags) & FLAG_I) fail("I changes at %s", place(at_pc));
         if (cpu.cycles > 20000000000u) fail("the core does not come back: %s", place(cpu.pc));
     }
     if (entry == SEARCH && cpu.cycles - looked > longest) longest = cpu.cycles - looked;
@@ -335,7 +560,10 @@ static int call(int entry, Answer *answer)
             fail("%s takes %llu cycles, over %llu", CALLS_WITHOUT[i].name,
                  (unsigned long long)cpu.cycles, (unsigned long long)CALLS_WITHOUT[i].bound);
     }
+    tick.cycles += cpu.cycles;
+    tick.next = tick.next > cpu.cycles ? tick.next - cpu.cycles : 0;     /* it goes on in the next call */
     if (0xFFu - lowest > deepest) deepest = 0xFF - lowest;
+    if (deepest > 48) fail("entry %02x takes %u bytes of stack", entry, deepest);
     answer->cycles = cpu.cycles;
     answer->after_order = during.told ? cpu.cycles - during.told : 0;
     if (during.told && during.known) {
@@ -369,21 +597,13 @@ static void put(uint16_t address, uint32_t value, int bytes)
     }
 }
 
-static uint32_t get(uint16_t address, int bytes)
-{
-    uint32_t value = 0;
-
-    while (bytes--) value = value << 8 | cpu.mem[address + bytes];
-    return value;
-}
-
 static void must_stop(void)
 {
     Answer ignored;
     uint8_t status = cpu.mem[image_start + STATUS];
     uint8_t kept = host_flags;
 
-    host_flags = 0x80;              /* what stop makes of them */
+    host_flags = (kept & (FLAG_I | FLAG_D | FLAG_V)) | FLAG_N;      /* what stop makes of them */
     if (call(STOP, &ignored) != status || !cpu.mem[image_start + STOPPED]) fail("stop does not set its flag");
     host_flags = kept;
 }
@@ -562,6 +782,7 @@ static int search_with(uint32_t nodes, int depth, int jiffies, Answer *answer)
     put(image_start + JIFFIES, jiffies, 2);
     put(image_start + CALLBACK, during.call_cycles ? HOST_CALL : 0, 2);
     int status = call(SEARCH, answer);
+    if (cpu.mem[image_start + TROUBLE]) fail("TROUBLE is set and no search runs");
     answer->result.best = get(image_start + BEST, 2);
     answer->result.score = get(image_start + SCORE, 2);
     answer->result.nodes = get(image_start + NODES_DONE, 4);
@@ -582,7 +803,7 @@ static void check_beside(const Position *p, int depth, const Result *got);
 
 static void core_go(const Position *p, char *args)
 {
-    bool whole = !strncmp(args, "cycles ", 7);
+    bool in_two = !strncmp(args, "uneven ", 7), whole = in_two || !strncmp(args, "cycles ", 7);
     uint64_t limit = 0, cycles;
     uint32_t nodes = 0;
     int depth = 0, jiffies = 0, call_cycles = during.call_cycles;
@@ -594,24 +815,26 @@ static void core_go(const Position *p, char *args)
         if (!strcmp(word, "nodes")) nodes = read_integer(text, 0, UINT32_MAX);
         else if (!strcmp(word, "depth")) depth = read_integer(text, 1, MAX_PLY);
         else if (!strcmp(word, "jiffies")) jiffies = read_integer(text, 1, UINT16_MAX);
-        else if (!strcmp(word, "cycles")) during.cycle = read_integer(text, 1, INT64_MAX);
+        else if (!strcmp(word, in_two ? "uneven" : "cycles")) during.cycle = read_integer(text, 1, INT64_MAX / 2);
         else if (!strcmp(word, "calls")) during.cancel = read_integer(text, 1, UINT32_MAX);
-        else fail("usage: go nodes N [depth D] [jiffies J] [cycles C] [calls K], or go cycles C [nodes N] [depth D]");
+        else fail("usage: go nodes N [depth D] [jiffies J] [cycles C] [calls K], or go cycles|uneven C [nodes N] [depth D]");
     }
     if (whole) {
         if (jiffies || during.cancel) fail("a match has no callback");
-        limit = during.cycle;
-        during.cycle = limit > RESERVE + match.making ? limit - RESERVE - match.making : 1;
+        if (in_two) begin_uneven(during.cycle);
+        match.uneven = in_two;
+        limit = during.cycle * (in_two ? 2 : 1);
+        during.cycle = in_two ? 0 : limit > RESERVE + match.making ? limit - RESERVE - match.making : 1;
         match.on = true;
         match.next = match.interrupts = 0;
     }
-    if (!nodes && !depth && !jiffies && !during.cycle && !during.cancel) fail("go needs a limit");
+    if (!nodes && !depth && !jiffies && !whole && !during.cycle && !during.cancel) fail("go needs a limit");
     if ((jiffies || during.cancel) && !call_cycles) during.call_cycles = 16;
     if (!nodes && !during.call_cycles && !depth) depth = MAX_PLY;   /* the core knows nothing of the interrupt */
     search_core(p, nodes, depth, jiffies, &answer);
     during.call_cycles = call_cycles;
     during.cancel = 0;
-    match.on = false;
+    match.on = match.uneven = false;
     cycles = answer.cycles + (whole ? match.making : 0);
     if (whole && cycles > limit)
         fail("a move of %llu cycles is over the limit of %llu", (unsigned long long)cycles, (unsigned long long)limit);
@@ -663,6 +886,11 @@ static void run_core_protocol(void)
 
 /* ---- comparison ---- */
 
+static bool same(const Result *a, const Result *b)
+{
+    return a->best == b->best && a->score == b->score && a->nodes == b->nodes && a->depth == b->depth;
+}
+
 /* Notes the first difference in what a search answers and leaves. */
 static void compare_search(const Position *p, const Result *right, const Result *got)
 {
@@ -700,8 +928,25 @@ static void check_search(const Position *p, const Result *right, const Result *g
 /* The step of a node at which the model's search is left, counted after so many nodes; -1: at none. */
 static struct { uint32_t nodes; int step; jmp_buf out; } leave_at = { .step = -1 };
 
+/* The model's reports: what the core's have to be. Its search is given uneven time, with a limit out of reach; for that
+ * is set to twice as much when the root fails low, and, in is_enough, for the next iteration, which is undone here. */
+static struct { bool on; Trace trace; uint32_t nodes; } model_watch;
+
+static bool model_has_enough(void *ignored) { (void)ignored; return result.nodes == model_watch.nodes; }
+
+static void watch_model(void)
+{
+    if (result.depth != model_watch.trace.depth) {
+        trace_event(&model_watch.trace, result);
+        limits.nodes = usual_nodes;
+    }
+    if (limits.nodes != usual_nodes && !model_watch.trace.trouble)
+        trace_event(&model_watch.trace, (Result){ .nodes = result.nodes });
+}
+
 static void at_step(void)
 {
+    if (model_watch.on) watch_model();
     if (leave_at.step >= 0 && result.nodes == leave_at.nodes && !leave_at.step--) longjmp(leave_at.out, 1);
 }
 
@@ -764,6 +1009,119 @@ static void search_here(Position *p, uint32_t nodes, bool counted)
     if (counted)
         printf("nodes %lu cycles %llu before %llu\n", (unsigned long)right.nodes,
                (unsigned long long)answer.cycles, (unsigned long long)answer.before_first);
+}
+
+static struct { int positions, iterations, troubles, deepest, shorter, longer, at_report, cut; } reports;
+
+/* What a host sees between any two instructions, also in the middle of a report, against the model: best move, score,
+ * nodes and depth of each iteration at the moment when the depth changes, and each fail low at the root. */
+static void check_reports(const Position *p, uint32_t nodes)
+{
+    static Trace core;
+    Limits all = { .nodes = 1u << 30, .uneven = true, .stop = model_has_enough };
+    Position copy = *p;
+    Answer answer;
+    Result right;
+
+    memset(&watch, 0, sizeof watch);
+    watch.on = true;
+    begin_looking();
+    search_core(p, nodes, 0, 0, &answer);
+    core = watch.trace;
+    memset(&watch, 0, sizeof watch);
+    memset(&model_watch, 0, sizeof model_watch);
+    model_watch.nodes = nodes;
+    model_watch.on = true;
+    search(&copy, &all, &right);
+    if (result.depth != model_watch.trace.depth) trace_event(&model_watch.trace, result);   /* the last there is */
+    model_watch.on = false;
+    check_search(&copy, &right, &answer.result);
+    for (int i = 0; i < core.count || i < model_watch.trace.count; i++) {
+        const Result *a = &core.list[i], *b = &model_watch.trace.list[i];
+        if (i < core.count && i < model_watch.trace.count && same(a, b)) continue;
+        fail("report %d is %04x score %d nodes %lu depth %d, not %04x score %d nodes %lu depth %d (0: fail low); %d of %d",
+             i, a->best, a->score, (unsigned long)a->nodes, a->depth, b->best, b->score, (unsigned long)b->nodes,
+             b->depth, core.count, model_watch.trace.count);
+    }
+    for (int i = 0; i < core.count; i++) *(core.list[i].depth ? &reports.iterations : &reports.troubles) += 1;
+    if (right.depth > reports.deepest) reports.deepest = right.depth;
+}
+
+/* says_stop with nodes for time, asked between any two instructions or only before each step of a node, decides as the
+ * model does. When it stops at the end of an iteration the answers are the same. When a limit stops it in the middle, the
+ * model still closes nodes until it needs another, see check_beside: that must be the same search left at a step,
+ * and as many nodes, unless the model came to the end of an iteration that way, or to a fail low, and went on or
+ * said so: these are counted in cut. */
+static void check_uneven(const Position *p, uint32_t usual, bool only_at_look)
+{
+    Limits all = { .nodes = usual, .uneven = true };
+    Position copy = *p;
+    Answer answer;
+    Result right;
+
+    search_clear();
+    search(&copy, &all, &right);
+    search_clear();
+    memset(&watch, 0, sizeof watch);
+    watch.on = watch.rule = true;
+    watch.only_at_look = only_at_look;
+    begin_looking();
+    begin_uneven(usual);
+    search_core(p, 0, MAX_PLY, 0, &answer);
+    watch.on = false;
+    const Result *got = &answer.result;
+    CHECK(got->nodes <= 2 * usual);
+    if (!watch.stopped || watch.at_report) {
+        if (!same(got, &right))
+            fail("uneven time: %04x score %d nodes %lu depth %d, the model %04x score %d nodes %lu depth %d", got->best,
+                 got->score, (unsigned long)got->nodes, got->depth, right.best, right.score, (unsigned long)right.nodes,
+                 right.depth);
+    } else {
+        if (got->nodes != usual && got->nodes != 2 * usual)
+            fail("a limit of %lu or twice that stops the search at %lu nodes", (unsigned long)usual, (unsigned long)got->nodes);
+        if (got->nodes != right.nodes || got->depth != right.depth) {
+            CHECK(right.nodes >= got->nodes && right.depth >= got->depth);
+            reports.cut++;
+        }
+    }
+    check_beside(p, 0, got);
+    reports.at_report += watch.at_report;
+    reports.shorter += got->nodes < usual;
+    reports.longer += got->nodes > usual;
+}
+
+static void check_file(const char *path, char *list)
+{
+    uint32_t nodes[16];
+    int limits = 0, lines = 0;
+    char *line = NULL, *copy;
+    size_t size = 0;
+    FILE *in = fopen(path, "r");
+
+    if (!in) fail("cannot read %s", path);
+    for (char *word = strtok(list, ","); word && limits < 16; word = strtok(NULL, ","))
+        nodes[limits++] = read_integer(word, 1, 1 << 29);
+    while (getline(&line, &size, in) >= 0) {
+        uint32_t n = nodes[lines++ % limits];
+        Position p;
+        line[strcspn(line, "\n")] = '\0';
+        for (int how = 0; how < 3; how++) {
+            if (!(copy = strdup(line))) fail("out of memory");
+            new_game();
+            set_position(&p, copy);     /* which cuts it up */
+            free(copy);
+            if (how) check_uneven(&p, n, how == 1);
+            else check_reports(&p, n);
+        }
+        reports.positions++;
+    }
+    free(line);
+    fclose(in);
+    printf("positions %d iterations %d troubles %d deepest %d shorter %d longer %d at_report %d cut %d "
+           "every_1009 %llu every_16421 %llu every_100003 %llu\n",
+           reports.positions, reports.iterations, reports.troubles, reports.deepest, reports.shorter, reports.longer,
+           reports.at_report, reports.cut, (unsigned long long)lookers[0].changed,
+           (unsigned long long)lookers[1].changed, (unsigned long long)lookers[2].changed);
 }
 
 static void compare(const char *path, char *list)
@@ -872,11 +1230,6 @@ static void try_texts(const char *path, int count)
 
 #define MIDDLE "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 6 5"
 
-static bool same(const Result *a, const Result *b)
-{
-    return a->best == b->best && a->score == b->score && a->nodes == b->nodes && a->depth == b->depth;
-}
-
 static bool is_legal(const Position *p, Move m)
 {
     Move moves[MAX_MOVES];
@@ -912,7 +1265,7 @@ static void check_no_position(void)
     for (int i = 0; i < 5; i++) must(CALLS[i], NO_POSITION);
     before[image_start + STATUS] = NO_POSITION;
     for (int i = 0x200; i < 65536; i++)
-        if (cpu.mem[i] != before[i]) fail("without a position %s changes", place(i));
+        if (cpu.mem[i] != before[i] && i != TICKS) fail("without a position %s changes", place(i));
 }
 
 /* Bytes for set_board, some right and some not: taken or refused as the model does with a text that says the
@@ -1027,14 +1380,14 @@ static void check_log(void)
     enum { N = sizeof MOVES / sizeof *MOVES };
     static Position p[N + 1];
     static uint8_t before[2 * LOG_ROOM];
-    uint8_t *log = &cpu.mem[LOG_AT];
+    uint8_t *log = &cpu.mem[log_at];
     Answer a;
     Move played[N];
 
     /* no room for `max` moves, no log at all, one in the zero page, which is none */
     for (int max = 0; max <= N + 2; max++) {
         int room = max <= N ? max : 0;
-        set_log(max <= N ? LOG_AT : max == N + 1 ? 0 : 0xF0, max <= N ? max : LOG_ROOM);
+        set_log(max <= N ? log_at : max == N + 1 ? 0 : 0xF0, max <= N ? max : LOG_ROOM);
         for (int i = 0; i < 2 * LOG_ROOM; i++) before[i] = log[i] = chance(256);
         begin(&p[0], START_FEN);
         CHECK(!log_count() && take_back(&a) == NO_TAKE_BACK);
@@ -1051,7 +1404,7 @@ static void check_log(void)
         if (room < N) {
             CHECK(take_back(&a) == NO_TAKE_BACK);
             must_be(&p[N], "after a take-back that is refused");
-            set_log(LOG_AT, LOG_ROOM);          /* too late, also for the next move */
+            set_log(log_at, LOG_ROOM);          /* too late, also for the next move */
             CHECK(take_back(&a) == NO_TAKE_BACK);
             play_move(&p[N], find_legal_move(&p[N], "h7h6"));
             CHECK(take_back(&a) == NO_TAKE_BACK);
@@ -1197,7 +1550,7 @@ static void play_games(const char *path)
     FILE *in = fopen(path, "r");
 
     if (!in) fail("cannot read %s", path);
-    set_log(LOG_AT, LOG_ROOM);
+    set_log(log_at, LOG_ROOM);
     while (getline(&line, &size, in) >= 0) {
         Position *p = &stack[ply];
         Move given[MAX_MOVES], own[MAX_MOVES], m;
@@ -1228,7 +1581,7 @@ static void play_games(const char *path)
             CHECK(ply + 1 < LOG_ROOM);
             stack[ply + 1] = *p;
             play_move(&stack[++ply], m);
-            CHECK(log_count() == ply && get(LOG_AT + 2 * ply - 2, 2) == m);
+            CHECK(log_count() == ply && get(log_at + 2 * ply - 2, 2) == m);
             if (ply % 9 == 0) {
                 spoil_rest();
                 CHECK(!take_back(&a));
@@ -1401,6 +1754,37 @@ static void check_limits(void)
     }
 }
 
+/* The answers of a search stay through every other call and one that is refused, until the next search has come to
+ * the end of an iteration; only the depth is 0 from its beginning on: see call and host_call. */
+static void check_old_answers(void)
+{
+    Position p;
+    Answer first, a;
+    uint8_t answers[DEPTH_DONE + 1 - BEST];
+#define KEPT CHECK(!memcmp(answers, &cpu.mem[image_start + BEST], sizeof answers) && !cpu.mem[image_start + TROUBLE])
+
+    begin(&p, MIDDLE);
+    CHECK(!search_with(300, 0, 0, &first) && first.result.depth);
+    memcpy(answers, &cpu.mem[image_start + BEST], sizeof answers);
+    play_move(&p, find_legal_move(&p, "e1g1"));
+    KEPT;
+    must(STATE, DONE);
+    CHECK(!take_back(&a));
+    KEPT;
+    CHECK(search_with(0, 0, 0, &a) == NO_LIMIT);
+    KEPT;
+    CHECK(set_text("") == BAD_POSITION && search_with(300, 0, 0, &a) == NO_POSITION);
+    KEPT;
+    begin(&p, MIDDLE);
+    KEPT;
+    for (int how = 0; how < 2; how++) {             /* one that ends before its first iteration does */
+        during.call_cycles = how ? 16 : 0;
+        CHECK(!search_with(1, 0, 0, &a) && !a.result.depth && a.result.nodes == 1 && is_legal(&p, a.result.best));
+        CHECK(!search_with(300, 0, 0, &a) && a.result.depth);
+    }
+    during.call_cycles = 0;
+}
+
 static void check_no_move(void)
 {
     static const struct { const char *fen; int score; } CASES[] = {
@@ -1446,6 +1830,8 @@ static void check_flags(void)
         CHECK(!search_with(60, 0, 0, &a));
         if (!i) first = a;
         CHECK(same(&a.result, &first.result));
+        must_stop();
+        cpu.mem[image_start + STOPPED] = 0;
         must(INIT, DONE);
         CHECK(set_text("x") == BAD_POSITION);
         must(SEARCH, NO_POSITION);
@@ -1483,7 +1869,38 @@ static void check_late_stop(const Position *p, const Result *plain)
     CHECK(!cpu.mem[image_start + STOPPED]);
 }
 
-/* What api.s tells a host to save is all of a game. */
+/* All that a host could save, put away, overwritten and put back. */
+static struct {
+    uint8_t work[4096], table[8 * TT_ENTRIES + 1], parameters[PARAMETERS_END - STATUS], log[2 * LOG_ROOM];
+} saved;
+
+static void save(void)
+{
+    memcpy(saved.work, &cpu.mem[at.work], sizeof saved.work);
+    memcpy(saved.table, &cpu.mem[at.table_first], 8 * TT_ENTRIES);
+    memcpy(saved.parameters, &cpu.mem[parameters], sizeof saved.parameters);
+    memcpy(saved.log, &cpu.mem[log_at], sizeof saved.log);
+}
+
+static void overwrite_and_put_back(void)
+{
+    for (int i = 0; i < 65536; i++) if (patched[i]) cpu.mem[i] = chance(256);
+    for (size_t i = 0; i < sizeof saved.work; i++) cpu.mem[at.work + i] = chance(256);
+    for (int i = 0; i < 8 * TT_ENTRIES; i++) cpu.mem[at.table_first + i] = chance(256);
+    for (size_t i = 0; i < sizeof saved.parameters; i++) cpu.mem[parameters + i] = chance(256);
+    for (size_t i = 0; i < sizeof saved.log; i++) cpu.mem[log_at + i] = chance(256);
+    set_log(log_at, LOG_ROOM);
+    must(INIT, DONE);                           /* another game */
+    CHECK(!make_in_core(0x2414));
+    must(STATE, DONE);
+    memcpy(&cpu.mem[at.work], saved.work, sizeof saved.work);
+    memcpy(&cpu.mem[at.table_first], saved.table, 8 * TT_ENTRIES);
+    memcpy(&cpu.mem[parameters], saved.parameters, sizeof saved.parameters);
+    memcpy(&cpu.mem[log_at], saved.log, sizeof saved.log);
+}
+
+/* What api.s tells a host to save is all of a game; and with the table the next search is the one it would have
+ * been. */
 static void check_saving(void)
 {
     static uint8_t kept[4096];
@@ -1497,14 +1914,14 @@ static void check_saving(void)
     CHECK(!search_with(60, 0, 0, &a));
     memcpy(kept, &cpu.mem[at.work], sizeof kept);
     memcpy(flags, &cpu.mem[image_start + STATUS + 32], 4);
-    memcpy(log, &cpu.mem[LOG_AT], 2);
+    memcpy(log, &cpu.mem[log_at], 2);
     must(INIT, DONE);
     CHECK(!make_in_core(0x2414));               /* e2e3 takes the place in the log */
     CHECK(!search_with(60, 0, 0, &a));
     CHECK(set_text("") == BAD_POSITION);
     memcpy(&cpu.mem[at.work], kept, sizeof kept);
     memcpy(&cpu.mem[image_start + STATUS + 32], flags, 4);
-    memcpy(&cpu.mem[LOG_AT], log, 2);
+    memcpy(&cpu.mem[log_at], log, 2);
     if (TT_ENTRIES) memset(&cpu.mem[at.table_first], 0, 8 * TT_ENTRIES);
     wrong_name = NULL;
     check_position(&p);
@@ -1512,10 +1929,66 @@ static void check_saving(void)
     CHECK(!search_with(60, 0, 0, &a) && is_legal(&p, a.result.best) && a.result.nodes == 60);
     CHECK(log_count() == 1 && !take_back(&a));
     must_be(&start, "after a take-back in a saved game");
+
+    Answer next;
+    begin(&p, MIDDLE);
+    play_move(&p, find_legal_move(&p, "e1g1"));
+    CHECK(!search_with(300, 0, 0, &a));
+    save();
+    CHECK(!search_with(300, 0, 0, &next));
+    overwrite_and_put_back();
+    must_be(&p, "in a saved game");
+    CHECK(!search_with(300, 0, 0, &a) && same(&a.result, &next.result) && a.cycles == next.cycles);
+    if (TT_ENTRIES) {                           /* which does depend on the table */
+        overwrite_and_put_back();
+        memset(&cpu.mem[at.table_first], 0, 8 * TT_ENTRIES);
+        CHECK(!search_with(300, 0, 0, &a) && a.cycles != next.cycles);
+    }
 }
 
+/* The callback ends searches at 200 calls taken by chance out of all: a legal move, the position as it was, what the
+ * model has when it is left there, and the next search is the model's. No position that the book has. */
+static void check_cancel(void)
+{
+    static const char *const FENS[] = { MIDDLE, "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1", "8/5pk1/8/8/8/8/1K1P4/8 w - - 0 1",
+        "4k3/8/8/8/8/8/PPPP4/4K3 b - - 99 65" };
+    enum { N = sizeof FENS / sizeof *FENS };
+    uint32_t calls[N];
+    Position p, q;
+    Answer a;
+    int early = 0;
+
+    during.call_cycles = 16;
+    for (int i = -N; i < 200; i++) {
+        int k = (i + N) % N;
+        uint32_t at_call = i < 0 ? 0 : 1 + chance(calls[k]);
+        begin(&p, FENS[k]);
+        search_clear();
+        during.cancel = at_call;
+        search_core(&p, 100, 0, 0, &a);
+        during.cancel = 0;
+        if (i < 0) {
+            calls[k] = during.calls;
+            continue;
+        }
+        CHECK(during.calls >= at_call && is_legal(&p, a.result.best));
+        must_be(&p, "after a search that was ended");
+        early += a.result.nodes < 100;
+        check_beside(&p, 0, &a.result);
+        q = p;
+        search_here(&q, 30, false);
+    }
+    during.call_cycles = 0;
+    CHECK(early > 150);
+    printf("cancelled 200 searches, %d before their last node\n", early);
+}
+
+static bool asks_book(void) { return find_symbol("book") >= 0 && cpu.mem[image_start + FLAGS_AT] & 1; }
+
 /* Stop, from an interrupt before each instruction on the way into the search and out of it, and before some
- * of the others. Until there is a move, it is remembered; and none outlives the search it was for. */
+ * of the others; if the book is asked first, in vain, before every seventh of the way in. Until there is a move, it
+ * is remembered; and none outlives the search it was for. */
 static void check_stops(int call_cycles)
 {
     static cpu6502_t start;
@@ -1534,13 +2007,15 @@ static void check_stops(int call_cycles)
     last = last_look;
     cleared = step_of[the.cleared];
     CHECK(in > 400 && last > in && cleared > last && all > cleared);
+    int stride = asks_book() ? 7 : 1;
+    CHECK(stride == 1 || in > 4000);            /* the way through the book is in it */
 
     cpu = start;
     must_stop();
     CHECK(!search_with(12, 0, 0, &stopped));
     CHECK(is_legal(&p, stopped.result.best) && stopped.result.nodes == 1 && !cpu.mem[image_start + STOPPED]);
 
-    for (uint64_t step = 1; step <= all; step += step <= in || step > last ? 1 : 23, tried++) {
+    for (uint64_t step = 1; step <= all; step += step > last ? 1 : step <= in ? stride : 23, tried++) {
         cpu = start;
         during.step = step;
         CHECK(!search_with(12, 0, 0, &a));
@@ -1584,16 +2059,20 @@ static void check_host(void)
     check_init();
     CHECK(set_text("4k3/8/8/8/8/8/8/4K3 w - - 0") == BAD_POSITION);     /* the old position is gone */
     check_no_position();
-    set_log(LOG_AT, LOG_ROOM);
-    check_boards();
+    set_log(log_at, LOG_ROOM);
+    if (!asks_book()) check_boards();           /* the book has no part in these three, and they take long */
     check_log();
     check_states();
-    check_first_move();
-    check_moves();
+    if (!asks_book()) {
+        check_first_move();
+        check_moves();
+    }
     check_limits();
+    check_old_answers();
     check_no_move();
     check_flags();
     check_saving();
+    check_cancel();
     check_stops(0);
     check_stops(16);
     print_calls();
@@ -1761,6 +2240,58 @@ static void check_lengths(Position *p)
         }
 }
 
+/* The core has p and answers with the book's move, without help: must_answer writes the position anew. */
+static void must_know(const Position *p, const char *how)
+{
+    int i = find_in_book(p);
+    Answer a;
+
+    CHECK(i >= 0);
+    must_be(p, how);
+    CHECK(!search_with(60, 0, 0, &a));
+    if (a.result.best != book_move(i) || a.result.nodes) fail("the book does not answer %s", how);
+}
+
+/* A position of the book is one however the core came to it. */
+static void check_ways(void)
+{
+    Position start, p, after;
+    uint8_t bytes[BOARD];
+    Move moves[MAX_MOVES];
+    Answer a;
+
+    set_log(log_at, LOG_ROOM);
+    begin(&start, START_FEN);
+    after = start;
+    play_move(&after, book_move(find_in_book(&start)));
+    for (int n = legal_moves(&after, moves); ; ) {      /* the answer that the book knows */
+        CHECK(n--);
+        p = after;
+        pos_commit(&p, moves[n]);
+        if (find_in_book(&p) < 0) continue;
+        p = after;
+        play_move(&p, moves[n]);
+        break;
+    }
+    must_know(&p, "after moves");
+    after = p;
+    play_move(&after, book_move(find_in_book(&p)));
+    CHECK(!take_back(&a));
+    must_know(&p, "after a take-back");
+
+    save();
+    overwrite_and_put_back();
+    must_know(&p, "in a saved game");
+
+    to_board(&p, bytes);
+    must(INIT, DONE);
+    CHECK(!set_board(bytes));
+    char fen[96];
+    pos_to_fen(&p, fen);
+    CHECK(pos_from_fen(&p, fen));               /* it has no history now */
+    must_know(&p, "after set_board");
+}
+
 static void check_book(int every)
 {
     Position p;
@@ -1787,6 +2318,7 @@ static void check_book(int every)
     CHECK(search_with(0, 0, 0, &b) == NO_LIMIT && same(&a.result, &b.result) && !cpu.mem[image_start + STOPPED]);
     CHECK(search_with(60, 0, 5, &b) == NO_LIMIT);
 
+    check_ways();
     begin(&p, START_FEN);
     walk_book(&p, true, 0);
     walk_book(&p, false, 0);
@@ -1802,11 +2334,12 @@ static void check_book(int every)
 int main(int argc, char **argv)
 {
     const char *text = getenv("FILL"), *call_text = getenv("CALL"), *flags_text = getenv("FLAGS");
+    const char *tick_text = getenv("TICK");
     const char *mode = argc > 2 ? argv[2] : "";
 
     if (argc != 2 && !(argc == 3 && (!strcmp(mode, "--host") || !strcmp(mode, "--beside")))
-        && !(argc == 4 && (!strcmp(mode, "--games") || !strcmp(mode, "--book"))) && !(argc == 5 && (!strcmp(mode, "--compare") || !strcmp(mode, "--fen")))) {
-        fprintf(stderr, "usage: core_sim IMAGE [--beside | --host | --games FILE | --book N | --fen FILE COUNT | --compare FILE NODES[,NODES...]]\n");
+        && !(argc == 4 && (!strcmp(mode, "--games") || !strcmp(mode, "--book"))) && !(argc == 5 && (!strcmp(mode, "--compare") || !strcmp(mode, "--fen") || !strcmp(mode, "--reports")))) {
+        fprintf(stderr, "usage: core_sim IMAGE [--beside | --host | --games FILE | --book N | --fen FILE COUNT | --compare|--reports FILE NODES[,NODES...]]\n");
         return 2;
     }
     fill = text ? strtol(text, NULL, 0) : 0xAA;
@@ -1820,12 +2353,16 @@ int main(int argc, char **argv)
     cpu.write_hook = write_byte;
     cpu.read_hook = read_byte;
     during.call_cycles = call_text ? read_integer(call_text, 0, 1000000) : 0;
+    tick.every = tick.next = tick_text ? read_integer(tick_text, 0, 1000000) : 0;
     beside = !strcmp(mode, "--beside");
     if (argc == 2 || beside) run_core_protocol();
     else if (!strcmp(mode, "--host")) check_host();
     else if (!strcmp(mode, "--games")) play_games(argv[3]);
     else if (!strcmp(mode, "--book")) check_book(read_integer(argv[3], 1, 1000000));
     else if (!strcmp(mode, "--fen")) try_texts(argv[3], read_integer(argv[4], 0, 1000000));
+    else if (!strcmp(mode, "--reports")) check_file(argv[3], argv[4]);
     else compare(argv[3], argv[4]);
+    if (tick.every) fprintf(stderr, "%llu interrupts in %llu cycles\n", (unsigned long long)tick.count,
+                             (unsigned long long)tick.cycles);
     return 0;
 }
