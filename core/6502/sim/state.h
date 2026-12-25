@@ -5,7 +5,6 @@
 
 #include <ctype.h>
 
-#include NET_WEIGHTS
 #include "nmos6502.h"
 
 #define CALLER 0x0300
@@ -98,10 +97,9 @@ static struct {
     uint16_t history, losing, victim, node_arrays, node_alpha_low, node_alpha_high, node_best_low, node_best_high;
     uint16_t node_move_from, node_move_to, node_depth, other_search, found_score;
     uint16_t table_ptr, table_first, table_second;
-    uint16_t PATCH, evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from;
+    uint16_t PATCH, evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, own_view, views_differ;
 } at;
 static int plies, past_size;        /* that have accumulators; bytes of a plane of hashes */
-static int centre[8];               /* of the units: see gen_tables.c */
 static int storage_size;            /* moves that the image has room for */
 
 static void find_layout(void)
@@ -124,7 +122,7 @@ static void find_layout(void)
     FIND(node_move_from); FIND(node_move_to); FIND(node_depth); FIND(other_search);
     FIND(table_ptr); FIND(table_first); FIND(table_second);
     at.found_score = symbol("value");
-    FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from);
+    FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from); FIND(own_view); FIND(views_differ);
 #undef FIND
     plies = symbol("PLIES");
     past_size = symbol("PAST");
@@ -179,16 +177,9 @@ static void note(const char *name, int index, int value, int right)
     right_value = right & 0xFFFF;
 }
 
-static void find_centres(void)
-{
-    for (int u = 0; u < 8; u++)
-        centre[u] = BIAS[u] - 256 * (int8_t)cpu.mem[symbol("BIAS_HIGH") + u]
-                    - (int8_t)cpu.mem[symbol("BIAS_LOW") + u];
-}
-
-/* The state of the evaluation: the sums, from the low bytes and the high ones, and what is
- * patched for the high ones in both copies of the evaluation. In a deep position it is that of
- * the ply the core left it at: see eval.s. */
+/* The state of the evaluation: how the two sides see the board; the sums, from the low bytes and the
+ * high ones; and what is patched for the high ones in both copies of the evaluation. In a deep position
+ * the sums are those of the ply the core left them at: see eval.s. */
 static void check_sums(const Position *p)
 {
     static int16_t sums[MAX_PLY + 1][2][8];
@@ -196,6 +187,8 @@ static void check_sums(const Position *p)
     int ply = deep ? cpu.mem[at.deep_from] : p->ply, side = p->side ^ ((p->ply - ply) & 1);
 
     memcpy(sums[p->ply], p->eval.sum, sizeof sums[0]);
+    note("own_view", 0, cpu.mem[at.own_view], p->eval.flip[p->side] << 4);
+    note("views_differ", 0, cpu.mem[at.views_differ], (p->eval.flip[WHITE] ^ p->eval.flip[BLACK]) << 4);
     note("evaluate_ply", 0, cpu.mem[at.evaluate_ply], deep ? 0x4C : 0xA6);
     if (ply > p->ply - deep || ply >= plies - 1) {
         note("deep_from", 0, ply, p->ply);
@@ -205,7 +198,7 @@ static void check_sums(const Position *p)
         int view = i >> 3, u = i & 7, high = (int8_t)cpu.mem[at.acc_high + i];
         uint8_t row = plies * (high == 0 ? u : high > 0 ? 8 : 9), place = cpu.mem[at.PATCH + i];
         int low = (int8_t)cpu.mem[(view == side ? at.acc_own : at.acc_other) + plies * u + ply];
-        note("unit", i, centre[u] + 256 * high + low, sums[ply][view][u]);
+        note("unit", i, 256 * high + low, sums[ply][view][u]);
         note("evaluate_white", place, cpu.mem[at.evaluate_white + place], row);
         note("evaluate_black", place, cpu.mem[at.evaluate_black + place], row);
     }

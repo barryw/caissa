@@ -250,7 +250,7 @@ def main():
             print(f"epoch {epoch + 1}: validation loss {loss(values, *parts[1]):.5f}", flush=True)
 
     values = train(*parts[0], args.epochs, args.batch, args.rate, args.seed, args.penalty, report)
-    weights, moved = port_net.repair(quantise(values), port_net.EITHER_VIEW)
+    weights, moved = port_net.repair(quantise(values))
     integer = log_loss(sigmoid(evaluate(weights, parts[1][0]) / SCALE), parts[1][1])
     result = (f"{len(parts[0][0])} training positions; {len(parts[1][0])} validation positions, "
               f"loss {loss(values, *parts[1]):.5f}, as integers {integer:.5f}; scale {SCALE}; "

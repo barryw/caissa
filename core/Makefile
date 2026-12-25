@@ -18,8 +18,8 @@
 PY ?= python3
 FC := ../tools/fastcolossus/fastcolossus
 CFLAGS ?= -O2
-# The evaluation chosen by the contest in RESULTS.md.
-DEFAULT := net8
+# The evaluation of the 6502 core: see RESULTS.md.
+DEFAULT := curve
 EVAL ?= $(DEFAULT)
 CFLAGS += -std=c99 -Wall -Wextra
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all
@@ -99,7 +99,7 @@ $(IMAGE)/variables: FORCE
 	@mkdir -p $(@D)
 	@echo '$(CORE_VARIABLES)' | cmp -s - $@ || echo '$(CORE_VARIABLES)' > $@
 
-$(IMAGE)/gen_tables: $(ASM)/gen_tables.c model/net8_weights.h build/hash_keys.h
+$(IMAGE)/gen_tables: $(ASM)/gen_tables.c model/curve_weights.h build/hash_keys.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Imodel -Ibuild $< -o $@
 
@@ -139,8 +139,8 @@ CORE_SIMS := build/6502/core_sim build/6502/core_sim-tt0 build/6502/core_sim-sma
 build/6502/core_sim-tt0: TABLE := $(SIZE_tt0)
 build/6502/core_sim-small: TABLE := $(SIZE_s330)
 SIM := 6502/sim/nmos6502.c ../tools/fast6502_bridge/cpu6502.c
-# The core has the network of net8, so shadow is built with it whatever EVAL is.
-ifeq ($(EVAL),net8)
+# The core has the network of curve, so shadow is built with it whatever EVAL is.
+ifeq ($(EVAL),curve)
 # search.c with other names for the static functions that shadow wraps, where they are defined.
 SHADOWED := is_quiet|take_best_capture|wins_too_little|find_best_quiet|add_history|halve_history|table_entry|table_store|evaluate|has_room|has_piece|fifty_out_of_reach
 build/6502/search_for_shadow.c: model/search.c Makefile
@@ -156,9 +156,9 @@ $(CORE_SIMS): 6502/sim/core_sim.c 6502/sim/state.h 6502/sim/nmos6502.h ../tools/
 	$(CC) $(CFLAGS) $(INCLUDES) -I../tools/fast6502_bridge $(TABLE) $< $(SIM) $(SOURCE).c -o $@
 else
 $(CORE_SIMS): FORCE
-	@$(MAKE) --no-print-directory EVAL=net8 $@
+	@$(MAKE) --no-print-directory EVAL=curve $@
 $(SHADOWS): FORCE
-	@$(MAKE) --no-print-directory EVAL=net8 $@
+	@$(MAKE) --no-print-directory EVAL=curve $@
 endif
 
 # test and test-san run every C test with the default and test_eval with the others,

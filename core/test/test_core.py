@@ -9,7 +9,7 @@ import pytest
 from exact import CALL, CLOCK_100, CROWDED, LATE, NODES, ask, compare, fens, try_fens
 from test_shadow import BUILD, CORE, MOST_MOVES, POSITIONS, RARE_LINES, altered, bare_kings, make, symbols
 
-MODEL = CORE / "build/net8/model"
+MODEL = CORE / "build/curve/model"
 # Nf7 mates at 100 half-moves; with 330 moves of storage Black's queens have no room, and it is a draw.
 MATE_AT_100 = "fen 2qqQ1qk/q1R3nr/rqb5/1qn1N3/1q1qb1q1/8/8/2K5 w - - 99 1"
 # Many captures and promotions at the root: 81,000 and 80,000 cycles to its first legal move.
@@ -128,7 +128,7 @@ def test_a_stop_before_a_legal_move_is_known(image, position):
     answers = [a.split() for a in ask([BUILD / "core_sim", image], lines + ["go nodes 0 calls 1"])]
     for answer in answers:
         chess.Board(position[4:]).parse_uci(answer[1])
-    assert 100000 < int(answers[0][11]) <= 312000
+    assert 100000 < int(answers[0][11]) <= 319000
 
 
 @pytest.mark.parametrize("name, variables", [("tt0", ("TT_KB=0",)), ("small", ("STORAGE_MOVES=330",))])

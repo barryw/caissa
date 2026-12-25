@@ -1,8 +1,8 @@
-; The network of model/eval_net.c: update, evaluation, setting up.
+; The network of model/eval_curve.c: update, evaluation, setting up.
 ;
-; A sum of the model is centre + 256 * high + low, high and low signed, centre a constant of the
-; unit (gen_tables.c). low is a byte for each unit and ply: an update reads those of ply and
-; writes those of ply + 1, so taking a move back costs nothing. A ply's bytes are not White's and
+; A sum of the model is 256 * high + low, high and low signed. low is a byte for each unit and
+; ply: an update reads those of ply and writes those of ply + 1, so taking a move back costs
+; nothing. A ply's bytes are not White's and
 ; Black's but those of the side to move there, acc_own, and of the other, acc_other. They change
 ; places with every move, so one update does for both sides: the first 8 bytes of a row belong
 ; to the side whose piece it is.
@@ -16,6 +16,10 @@
 ; with that, so nothing here has to outlive a host call. Without it a move played in the game goes
 ; wrong: log_top has no value of its own after a load, and says where events are written. Below
 ; LOG_START that is before acc_log, up to undo_ep, which make reads later.
+;
+; A side sees the files of the board exchanged if its king was on a to d when eval_reset last ran.
+; A king that moves later changes nothing. own_view is for the side to move, so each move, pass
+; and undo exchanges it with views_differ.
 ;
 ; Low bytes are kept for plies below DEEP_PLY, and the log has an end. A move or pass that would
 ; go beyond either makes the position deep: log_top is DEEP until that move is taken back, and
@@ -49,8 +53,8 @@
 
 ; update_quiet and update_capture are the ends of make: they write the accumulators of ply + 1
 ; and pass the turn.
-; In:  X = ply; to_row, from_row, and cap_row, cap_row_2 for a capture; the board, the lists
-;      and undo arrays after the move.
+; In:  X = ply; to_row, from_row, to_row_2, from_row_2, and cap_row, cap_row_2 for a capture;
+;      the board, the lists and undo arrays after the move.
 ; Out: ply and side; carry clear. Changes A, X, Y, V, kept, and the state of the evaluation.
 
 ; Goes to update_deep if there is no room. What happens out of line in the units \near stands
@@ -70,6 +74,9 @@
 
         .macro next_ply
         inc ply
+        lda own_view                    ; the other side's
+        eor views_differ
+        sta own_view
         lda side
         eor #BLACK
         sta side
@@ -84,13 +91,16 @@
         .if \u < 8
         .set unit_from, acc_own+PLIES*\u
         .set unit_to, acc_other+PLIES*\u+1
-        .else
-        .set unit_from, acc_other+PLIES*(\u-8)
-        .set unit_to, acc_own+PLIES*(\u-8)+1
-        .endif
         lda (to_row),y
         sec
         sbc (from_row),y
+        .else
+        .set unit_from, acc_other+PLIES*(\u-8)
+        .set unit_to, acc_own+PLIES*(\u-8)+1
+        lda (to_row_2),y
+        sec
+        sbc (from_row_2),y
+        .endif
         .if WIDE_\u
         bvs \kind\()_wide_\u
 \kind\()_wide_back_\u:
@@ -332,8 +342,17 @@ kept_\@:
         bpl half_\@                       ; 8 rows, up to 0x80
         .endm
 
-; Sets up the evaluation of a position from its lists. For ply 0 only: the plies of a search
-; lead back to accumulators and a log that this does not know.
+; 0 if the king on square A is on e to h, else 0x70. Out: the carry is clear in the first case.
+        .macro view_of_king
+        and #4
+        clc
+        adc #-4&0xFF                    ; 0 or 0xFC
+        and #0x70
+        .endm
+
+; Sets up the evaluation of a position from its lists, and first how its kings make the sides see
+; it. For ply 0 only: the plies of a search lead back to accumulators and a log that this does not
+; know.
 ; In: ply = 0, side, lists. Out: all of its state. Changes A, X, Y, V, scratch.
 eval_reset:
         ldx #PLIES-1
@@ -347,6 +366,18 @@ eval_reset:
         bpl 1b
         lda #LOG_START
         sta log_top
+        lda list_sq+BLACK_LIST          ; the king is the first in a list
+        view_of_king
+        tax
+        lda list_sq
+        view_of_king
+        sta own_view
+        stx views_differ
+        eor views_differ
+        ldy side
+        beq 2f
+        stx own_view
+2:      sta views_differ
         jsr evaluate_known
         ldx #0
 
@@ -381,11 +412,17 @@ rebuild:
         and #7
         ldx #pointer
         jsr set_row                     ; clears the carry, which SBX does too
+        lda pointer
+        eor own_view
+        sta pointer
         lda side
         sta view
         eor colour                      ; the row's first half is for its own side
         tay
         half acc_own
+        lda pointer
+        eor views_differ
+        sta pointer
         lda view
         eor #BLACK
         sta view
@@ -497,20 +534,12 @@ evaluate_deep:
         bmi 1f                          ; a sum below 0 counts as 0
         .endif
         .if \own != NEGATIVE_\u
-        .if \own
-        adc PRODUCT_0_\u,y
-        .else
-        adc PRODUCT_1_\u,y
-        .endif
+        adc RESPONSE_\u,y
         bcc 1f
         inc score_high
         clc
         .else
-        .if \own
-        sbc PRODUCT_0_\u,y
-        .else
-        sbc PRODUCT_1_\u,y
-        .endif
+        sbc RESPONSE_\u,y
         bcs 1f
         dec score_high
         sec

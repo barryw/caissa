@@ -637,8 +637,9 @@ static void check_beside(const Position *p, int depth, const Result *got)
             right = result;
         }
         leave_at.step = -1;
-        if (ended) check_search(p, &right, got);
-        else compare_search(p, &right, got);
+        /* With copy, for the search has chosen its view of the board. */
+        if (ended) check_search(&copy, &right, got);
+        else compare_search(&copy, &right, got);
         if (ended || !wrong_name) break;
     }
     searches_beside++;
@@ -1143,7 +1144,6 @@ int main(int argc, char **argv)
     find_layout();
     find_search();
     load_image(argv[1]);
-    find_centres();
     for (int i = 0; i < 2; i++) the.last[i] = cpu.mem[the.last_rank[i]];
     install_host();
     cpu.write_hook = write_byte;

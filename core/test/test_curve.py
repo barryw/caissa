@@ -111,4 +111,30 @@ def test_tuning_plays_the_curves():
 def test_every_promotion_fits_the_log_of_an_update():
     """In all four views: each side may see the files exchanged."""
     weights = fit_curve.read_header(CORE / "model" / "curve_weights.h")
-    assert port_net.repair(weights, port_net.EITHER_VIEW)[1] == 0
+    assert port_net.repair(weights)[1] == 0
+
+
+def test_a_net_with_too_many_overflows_is_repaired(tmp_path):
+    """What gen_tables.c refuses for its promotions it no longer does after repair."""
+    def said(weights, name):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "curve_weights.h").write_text(fit_curve.header(weights, []))
+        subprocess.run(["cc", "-std=c99", f"-I{tmp_path / name}", f"-I{CORE / 'build'}",
+                        CORE / "6502/gen_tables.c", "-o", tmp_path / name / "gen"], check=True)
+        return subprocess.run([tmp_path / name / "gen", "tables"], capture_output=True, text=True).stderr
+
+    weights = fit_curve.read_header(CORE / "model" / "curve_weights.h")
+    rng = np.random.default_rng(1)
+    for number in range(20):        # other weights where pawns promote
+        weight = weights.weight.astype(int)
+        for owner, seventh, last in ((0, 48, 56), (384, 8, 0)):
+            weight[owner + seventh:][:8] += rng.integers(-50, 51, (8, 8))
+            for kind in (1, 2, 3, 4):
+                weight[owner + 64 * kind + last:][:8] += rng.integers(-50, 51, (8, 8))
+        refused = weights._replace(weight=np.clip(weight, -127, 127).astype(np.int8))
+        if "too many overflows in a promotion" in said(refused, f"refused{number}"):
+            break
+    else:
+        pytest.fail("nothing was refused")
+    repaired, moved = port_net.repair(refused)
+    assert moved > 0 and "too many" not in said(repaired, "repaired")

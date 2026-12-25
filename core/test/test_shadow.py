@@ -65,6 +65,10 @@ RARE = [
     "7k/8/8/8/8/8/B7/1n5K w - - 0 1",
     "7k/8/8/8/8/8/K7/n7 w - - 0 1",
     "7k/8/8/4K3/3n4/8/8/8 w - - 0 1",
+    # One side alone sees the files exchanged: castling; en passant, promotions, and a king that crosses the
+    # middle.
+    "1k6/8/8/8/8/8/8/R3K2R w KQ - 0 1",
+    "1k6/6P1/8/2PpP3/8/8/8/4K3 w - d6 0 1",
     *(fen for fen, _ in PERFT),
     "1Q1r1BnK/PPPPPPPP/R1N2rnb/3N3R/8/6k1/pppppppp/1bq1B3 w - - 0 1",   # promotions fill the log
 ]
@@ -141,7 +145,7 @@ def bare_kings(count, seed):
 
 
 def make(*arguments):
-    return subprocess.run(["make", "-s", "-C", str(CORE), "EVAL=net8", *map(str, arguments)],
+    return subprocess.run(["make", "-s", "-C", str(CORE), "EVAL=curve", *map(str, arguments)],
                           capture_output=True, text=True)
 
 
@@ -347,6 +351,8 @@ def with_faults(image, where, positions, nodes, file, changes, *arguments):
         text = (source / file).read_text()
         assert text.count(old) == 1, old
         (source / file).write_text(text.replace(old, new))
+        link = (source / "link.ld").read_text()     # a fault may move what must not cross a page
+        (source / "link.ld").write_text(re.sub(r'ASSERT\(.*"\w+ crosses a page: slower, move it"\)', "", link))
         made = make("core-image", f"ASM={source}", f"IMAGE={built}")
         assert made.returncode == 0, made.stdout + made.stderr
         return shadow(built / "core", *(arguments or (where / "positions" if positions else "games", nodes)))
@@ -412,6 +418,20 @@ STATE_FAULTS = [
      "in nodes+0"),
     ("eval.s", "        bpl 2f\n1:      jmp update_deep\n", "        bne 2f\n1:      jmp update_deep\n",
      "unit+"),                              # goes on with a full log
+    # How the sides see the files. The view stays that of the root when a king crosses the middle.
+    ("position.s", "        lda #KING_QUIET\n", "        lda mv_to\n        and #4\n        eor #4\n        beq 9f\n"
+     "        lda #0x70\n9:      sta own_view\n        lda #KING_QUIET\n", "make is wrong"),
+    ("position.s", "        ora #0x20\n", "", "1[gc]1: unit+|8[gc]8: unit+"),       # castling
+    ("position.s", "        eor views_differ\n        sta to_row_2-to_row,x\n", "        sta to_row_2-to_row,x\n",
+     "[a-h][18][qrbn]: unit+"),             # promotions
+    ("position.s", "        eor #0x10+BLACK\n", "        eor #0x10+BLACK\n        ldx to_row\n        stx to_row_2\n",
+     "[ce]5d6: unit+|[ce]4d3: unit+"),      # en passant
+    ("position.s", "        eor views_differ\n        sbc #15 ", "        sbc #15 ", "unit+"),       # the piece taken
+    ("position.s", "        lda own_view                    ; the other side's\n        eor views_differ\n"
+     "        sta own_view\n        lda undo_ep,x\n", "        lda undo_ep,x\n", "unmake_null is wrong"),
+    ("eval.s", "        jmp next_position\n", "        jsr next_position\n        eor views_differ\n"
+     "        lda own_view\n        eor views_differ\n        sta own_view\n        rts\n", "make_null is wrong"),
+    ("eval.s", "        beq 2f\n        stx own_view\n", "        jmp 2f\n", "eval_reset is wrong"),
 ]
 GAME_FAULTS = [                             # noticed in random games
     ("position.s", "        inc fullmove\n", "", "fullmove+0"),
@@ -441,7 +461,7 @@ GAME_FAULTS = [                             # noticed in random games
 
 def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
     for i, (file, all_faults, positions, number) in enumerate((
-            ("position.s", STATE_FAULTS, RARE_LINES, 50), ("eval.s", STATE_FAULTS, RARE_LINES, 50),
+            ("position.s", STATE_FAULTS, RARE_LINES, 50), ("eval.s", STATE_FAULTS, RARE_LINES, 200),
             ("position.s", GAME_FAULTS, None, 20), ("eval.s", GAME_FAULTS, None, 20))):
         faults = [fault for fault in all_faults if fault[0] == file]
         (tmp_path / str(i)).mkdir()
@@ -450,7 +470,8 @@ def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
         for (*fault, what), result in zip(faults, results):
             assert result.returncode == 1, fault
             assert " is wrong in " in result.stderr and any(
-                text in result.stderr for text in what.split("|")), (fault, result.stderr)
+                re.search(text.replace("+", r"\+"), result.stderr) for text in what.split("|")), \
+                (fault, result.stderr)
 
 
 # The same for what puts moves in order, in crowded positions.
@@ -572,7 +593,7 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
 
 def test_weights_that_break_an_assumption_are_refused(tmp_path):
     """A new network has to fit what make takes for granted."""
-    text = (CORE / "model/net8_weights.h").read_text()
+    text = (CORE / "model/curve_weights.h").read_text()
     head, rows = text.split("WEIGHT[768][8] = {\n")
     rows, tail = rows.split("\n};", 1)
     rows = [[int(n) for n in re.findall(r"-?\d+", row)] for row in re.findall(r"\{(.*?)\}", rows)]
@@ -584,7 +605,7 @@ def test_weights_that_break_an_assumption_are_refused(tmp_path):
             changed[index] = [value] * 8
         end = tail.replace("OUTPUT_BIAS = ", f"OUTPUT_BIAS = {bias} + ")
         (tmp_path / name).mkdir()
-        (tmp_path / name / "net8_weights.h").write_text(
+        (tmp_path / name / "curve_weights.h").write_text(
             head + "WEIGHT[768][8] = {\n" + "".join(f"{{{','.join(map(str, row))}}},\n" for row in changed)
             + "};" + end)
         built = subprocess.run(["cc", "-std=c99", f"-I{tmp_path / name}", f"-I{CORE / 'build'}",
@@ -608,6 +629,12 @@ def test_weights_that_break_an_assumption_are_refused(tmp_path):
             ("promotion", [change for square in range(64)
                            for change in both(pawn, square, -60) + both(queen, square, 70)],
              "in a promotion"),
+            # a7xb8q, when only the pawn's side sees the files exchanged: 8 units of each side. All else is 0.
+            ("one view", [(i, 0) for i in range(768)] + [
+                (64 * pawn + 55, -60), (64 * queen + 62, 60), (384 + 64 * knight + 62, -20),
+                (384 + 64 * pawn + 8, -60), (384 + 64 * queen + 1, 60), (64 * knight + 1, -20)], "in a promotion"),
+            ("own side", [(i, 0) for i in range(768)] + [(64 * pawn + 48, -60), (64 * queen + 56, 70)],
+             "in a unit of its own side"),
             ("en passant", both(pawn, d6, 60) + both(pawn, e5, -60) + both(pawn, d5, -60)
              + both(pawn, d5 ^ 56, -60), "in an en passant capture")):
         status, said = refusal(name, changes)

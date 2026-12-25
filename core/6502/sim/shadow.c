@@ -23,10 +23,10 @@
  * To add a routine: a line in the enum and in routines, lines in may_change for what it
  * writes, and a wrapper that calls run() and compares what it promises.
  *
- * The evaluation follows the game in the core's own memory: it is set up by eval_reset, kept by
- * make and unmake, and never written here. So does the table: only table_store writes it. After
- * each store the two entries it may write are compared, after each search the whole table. All else
- * is written before each call.
+ * The evaluation follows the game in the core's own memory: it is set up by eval_reset, which is the
+ * model's eval_root, kept by make and unmake, and never written here. So does the table: only
+ * table_store writes it. After each store the two entries it may write are compared, after each
+ * search the whole table. All else is written before each call.
  *
  * Cycles include the JSR and RTS. A call made by another wrapped routine is checked but
  * not counted, since the cycles of the outer one include it. */
@@ -44,7 +44,8 @@ static int16_t evaluate_both(const Position *p);
 #define pos_unmake_null   model_pos_unmake_null
 #define pos_commit        model_pos_commit
 #define pos_is_repetition model_pos_is_repetition
-#define eval_reset(p)     reset_evaluation(p)
+#undef eval_root
+#define eval_root(p)      reset_evaluation(p)
 #include "position.c"
 #undef square_attacked
 #undef pos_make
@@ -53,7 +54,6 @@ static int16_t evaluate_both(const Position *p);
 #undef pos_unmake_null
 #undef pos_commit
 #undef pos_is_repetition
-#undef eval_reset
 
 #define in_check      model_in_check
 #define move_legal_if model_move_legal_if
@@ -177,6 +177,7 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { 1 << GEN_QUIETS, "scratch", 0, 5, JUNK },
     { 1 << GEN_QUIETS, "storage_from", 0, STORAGE, STATE },
     { BOTH_WAYS, "scratch", 0, 16, JUNK },
+    { ONE_MOVE, "to_row_2", 0, 4, JUNK },       /* and from_row_2 */
     { BOTH_WAYS | PASSES, "side", 0, 1, STATE },
     { BOTH_WAYS | PASSES, "ep", 0, 1, STATE },
     { BOTH_WAYS | PASSES, "ply", 0, 1, STATE },
@@ -205,6 +206,8 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { ONE_MOVE | PASSES | 1 << EVAL_RESET, "acc_other", 0, 10 * 16, STATE },
     { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "acc_high", 0, 16, STATE },
     { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "log_top", 0, 1, STATE },
+    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "own_view", 0, 1, STATE },
+    { 1 << EVAL_RESET, "views_differ", 0, 1, STATE },
     { ONE_MOVE, "acc_log", 0, 64, STATE },
     { ONE_MOVE | PASSES, "log_base", 0, 16, STATE },
     { ONE_MOVE | PASSES, "deep_from", 0, 1, STATE },
@@ -562,7 +565,7 @@ static void step(int routine, Position *p, void (*model)(Position *))
 void pos_unmake(Position *p) { step(UNMAKE, p, model_pos_unmake); }
 void pos_make_null(Position *p) { step(MAKE_NULL, p, model_pos_make_null); }
 void pos_unmake_null(Position *p) { step(UNMAKE_NULL, p, model_pos_unmake_null); }
-static void reset_evaluation(Position *p) { step(EVAL_RESET, p, eval_reset); }
+static void reset_evaluation(Position *p) { step(EVAL_RESET, p, eval_curve_root); }
 
 bool pos_is_repetition(const Position *p)
 {
@@ -1375,10 +1378,7 @@ int main(int argc, char **argv)
     for (int pass = 0; pass < (alone ? 1 : 2); pass++) {
         fill = pass ? 0x55 : 0xAA;
         load_image(argv[1]);
-        if (!pass) {
-            find_routines();
-            if (following) find_centres();
-        }
+        if (!pass) find_routines();
         if (games) play_games(argv[1], number(argv[3]));
         else if (counts) count_positions(number(argv[3]), argv + 4, argc - 4);
         else if (stores) check_stores(number(argv[3]));

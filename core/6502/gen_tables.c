@@ -11,7 +11,7 @@
 #include <string.h>
 
 #include "hash_keys.h"
-#include "net8_weights.h"
+#include "curve_weights.h"
 
 enum { ON_LINE = 0x80, ORTHO = 0x40, DIAGONAL = 0x20, WHITE_PAWN = 0x10, BLACK_PAWN = 0x08,
        KNIGHT_JUMP = 0x01 };
@@ -107,13 +107,9 @@ static void print_history_rows(const char *name, const char *half)
 
 /* ---- the network ---- */
 
-/* What is added to a sum before it is split into high * 256 + low, both signed, is a free
- * choice for each unit: the score is the same. A unit's sum is taken from the table by its low
- * byte alone while high is 0, that is from CENTRE_OF - 128 to CENTRE_OF + 127, and every change
- * of high costs about 120 cycles. For these units, whose sums are often near 127, a table over
- * all 256 low bytes lets that range reach further up. The others have 0 and half a table, whose
- * place for low bytes under 0 is saved by a test. Counted in RESULTS.md. */
-static const uint8_t CENTRE_OF[8] = { 88, 104, 0, 0, 0, 0, 104, 104 };
+/* A side sees the files exchanged or not, as eval_root of the model decides. For a row there are so four views:
+ * bit 0 is for the side whose piece it is, bit 1 for the other. */
+enum { VIEWS = 4 };
 
 static void fail(const char *why)
 {
@@ -126,21 +122,23 @@ static void fail(const char *why)
 static int square_of_row(int index) { return ((index & 8 ? index ^ 0x70 : index) & 0x70) >> 1 | (index & 7); }
 
 /* A row: what a piece adds to the 8 units of its own side's view, then of the other's. */
-static int row_weight(int type, int square, int i)
+static int row_weight(int type, int square, int i, int view)
 {
+    square ^= view >> (i >> 3) & 1 ? 7 : 0;
     return i < 8 ? WEIGHT[(type - 1) * 64 + square][i]
                  : WEIGHT[(type - 1 + 6) * 64 + (square ^ 56)][i - 8];
 }
 
 static bool on_board(int type, int square) { return type != PAWN || (square >= 8 && square < 56); }
 
-/* Can the row of a square less that of another, for the same piece, leave -128 to 127? */
+/* Can the row of a square less that of another, for the same piece, leave -128 to 127? The view does not
+ * matter: it is the same for both squares, and all of them are tried. */
 static bool is_wide(int i)
 {
     for (int type = PAWN; type <= KING; type++) {
         int least = 127, most = -127;
         for (int square = 0; square < 64; square++) {
-            int w = row_weight(type, square, i);
+            int w = row_weight(type, square, i, 0);
             if (!on_board(type, square)) continue;
             if (w < least) least = w;
             if (w > most) most = w;
@@ -153,19 +151,22 @@ static bool is_wide(int i)
 /* An update takes the old square's weight from the new one's, then a captured piece's from that.
  * Each may overflow, and each overflow is an entry in the log. No more than this many in one
  * update: LOG_MOST in layout.inc counts on it, with one more for each unit. The captured piece's
- * row has its halves exchanged. left is the piece that leaves the old square. */
+ * row has its halves exchanged, and so the views. left is the piece that leaves the old square. A
+ * move without a capture has no more of them than one that takes something. */
 static void check_overflows(const char *what, int left, int type, int from, int to, int taken,
                             int square)
 {
     enum { MOST = 11 };
-    int count = 0;
 
-    for (int i = 0; i < 16; i++) {
-        int moved = row_weight(type, to, i) - row_weight(left, from, i);
-        int rest = (int8_t)moved - row_weight(taken, square ^ 56, i ^ 8);
-        count += (moved != (int8_t)moved) + (rest != (int8_t)rest);
+    for (int view = 0; view < VIEWS; view++) {
+        int count = 0;
+        for (int i = 0; i < 16; i++) {
+            int moved = row_weight(type, to, i, view) - row_weight(left, from, i, view);
+            int rest = (int8_t)moved - row_weight(taken, square ^ 56, i ^ 8, view >> 1 | (view & 1) << 1);
+            count += (moved != (int8_t)moved) + (rest != (int8_t)rest);
+        }
+        if (count > MOST) fail(what);
     }
-    if (count > MOST) fail(what);
 }
 
 static void check_updates(void)
@@ -173,7 +174,7 @@ static void check_updates(void)
     for (int type = PAWN; type <= KING; type++)
         for (int square = 0; square < 64; square++)
             for (int i = 0; i < 16; i++)
-                if (on_board(type, square) && row_weight(type, square, i) == -128)
+                if (on_board(type, square) && row_weight(type, square, i, 0) == -128)
                     fail("a weight is -128, which cannot be taken from 0");
     for (int type = PAWN; type <= KING; type++)
         for (int from = 0; from < 64; from++)
@@ -202,21 +203,16 @@ static void print_promotion_units(void)
         bool wide = false;
         for (int type = KNIGHT; type <= QUEEN; type++)
             for (int from = 48; from < 56; from++)
-                for (int to = from + 7 + (from == 48); to <= from + 9 && to < 64; to++) {
-                    int change = row_weight(type, to, i) - row_weight(PAWN, from, i);
-                    if (change != (int8_t)change) wide = true;
-                }
-        if (wide && !is_wide(i)) printf("        .byte %d\n", i);
+                for (int to = from + 7 + (from == 48); to <= from + 9 && to < 64; to++)
+                    for (int view = 0; view < VIEWS; view++) {
+                        int change = row_weight(type, to, i, view) - row_weight(PAWN, from, i, view);
+                        if (change != (int8_t)change) wide = true;
+                    }
+        if (!wide || is_wide(i)) continue;
+        if (i < 8) fail("a promotion can overflow in a unit of its own side: promote looks at the other half only");
+        printf("        .byte %d\n", i);
     }
     puts("        .byte -1");
-}
-
-static int product(int v, int centre, int low)
-{
-    int a = low + centre;
-
-    a = a < 0 ? 0 : a > 127 ? 127 : a;
-    return PRODUCT[127 + a + v] - PRODUCT[127 + a - v];
 }
 
 /* Against a bare king the search adds or subtracts up to 768, and the model limits the network's score
@@ -225,37 +221,28 @@ static int product(int v, int centre, int low)
 static void check_score(void)
 {
     enum { MOST = 10000 - 768 };
-    int least = OUTPUT_BIAS, most = OUTPUT_BIAS;
+    int range = 0;                  /* a unit is added for one side and subtracted for the other */
 
-    for (int i = 0; i < 16; i++) {
-        int v = OUTPUT[i / 8][i % 8], low = 0, high = 0;
-        for (int a = 0; a <= 127; a++) {
-            int term = PRODUCT[127 + a + v] - PRODUCT[127 + a - v];
-            if (term < low) low = term;
-            if (term > high) high = term;
+    for (int u = 0; u < 8; u++) {
+        const uint8_t *response = u < 4 ? WHOLE[u] : HALF[u - 4];
+        int least = 255, most = 0;
+        for (int i = 0; i < (u < 4 ? 256 : 128); i++) {
+            if (response[i] < least) least = response[i];
+            if (response[i] > most) most = response[i];
         }
-        least += low;
-        most += high;
+        range += most - least;
     }
-    if (least < -MOST || most > MOST) fail("a score may be too great to add to against a bare king");
+    if (abs(OUTPUT_BIAS) + range > MOST) fail("a score may be too great to add to against a bare king");
 }
 
-/* One table for all outputs with the same factor and centre. */
-static void print_products(bool whole)
+static void print_responses(void)
 {
-    bool done[16] = { false };
-
-    printf("        .p2align %d\n", whole ? 8 : 7);
-    for (int i = 0; i < 16; i++) {
-        int v = abs(OUTPUT[i / 8][i % 8]), centre = CENTRE_OF[i % 8];
-        if (done[i] || (centre != 0) != whole) continue;
-        for (int j = i; j < 16; j++) {
-            if (abs(OUTPUT[j / 8][j % 8]) != v || CENTRE_OF[j % 8] != centre) continue;
-            done[j] = true;
-            printf("        .globl PRODUCT_%d_%d\nPRODUCT_%d_%d:\n", j / 8, j % 8, j / 8, j % 8);
-        }
-        for (int low = 0; low < (whole ? 256 : 128); low++)
-            printf("        .byte %d\n", product(v, centre, (int8_t)low));
+    puts("        .p2align 8");
+    for (int u = 0; u < 8; u++) {
+        printf("        .globl RESPONSE_%d\nRESPONSE_%d:\n", u, u);
+        for (int i = 0; i < (u < 4 ? 256 : 128); i++)
+            printf("%s%d%s", i % 16 ? "," : "        .byte ", u < 4 ? WHOLE[u][i] : HALF[u - 4][i],
+                   i % 16 == 15 ? "\n" : "");
     }
 }
 
@@ -270,7 +257,7 @@ static void print_pawn_gap(const char *name, int shift, int mask)
 
 static void print_network(void)
 {
-    uint8_t low[8], high[8], castle[2][16];
+    uint8_t low[8], high[8], castle[4][16];
 
     puts("        .section .eval,\"a\"\n        .p2align 8\n        .globl WEIGHT_ROWS\nWEIGHT_ROWS:");
     for (int type = PAWN; type <= KING; type++)
@@ -279,28 +266,28 @@ static void print_network(void)
             if (type == PAWN && square == 56) print_pawn_gap("ROW_PAGE", 8, 3);
             if (!on_board(type, square)) continue;
             for (int i = 0; i < 16; i++) {
-                int w = row_weight(type, square, i);
+                int w = row_weight(type, square, i, 0);
                 printf("%s%d%s", i ? "," : "        .byte ", w, i == 15 ? "\n" : "");
             }
         }
-    print_products(true);
-    print_products(false);
+    print_responses();
 
     for (int u = 0; u < 8; u++) {
-        int sum = BIAS[u] - CENTRE_OF[u];
-        low[u] = sum;
-        high[u] = (sum - (int8_t)sum) / 256;
+        low[u] = BIAS[u];
+        high[u] = (BIAS[u] - (int8_t)BIAS[u]) / 256;
     }
-    /* What castling adds to the units, short and long: king and rook in one row. */
-    for (int wing = 0; wing < 2; wing++)
+    /* What castling adds to the units, king and rook in one row: short and long, then the same with
+     * exchanged files for the other side. The side that castles has its king on e1, so it never has them. */
+    for (int n = 0; n < 4; n++)
         for (int i = 0; i < 16; i++) {
-            int change = row_weight(KING, wing ? 2 : 6, i) - row_weight(KING, 4, i)
-                         + row_weight(ROOK, wing ? 3 : 5, i) - row_weight(ROOK, wing ? 0 : 7, i);
+            int wing = n & 1, view = n & 2;
+            int change = row_weight(KING, wing ? 2 : 6, i, view) - row_weight(KING, 4, i, view)
+                         + row_weight(ROOK, wing ? 3 : 5, i, view) - row_weight(ROOK, wing ? 0 : 7, i, view);
             if (change < -128 || change > 127) fail("castling changes a unit too much for a row");
-            castle[wing][i] = change;
+            castle[n][i] = change;
         }
-    puts("        .p2align 4");
-    print_bytes("CASTLE_ROWS", castle[0], 32);
+    puts("        .p2align 6");
+    print_bytes("CASTLE_ROWS", castle[0], 64);
     print_bytes("ZERO_ROW", (const uint8_t[16]){ 0 }, 16);
     print_bytes("BIAS_LOW", low, 8);
     print_bytes("BIAS_HIGH", high, 8);
@@ -338,10 +325,8 @@ static void print_constants(void)
     for (int k = 0; k < 4; k++) printf("        .set HASH_BLACK_%d, %u\n", k, HASH_BLACK >> 8 * k & 0xFF);
     printf("        .set OUTPUT_BIAS, %d\n", OUTPUT_BIAS + 0x8000);
     for (int u = 0; u < 8; u++) {
-        /* evaluate_net adds a unit for one side and subtracts it for the other. */
-        if ((OUTPUT[0][u] < 0) == (OUTPUT[1][u] < 0)) fail("both outputs of a unit have one sign");
-        printf("        .set NEGATIVE_%d, %d\n", u, OUTPUT[0][u] < 0);
-        printf("        .set WHOLE_%d, %d\n", u, CENTRE_OF[u] != 0);
+        printf("        .set NEGATIVE_%d, %d\n", u, SIGN[u] < 0);
+        printf("        .set WHOLE_%d, %d\n", u, u < 4);
     }
     for (int i = 0; i < 16; i++) printf("        .set WIDE_%d, %d\n", i, is_wide(i));
 }

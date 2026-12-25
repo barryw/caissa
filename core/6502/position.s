@@ -179,13 +179,21 @@ shift:
         sta row_base
         adc ROW_PAGE,x
         sta from_row+1
+        sta from_row_2+1
         lda row_base
         adc ROW_PAGE,y
         sta to_row+1
+        sta to_row_2+1
         lda ROW_LOW,x
+        eor own_view
         sta from_row
+        eor views_differ
+        sta from_row_2
         lda ROW_LOW,y
+        eor own_view
         sta to_row
+        eor views_differ
+        sta to_row_2
         .endm
 
         .macro moved type
@@ -294,12 +302,21 @@ castle_rook:
         asl
         asl
         asl
-        adc #<CASTLE_ROWS
+        adc #<CASTLE_ROWS               ; they begin at a multiple of 64
         sta to_row
+        ldx views_differ                ; own_view is 0: a king that castles stood on e1 before
+        beq 2f
+        ora #0x20
+2:      sta to_row_2
         lda #>CASTLE_ROWS
-        adc #0
         sta to_row+1
-        jsr zero_from_row
+        sta to_row_2+1
+        lda #<ZERO_ROW
+        sta from_row
+        sta from_row_2
+        lda #>ZERO_ROW
+        sta from_row+1
+        sta from_row_2+1
         lda side
         beq 1f
         iny
@@ -340,13 +357,6 @@ rook_squares:
         ldy #2
         rts
 
-zero_from_row:
-        lda #<ZERO_ROW
-        sta from_row
-        lda #>ZERO_ROW
-        sta from_row+1
-        rts
-
 ; ---- captures and quiet moves again, once the block of the piece is done ----
 
 ; The hash after the move. X = ply.
@@ -384,7 +394,9 @@ captured:
         sta cap_row+1
         lda ROW_LOW,y
         ora #8
+        eor own_view
         sta cap_row
+        eor views_differ
         sbc #15                         ; 16, for the carry is clear
         sta cap_row_2
         lda cap_row+1
@@ -587,8 +599,20 @@ key_piece:
         tay
         rts
 
-; Writes the address of a row to the zero-page word X. In: A = type, Y = square, plus 8 for
-; Black. Keeps X, Y.
+; The same as set_row for to_row or from_row in X, as the side to move sees the files, and for the
+; one of to_row_2 and from_row_2 that belongs to it, as the other side does.
+set_rows:
+        jsr set_row
+        eor own_view
+        sta 0,x
+        eor views_differ
+        sta to_row_2-to_row,x
+        lda 1,x
+        sta to_row_2-to_row+1,x
+        rts
+
+; Writes the address of a row to the zero-page word X, with the files as they are. In: A = type,
+; Y = square, plus 8 for Black. Out: A = its low byte. Keeps X, Y.
 set_row:
         asl
         asl
@@ -662,7 +686,7 @@ promote:
         jsr key_piece
         lda kept
         ldx #to_row
-        jsr set_row
+        jsr set_rows
         ldy mv_to
         lda kept
         ora side
@@ -672,7 +696,7 @@ promote:
         ldy from_index
         lda #PAWN
         ldx #from_row
-        jsr set_row
+        jsr set_rows
         ldx ply
         jsr clocks_to_zero
         lda undo_cap_slot,x
@@ -694,16 +718,16 @@ promote:
 
 ; The update holds its low bytes for right whatever overflows, but takes it for granted that
 ; the weights of new and old square do so only in the WIDE_ units. For two kinds of piece there
-; are some more. The other side is to move by now.
+; are some more, all of them from 8 on. The other side is to move by now.
 4:      lda log_top
         cmp #DEEP
         beq 7f
         ldx #0
 5:      ldy PROMOTION_UNITS,x
         bmi 7f
-        lda (to_row),y
+        lda (to_row_2),y
         sec
-        sbc (from_row),y
+        sbc (from_row_2),y
         bvc 6f
         stx kept
         php
@@ -730,6 +754,9 @@ unmake:
         lda side
         eor #BLACK
         sta side
+        lda own_view                    ; the other side's
+        eor views_differ
+        sta own_view
         lda undo_castle,x
         sta castle
         lda undo_ep,x
@@ -888,6 +915,9 @@ unmake_null:
         lda side
         eor #BLACK
         sta side
+        lda own_view                    ; the other side's
+        eor views_differ
+        sta own_view
         lda undo_ep,x
         sta ep
         lda log_top

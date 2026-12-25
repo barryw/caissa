@@ -65,6 +65,9 @@
         .set zp_next, ZP
         zp acc_high, 16         ; high bytes of the accumulators of the position on the board:
                                 ;   8 units as White sees it, 8 as Black. See eval.s
+; How the sides see the files, as eval_reset found their kings: 0x70, to be exchanged with ROW_LOW, or 0.
+        zp own_view, 1          ; the side to move
+        zp views_differ, 1      ; and the other one, exchanged with own_view
         zp log_top, 1           ; next entry of acc_log; bit 7 set: see eval.s
         zp side, 1              ; to move: 0 White, 8 Black
         zp castle, 1
@@ -103,6 +106,9 @@
         zp started, 2           ; the time when the search began
         zp scratch, 16          ; attacks, generation, exchanges; no value but victim outlives a
                                 ;   routine
+; Scratch of make too: to_row and from_row as the side that does not move sees them, for units 8 to 15.
+        zp to_row_2, 2
+        zp from_row_2, 2
 ; end of zero page
 
 ; What take_best_capture leaves for wins_too_little: see exchange.s.
@@ -110,7 +116,7 @@
 
 ; Scratch of make, by position.s and eval.s: the addresses of the rows of the network for the
 ; square reached, the one left and a captured piece, whose row is read in two halves; and the
-; hash key of the move.
+; hash key of the move. to_row and from_row are for units 0 to 7: see to_row_2.
         .set to_row, scratch
         .set from_row, scratch+2
         .set cap_row, scratch+4

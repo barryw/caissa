@@ -2142,3 +2142,33 @@ In `core/`; games 4001 to 4024 are `gen SEED 5000 3794` of the first curve net (
     python3 train/fit_curve.py build/strength/data/seed21??.bin build/strength/data/seed22??.bin build/strength3/data/seed40??.bin --seed 6 --epochs 30 --note TEXT --out NET.h
     python3 match/make_endings.py endings_selfplay.txt 2000 GAMES.pgn
     python3 match/make_openings.py openings_confirm.txt 1000 20261225
+
+## 2026-12-24: the curve net in the 6502 core
+
+Code: the commit that added this entry. The core plays with `EVAL=curve`, which is the default everywhere now, and the network `net8` is gone from it. The model keeps `net8`: `net16` is the same source, and the timing
+kernels, `duel.c` and the tests of the training tools use both. `port_net.py` is what is left of it, `repair`: order of units, equal outputs and centres have no meaning for a net with curves.
+
+**No difference** between core and model in move, score, nodes, depth, killers, history, table, position or evaluation state: 1,200 positions, with memory full of 0xAA and of 0x55, the second time with a callback
+(`test-exact`), and routine by routine in searches, 200 random games and crowded positions (`test_shadow.py`).
+
+How it is done: `own_view` and `views_differ`, 0x70 or 0, are exchanged with the low byte of a row's address. Every move, pass and undo turns `own_view` over to the other side. Units 8 to 15 have addresses of their own.
+Castling adds one of 4 rows of 16 bytes, not 8 ways: who castles has his king on e1, so his own files are never exchanged. A king that crosses the middle in the search or in the game changes nothing until `eval_reset`.
+
+Planted faults, each noticed by `shadow`: the view after a pass and after its undo, castling, promotion, en passant and a capture with only one side's files exchanged, a view that follows the king in the search,
+and the views of the wrong side at the start. The castling fault was not noticed at first: the position for it had too many other moves, so that none of its 50 nodes castled. It has two simple ones now.
+
+Overflows, by calculation over all pieces, all squares and all four views (`gen_tables.c`): the weights of a capture overflow among themselves at most 5 times, any two squares taken for from and to, those of a promotion 10 times;
+the log has room for 11. No unit is `WIDE`. Units 8, 10 and 11 overflow in promotions. A net with a promotion that overflows in units 0 to 7 is refused: `promote` looks at the others only.
+
+| | net8 | Estimate | Port |
+|---|---|---|---|
+| cycles a node, positions of `test-exact` as they were | 3,537 | 3,686 | 3,694 |
+| nodes in 13,900,000 cycles, the same positions, mean of `core-speed` | 3,975 | 3,771 (13,900,000 / 3,686) | 3,818 |
+| code and tables, of 14,336 | 13,790 | about 13,990 | 14,046: 290 free |
+| evaluation data, of 8,192 | 8,132 | about 7,780 | 7,780 |
+| zero page, of 96 | 75 | 81 | 81 |
+
+The estimate of cycles was 8 too low, 0.2%; that of the code 56 bytes too low, for the start of the page-aligned tables moved by 256 bytes and not by the 141 that the code grew.
+
+`test-exact` takes its games from the default model, so it has new positions from here on, and its limit is now 3,850 nodes. On these, where all later figures belong: **3,674 cycles a node** (median 3,632, 5% 2,954, 95% 4,435),
+**3,844 nodes** in 13,900,000 cycles (median 3,831, 5% 3,154, 95% 4,698). Stack 29 bytes, 33,836 cycles between two looks at the stop flag, `make` at most 3,187 cycles.

@@ -1,5 +1,4 @@
-"""The network evaluation: its gradients, its integers in Python and in C, fitting it to the 6502
-core and tuning it by games."""
+"""The network evaluation: its gradients, its integers in Python and in C, tuning it by games."""
 import subprocess
 import sys
 
@@ -11,7 +10,6 @@ from test_perft import CORE
 sys.path.insert(0, str(CORE / "train"))
 import dataset  # noqa: E402
 import fit_net  # noqa: E402
-import port_net  # noqa: E402
 import tune_net  # noqa: E402
 
 SIZES = (8, 16)
@@ -124,41 +122,6 @@ def test_training_learns_and_quantises(records):
 @pytest.fixture(scope="module")
 def net():
     return fit_net.read_header(CORE / "model/net8_weights.h")
-
-
-def gen_tables(weights, folder):
-    folder.mkdir()
-    (folder / "net8_weights.h").write_text(fit_net.header(weights, []))
-    subprocess.run(["cc", "-std=c99", f"-I{folder}", f"-I{CORE / 'build'}",
-                    CORE / "6502/gen_tables.c", "-o", folder / "gen"], check=True)
-    return subprocess.run([folder / "gen", "tables"], capture_output=True, text=True)
-
-
-def test_a_net_is_ported(net, played, records, tmp_path):
-    """Units in another order score the same; a net gen_tables.c refuses is repaired."""
-    data = dataset.load([played])[:5000]
-    mixed = [3, 6, 1, 0, 7, 2, 5, 4]
-    shuffled = net._replace(weight=net.weight[:, mixed], bias=net.bias[mixed],
-                            output=net.output[:, mixed])
-    ordered, _ = port_net.arrange(shuffled, data)
-    assert port_net.table_bytes(ordered.output) <= port_net.TABLE_BYTES
-    assert np.abs(fit_net.evaluate(ordered, records) - fit_net.evaluate(net, records)).max() <= 60
-
-    rng = np.random.default_rng(1)
-    for number in range(20):        # other weights where pawns promote
-        weight = net.weight.astype(int)
-        for owner, seventh, last in ((0, 48, 56), (384, 8, 0)):
-            weight[owner + seventh:][:8] += rng.integers(-50, 51, (8, 8))
-            for kind in (1, 2, 3, 4):
-                weight[owner + 64 * kind + last:][:8] += rng.integers(-50, 51, (8, 8))
-        refused = net._replace(weight=np.clip(weight, -127, 127).astype(np.int8))
-        said = gen_tables(refused, tmp_path / f"refused{number}").stderr
-        if "too many overflows in a promotion" in said:
-            break
-    else:
-        pytest.fail("nothing was refused")
-    repaired, moved = port_net.repair(refused)
-    assert moved > 0 and gen_tables(repaired, tmp_path / "repaired").returncode == 0
 
 
 def test_duel_is_fair_and_sees_strength(net):

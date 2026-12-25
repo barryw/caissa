@@ -1255,7 +1255,7 @@ static bool see_root_again(void *unused)
  * is over the move counts as the best. */
 static void test_result_is_the_roots(void)
 {
-    static const char *const REFUTED[] = {      /* with net8 and every feature on */
+    static const char *const REFUTED[] = {      /* found with the first net and every feature on */
         "8/PR3pk1/1N3np1/3p4/2rPp2p/b3P1PP/5PK1/8 b - - 0 36",
         "8/3k4/7P/P3p1P1/4K3/8/8/8 b - - 0 52",
     };

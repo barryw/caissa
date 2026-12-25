@@ -132,8 +132,8 @@ def main():
 
     fit = fit_curve if "WHOLE" in args.net.read_text() else fit_net
     weights = tune(fit.read_header(args.net), args.games, args.nodes, args.seed, report)
-    if fit is fit_curve:        # port_net.py does it for the others
-        weights, _ = port_net.repair(weights, port_net.EITHER_VIEW)
+    if fit is fit_curve:        # the 6502 core plays only these
+        weights, _ = port_net.repair(weights)
     comment = fit.read_comment(args.net) + [
         "Then, in core/: python3 train/tune_net.py " + shlex.join(sys.argv[1:])]
     fit_net.replace_file(args.out, fit.header(weights, comment))
