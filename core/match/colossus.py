@@ -96,8 +96,8 @@ class KeyedColossus(FastColossus):
     """
 
     # columns of the matrix, each with its rows 0 to 7; "." is a key not needed here
-    MATRIX = ("\x14\r......", "3WA4.SE.", "5RD6CF..", "7.G8BH..",
-              "......N.", "........", "........", "1..2..Q.")
+    MATRIX = ("\x14\r......", "3.A4..E.", "5RD6CF..", "7.G8BH..",
+              ".......N", "........", "........", "1..2..Q.")
     CURSOR, FROM = 0xB417, 0xB453   # squares as 10 * rank + file; FROM until the next key
     STATE = 0xB42F          # changes at once when the move has been entered
     STEP, GAP, LONGEST = 20_000, 60_000, 1_000_000      # cycles
@@ -153,6 +153,7 @@ class ColossusGame:
         self.static = max(STATIC_CYCLES, STATIC_CYCLES * seconds // 10)
         self.log: list[str] = []    # one line for each reply, see reply()
         self._thinking = 0          # cycles our pending move took
+        self._turned = False        # the board is drawn with Black at the bottom
         self.retypes = 0        # keys Colossus dropped
         self.best_line = 0      # replies taken from the best line
         self.board = chess.Board()

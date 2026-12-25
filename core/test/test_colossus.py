@@ -150,6 +150,18 @@ def test_promotions_agree(game):  # our queen and knight promotions
             g.push(cautious_move(g.board, random.Random(1)).uci())
 
 
+def test_a_knight_is_typed_on_the_matrix(game):
+    """Colossus takes every key that is not N, B or R for a queen. The matrix is that of the C64."""
+    g = game(("e2e4 d7d5 e4e5 f7f5 e5f6 b8c6 g1f3 c8g4 f1b5 d8d6 e1g1 e8c8 "
+              "f6g7 d6h2 f3h2 a7a6 g7f8n").split(), pokes=quick(), keys=True)
+    assert g.read_board() == g.board.board_fen()
+    c64 = ["\x14\r......", "3WA4ZSE.", "5RD6CFTX", "7YG8BHUV", "9IJ0MKON", "+PL-.:@,", "#*;.. =/",
+           "1..2 .Q."]
+    typed = {key: (c, r) for c, rows in enumerate(g._col.MATRIX) for r, key in enumerate(rows) if key != "."}
+    assert set(typed) == set("\x14\r12345678ABCDEFGHNQR")
+    assert all(c64[c][r] == key for key, (c, r) in typed.items())
+
+
 def test_colossus_promotion_is_read_from_the_board(game):
     for opening in ("a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 b8c6",        # as White
                     "h2h3 a7a5 b2b4 a5b4 a2a3 b4a3 c1b2 a3b2 b1c3"):  # as Black
