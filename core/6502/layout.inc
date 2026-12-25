@@ -36,7 +36,7 @@
         .set BEST, PARAMETERS+19        ; as MOVE; 0 if there is no legal move
         .set SCORE, PARAMETERS+21       ; signed, for the side to move
         .set NODES_DONE, PARAMETERS+23  ; 4 bytes
-        .set DEPTH_DONE, PARAMETERS+27
+        .set DEPTH_DONE, PARAMETERS+27  ; written last; 0: none yet, or the three before it are being written
         .set GAME_STATE, PARAMETERS+28  ; see IN_PLAY and the others below
         .set COUNT, PARAMETERS+29       ; of the legal moves
         .set LIST, PARAMETERS+30        ; where they are, each as MOVE

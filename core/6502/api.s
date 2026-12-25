@@ -11,15 +11,20 @@
 ; reading what a search reports. A search that is not made (status 4 or 5) leaves the other answers as they were.
 ;
 ; A search reports: at the end of each iteration it writes BEST, SCORE, NODES_DONE and DEPTH_DONE, as they would be
-; if it ended there. An interrupt may come in the middle, so DEPTH_DONE is written last: an interrupt that finds it
-; changed has all four of that iteration, and one that does not has to leave the others alone. It is 0 from the
-; beginning of the search, before the first call of the callback, to the end of the first iteration; what BEST,
-; SCORE and NODES_DONE hold then is old. In the first 2,100 cycles after the JSR an interrupt may still find the depth
-; of the search before: a host that goes by it writes 0 there first. TROUBLE is not 0 from the moment when all moves have failed low at
-; the root, so that the score is falling, to the end of that iteration; it is 0 again before the others are
-; written, and whenever no search runs. At the end of a search the answers are the final ones, which may have a better
-; move than the last iteration, with the same depth. They stay until the next search is made: no other call
-; changes them, take_back or a new position neither.
+; if it ended there. An interrupt may come in the middle, so DEPTH_DONE is 0 while the others are written, and is
+; written last. 0 means that there is none yet, or that one is being written: then leave the others alone. If it is
+; not 0, all four are of one iteration, the last that ended. A host that looks seldom may miss a short iteration.
+; DEPTH_DONE is also 0 from the beginning of the search, before the first call of the callback, to the end of the first
+; iteration. In the first 2,100 cycles after the JSR an interrupt may still find the depth of the search before: a
+; host that goes by it writes 0 there first.
+;
+; TROUBLE is not 0 from the moment when all moves have failed low at the root, so that the score is falling, to the
+; end of that iteration: it is cleared after BEST, SCORE and NODES_DONE are written and before DEPTH_DONE is. It is 0
+; whenever no search runs.
+;
+; At the end of a search the answers are the final ones, written in the same way; they may have a better move than the
+; last iteration, with the same depth. They stay until the next search is made: no other call changes them, take_back
+; or a new position neither.
 ;
 ; With this a host can spend its time unevenly: stop early when nothing changes, and go on in trouble. The core has
 ; no rule for that; says_stop in sim/core_sim.c is one, and what it was worth is in RESULTS.md.
@@ -49,7 +54,7 @@
 ;  - take_back leaves history and table empty, as after a new position. So the next search depends only on the
 ;    game, not on what was searched in the line taken back. It is safe because neither holds anything of the
 ;    game: they only save time, and an empty table is one in which nothing is found.
-;  - A take-back takes longer the longer the game: 1,502,055 cycles at most measured after 300. The callback is
+;  - A take-back takes longer the longer the game: 1,502,041 cycles at most measured after 300. The callback is
 ;    called once for each move of the log, the one taken back too. Its answer is ignored, A and the time: a
 ;    half-finished game would be no position. It does not set the stop flag either. If the host calls stop
 ;    meanwhile, that counts for the next search, as after any other call.

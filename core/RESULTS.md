@@ -2629,14 +2629,14 @@ Corrected by the review: this entry named only the second read, and `core_sim` l
 
 | | Before | Now |
 |---|---|---|
-| code and fixed tables, of 14,336 | 14,123, 213 free | 14,150, 186 free |
-| the same with `BOOK=1` | 94 free | 66 free |
+| code and fixed tables, of 14,336 | 14,123, 213 free | 14,153, 183 free |
+| the same with `BOOK=1` | 94 free | 63 free |
 | zero page, stack | 89, 29 at most | the same |
 | cycles a node, 1,000 positions of games, 4,100 nodes | 3,436.7 | 3,436.8 |
 | the same with a callback | 3,680.3 | 3,680.4 |
 | cycles added to one of these searches | | mean 583, most 1,305 |
 
-No routine takes a cycle more in a node: the code from `count_node` to `search_end` is at the same addresses as before. The 0.1 is the reports, about 140 cycles each: that is over 1,500 cycles in a search of more than ten iterations, as in bare endings. `core.bin` as built by default is now sha256 `caed91651cd6...`.
+No routine takes a cycle more in a node: the code from `take_back` to `search_end` is at the same addresses as before. The 0.1 is the reports, 138 cycles each. (Corrected after the review: this entry gave 186 and 66 bytes free, which were those of the first version named below, and `count_node`, which lies 4 bytes further on.) `core.bin` as built by default is now sha256 `caed91651cd6...`.
 A first version in one piece moved the search by 35 bytes and cost 2 cycles a node, by branches that then crossed a page; so most of `report` lies behind the search.
 
 **The rule** is `says_stop` in `6502/sim/core_sim.c`, the model's with time for nodes: usual time U, stop after an iteration from U/2 on if the best move has stayed for two iterations; up to 2U when it has changed, the score fell by over 30, or TROUBLE is set. It is off by default; `go uneven U` turns it on. It is asked at every interrupt of the host, one each 16,421 cycles, which takes 150 cycles more for it, and these count. As with even time, stop is called 100,000 cycles before a limit, and one interrupt more, so that no move is over 2U. The runner's spec is `asm:IMAGE:14000000:uneven:SHARE`, U = SHARE x 14,000,000. The runner takes up to 18 workers now.
@@ -2675,3 +2675,21 @@ So the match is played with SHARE 0.897, U = 12,558,000 cycles. From the trials 
 - It agrees with the +19 of the model, whose interval of 50.5% to 54.8% holds it. The trials, on other openings, had 52.3% and 50.9%, which is less but within their intervals. They are not added in: SHARE was chosen after them.
 - 100 of the games, every 20th, were played again by `core_sim --beside`: 5,880 searches of the uneven side with the recorded answers to the cycle, each of them the model's search left at that point.
 - It is measured against itself only. Against other engines the gain may differ. And a move may take up to 25 million cycles, 25 s, where the even side takes 14.
+
+### After the review: a report could be read as a mix of two iterations
+
+**The fault.** A host goes by a changed DEPTH_DONE. When iteration N ended and N+1 was being written before the host's next look, it found depth N, new to it, with some answers of N+1; at the end of a search the same. The reviewer met it with the match's own interrupt in 2 of 22,232 changed depths. The tests looked between any two instructions, so they always saw N first and could not notice.
+
+**The fix.** A report writes 0 to DEPTH_DONE first and the depth last, also at the end of a search; `says_stop` leaves a depth of 0 alone. `core.bin` by default is now sha256 `42ea0bdf592d...`.
+
+| | Before all of this | In the match, `caed91651cd6...` | Now |
+|---|---|---|---|
+| free of 14,336, and with `BOOK=1` | 213, 94 | 183, 63 | 178, 58 |
+| cycles a node, 1,000 positions, 4,100 nodes | 3,436.7 | 3,436.8 | 3,436.8 |
+| cycles added to one of these searches, mean and most | | 583, 1,305 | 617, 1,371 |
+
+**Each iteration costs 144 cycles, a node none**: in the 1,000 positions searched alone, the cycles added are 144 for each iteration less 69, and 0 to 16 in steps of 4, which is what the store to TROUBLE takes. So a search of 11 iterations or more adds over 1,500 cycles: 1,515 at depth 11 and 4,539 at depth 32, the most there is, measured with two kings and blocked pawns. In the match that is 622 of 229,052 searches, 0.27%. Accepted.
+
+**The test**: `core_sim --reports` now also has hosts that look every 1,009, 16,421 and 100,003 cycles, so many of each that one looks every 100 cycles; what each reads at a changed depth has to be what was there when that was written. The image of the match fails it, at 16,421 and at 100,003 cycles. Now 16,824,336 changed depths in `test-exact` are right. The suite has two positions more, in which a fall of the score by 31 to 40 decides: with 40 for 30 in the rule it fails now.
+
+**The match was played with `caed91651cd6...`, before this fix, and was not repeated.** 100 of its games, every 20th, were played again by the new image and rule, beside the model: of 5,880 searches of the uneven side 5,821 have the same move, score, nodes and depth, and only other cycles. 59 differ, none in move or depth, by 6 nodes at most: the core is some dozens of cycles later, and a stop by the clock falls on another step. No decision to stop or to go on came out differently, so the fault does not explain the result.

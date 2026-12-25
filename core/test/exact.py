@@ -285,7 +285,9 @@ def main():
     assert sum(p[0] for p in played) == 200 and all(states)
     seen = add_up([future.result() for future in reported])
     print("reports and uneven time:", ", ".join(f"{key} {n}" for key, n in seen.items()))
-    assert seen["positions"] == 1200 - len(SHUT_IN) and seen["troubles"] > 100 and seen["cut"] < 20
+    assert seen["positions"] == 1200 - len(SHUT_IN) and seen["iterations"] > 4500 and seen["troubles"] > 150
+    assert seen["shorter"] > 700 and seen["longer"] > 400 and seen["at_report"] > 900 and seen["cut"] < 5
+    assert all(seen[f"every_{k}"] > 20 * seen["iterations"] for k in (1009, 16421, 100003))
     print("book:", asked.result().strip().replace("\n", "; "))
     print(f"stack {stack} bytes, {polls} cycles without a look at the stop flag, highest ply {ply}")
     assert stack <= 48 and polls <= 50000 and ply == 32

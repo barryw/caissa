@@ -136,16 +136,19 @@ def test_the_host_interface(image, tmp_path):
 
 
 def test_a_host_sees_every_iteration_and_may_spend_time_unevenly(image):
-    """Looked at between any two instructions, so in the middle of a report too."""
+    """Looked at between any two instructions, so in the middle of a report too, and by hosts that look every so many
+    cycles and may miss an iteration. In the last two positions a score falls by 31 to 40, which decides."""
     endings = ["fen 7k/8/8/8/8/p1p5/P1P5/K7 w - - 98 80", "fen 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1",
                "fen 7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", *NEAR_100, *RARE_LINES[::8]]
-    jobs = [(POSITIONS[part::12], "300,1500,600") for part in range(6)] + [(endings, "700,60")]
+    jobs = [(POSITIONS[part::12], "300,1500,600") for part in range(6)]
+    jobs += [(endings, "700,60"), ([POSITIONS[30], POSITIONS[46]], "300")]
     with ThreadPoolExecutor() as pool:
         some = list(pool.map(lambda i: report(image, *jobs[i], f"reports{i}"), range(len(jobs))))
     n = add_up(some)
     assert n["positions"] == sum(len(lines) for lines, _ in jobs) and n["deepest"] == 32, n
     assert n["iterations"] > 2 * n["positions"] and n["troubles"] >= 3, n
     assert min(n["shorter"], n["at_report"]) > 30 and n["longer"] > 15 and n["cut"] < 5, n
+    assert all(n[f"every_{k}"] > 20 * n["iterations"] for k in (1009, 16421, 100003)), n
 
 
 def test_texts_of_positions(image, tmp_path):

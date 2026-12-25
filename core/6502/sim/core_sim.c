@@ -175,6 +175,9 @@ static struct { uint64_t every, next, count, cycles; bool on; } tick;     /* cyc
 /* By address: what search.s calls. */
 static struct { uint64_t calls, cycles, most; } called[65536];
 
+/* The four answers of a search as they were when DEPTH_DONE was last written, but for a 0. */
+static uint8_t written[DEPTH_DONE + 1 - BEST];
+
 static bool put_back(uint16_t address) { return address == the.last_rank[0] || address == the.last_rank[1]; }
 
 static bool is_answer(int place)
@@ -199,6 +202,7 @@ static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
     else if (tick.on && address == TICKS) ;
     else fail("a write to %04x from %s", address, place(c->pc));       /* pushes do not come here */
     c->mem[address] = value;
+    if (address == image_start + DEPTH_DONE && value) memcpy(written, &c->mem[image_start + BEST], sizeof written);
 }
 
 /* Is the instruction under way one of the two that may read $A000 to $BFFF? Both are a BIT before open_moves in
@@ -331,10 +335,15 @@ static void host_call(void)
 /* The host's side of it, to be copied by a real one: it needs the parameter block and a clock, no more. The rule is
  * that of is_enough and deepen in the model's search.c, with time for nodes. Before the call of search the host sets
  * usual and calls begin_uneven; while the search runs its interrupt asks says_stop, at any moment but often enough
- * to meet every iteration, and calls stop when that says so.
+ * to meet nearly every iteration, and calls stop when that says so.
  *
- * An iteration has ended when DEPTH_DONE changes, which the core writes last: the other answers may be half
- * written until then. TROUBLE is 0 again before that, so that it never counts for the iteration after. */
+ * The time that it is given is not only what has passed since the host began to count: the time from the call of
+ * stop to the end of the search comes on top, 100,000 cycles at most (RESERVE), and that to the next time it is
+ * asked (JIFFY). Without these two a move can take more than twice the usual time.
+ *
+ * An iteration has ended when DEPTH_DONE is another than before and not 0. While it is 0 there is none yet, or the
+ * core is writing the other answers. TROUBLE is 0 again before the depth is written, so that it never counts for
+ * the iteration after. */
 #define SCORE_FELL 30
 
 static struct {
@@ -364,7 +373,7 @@ static bool says_stop(uint64_t time)
 {
     uint8_t depth = cpu.mem[image_start + DEPTH_DONE];
 
-    if (depth != uneven.depth) {
+    if (depth && depth != uneven.depth) {
         uint16_t best = get(image_start + BEST, 2);
         int16_t score = get(image_start + SCORE, 2);
 
@@ -394,6 +403,44 @@ static struct {
     bool stopped, at_report;        /*   it has said so; just when an iteration ended */
 } watch;
 
+/* Hosts that look every so many cycles, each by the clock of its own interrupt: for each interval so many, spread
+ * evenly over it, that one of them looks every 100 cycles. A report takes longer, so whatever is written there, one
+ * of each kind looks into it, and has not seen the iteration before if that was shorter than the interval. */
+static struct {
+    uint32_t every, hosts;
+    uint64_t looks;                 /* of all, in this search */
+    uint8_t seen[1000];             /* the depth that each saw last */
+    uint64_t changed;               /* in how many looks it was another, over all searches */
+} lookers[] = { { .every = 1009 }, { .every = 16421 }, { .every = 100003 } };
+enum { LOOKERS = sizeof lookers / sizeof *lookers };
+
+static void begin_looking(void)
+{
+    for (int i = 0; i < LOOKERS; i++) {
+        lookers[i].hosts = lookers[i].every / 101;
+        lookers[i].looks = 0;
+        memset(lookers[i].seen, 0, sizeof lookers[i].seen);
+    }
+}
+
+/* What a host reads when it finds another depth has to be what was there when that was written. */
+static void let_them_look(void)
+{
+    const uint8_t *answers = &cpu.mem[image_start + BEST];
+    uint8_t depth = cpu.mem[image_start + DEPTH_DONE];
+
+    for (int i = 0; i < LOOKERS; i++)
+        while (lookers[i].looks * lookers[i].every / lookers[i].hosts <= cpu.cycles) {
+            uint8_t *seen = &lookers[i].seen[lookers[i].looks++ % lookers[i].hosts];
+            if (!depth || depth == *seen) continue;
+            *seen = depth;
+            lookers[i].changed++;
+            if (memcmp(answers, written, sizeof written))
+                fail("a host that looks every %u cycles finds depth %d with answers of another iteration",
+                     lookers[i].every, depth);
+        }
+}
+
 static void trace_event(Trace *t, Result r)
 {
     if (t->count == sizeof t->list / sizeof *t->list) fail("too many iterations");
@@ -409,8 +456,9 @@ static void look_on(uint16_t pc)
 
     if (pc == the.look) watch.nodes_known = true;
     if (!watch.nodes_known) return;
+    let_them_look();
     if (nodes == watch.nodes + 1) watch.nodes++;        /* else INC has not come to the high bytes yet */
-    if (depth != watch.trace.depth) {
+    if (depth && depth != watch.trace.depth) {
         if (trouble) fail("an iteration has ended, and TROUBLE is set");
         trace_event(&watch.trace, (Result){ get(image_start + BEST, 2), get(image_start + SCORE, 2),
                                             get(image_start + NODES_DONE, 4), depth });
@@ -421,7 +469,7 @@ static void look_on(uint16_t pc)
     uint8_t before = uneven.depth;
     if (!says_stop(watch.nodes)) return;
     watch.stopped = true;
-    watch.at_report = depth != before;
+    watch.at_report = depth && depth != before;
     during.cycle = 1;               /* the interrupt that calls stop, at once */
 }
 
@@ -480,7 +528,8 @@ static int call(int entry, Answer *answer)
             match.interrupts++;
             if (!match.uneven) continue;
             cpu.cycles += RULE;
-            if (!says_stop(match.making + cpu.cycles + RESERVE + JIFFY)) continue;  /* the next is a JIFFY later */
+            /* With what comes after it: see says_stop. */
+            if (!says_stop(match.making + cpu.cycles + RESERVE + JIFFY)) continue;
             match.uneven = false;       /* it need not ask again */
             during.cycle = 1;           /* stop is called at once */
         }
@@ -976,6 +1025,7 @@ static void check_reports(const Position *p, uint32_t nodes)
 
     memset(&watch, 0, sizeof watch);
     watch.on = true;
+    begin_looking();
     search_core(p, nodes, 0, 0, &answer);
     core = watch.trace;
     memset(&watch, 0, sizeof watch);
@@ -1015,6 +1065,7 @@ static void check_uneven(const Position *p, uint32_t usual, bool only_at_look)
     memset(&watch, 0, sizeof watch);
     watch.on = watch.rule = true;
     watch.only_at_look = only_at_look;
+    begin_looking();
     begin_uneven(usual);
     search_core(p, 0, MAX_PLY, 0, &answer);
     watch.on = false;
@@ -1066,9 +1117,11 @@ static void check_file(const char *path, char *list)
     }
     free(line);
     fclose(in);
-    printf("positions %d iterations %d troubles %d deepest %d shorter %d longer %d at_report %d cut %d\n",
+    printf("positions %d iterations %d troubles %d deepest %d shorter %d longer %d at_report %d cut %d "
+           "every_1009 %llu every_16421 %llu every_100003 %llu\n",
            reports.positions, reports.iterations, reports.troubles, reports.deepest, reports.shorter, reports.longer,
-           reports.at_report, reports.cut);
+           reports.at_report, reports.cut, (unsigned long long)lookers[0].changed,
+           (unsigned long long)lookers[1].changed, (unsigned long long)lookers[2].changed);
 }
 
 static void compare(const char *path, char *list)

@@ -199,13 +199,14 @@ unwind:
 finish:
 
 ; Writes what the search has found to the parameter block, after every iteration and at its end. A host may look
-; at any moment and goes by DEPTH_DONE, so that is written last. Out: A = reached. Changes X, Y, C, V.
+; at any moment and goes by DEPTH_DONE, so that is 0 while the others are written. Out: A = reached. Changes X,
+; Y, C, V.
 ; Most of it lies behind the search, which so has the pages it was timed for.
 report:
+        lda #0
+        sta DEPTH_DONE
         lda best_from
         sta BEST
-        lda best_to
-        sta BEST+1
         jmp report_rest
 
 ; Takes back the move or pass searched at the ply before. Out: X = ply; checker. Changes
@@ -1131,6 +1132,8 @@ refuted:
 search_end:
 
 report_rest:
+        lda best_to
+        sta BEST+1
         lda best_score
         sta SCORE
         lda best_score+1
