@@ -6,14 +6,20 @@
 
 #include <stdint.h>
 
+struct Position;
+
 #include EVAL_HEADER
 
 _Static_assert(sizeof(EvalState) <= 64, "the state is part of the 4 KB working memory");
 
-struct Position;
-
 /* Builds the state from the piece lists. */
 void eval_reset(struct Position *p);
+
+/* The same for a position that is set up, or where a search begins: there an evaluation may
+ * choose how it looks at the board. Its header then defines eval_root. */
+#ifndef eval_root
+#define eval_root eval_reset
+#endif
 
 /* Adds (sign 1) or removes (sign -1) a piece. Make and unmake call this for
  * every piece that appears or leaves a square. */

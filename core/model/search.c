@@ -823,6 +823,7 @@ void search(Position *p, const Limits *l, Result *r)
     memset(node.killer, 0, sizeof node.killer);
     search_bit ^= THIS_SEARCH;
     halve_history();        /* what the search before learned counts, but less */
+    eval_root(pos);
     result.score = evaluate();
     for (uint8_t depth = 1; depth <= last && deepen(depth); depth++) result.depth = depth;
     *r = result;

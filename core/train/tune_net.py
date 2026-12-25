@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tune a trained network of 8 units by games against itself.
+"""Tune a trained network of 8 units, with or without response curves, by games against itself.
 
     tune_net.py NET.h --games 400000 --nodes 1000 --out OUT.h
 
@@ -21,6 +21,7 @@ from threading import Lock
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fit_curve  # noqa: E402
 import fit_net  # noqa: E402
 
 CORE = Path(__file__).resolve().parents[1]
@@ -31,18 +32,21 @@ BIAS_STEP = 6
 RATE = .002         # of a step, for a game won; falls to a tenth
 
 
-def build():
-    program = CORE / "build" / "duel"
+def build(curve=False):
+    program = CORE / "build" / ("duel_curve" if curve else "duel")
     program.parent.mkdir(exist_ok=True)
     subprocess.run(["cc", "-O3", "-mcpu=native", "-std=c99", "-Wall", "-Wextra", "-Imodel", "-Ibuild",
-                    "-Itrain", '-DEVAL_HEADER="eval_net.h"', "-DNET_HIDDEN=8", "train/duel.c",
-                    "model/position.c", "model/moves.c", "-o", program], cwd=CORE, check=True)
+                    "-Itrain", *(['-DEVAL_HEADER="eval_curve.h"', "-DCURVE"] if curve else
+                                  ['-DEVAL_HEADER="eval_net.h"', "-DNET_HIDDEN=8"]),
+                    "train/duel.c", "model/position.c", "model/moves.c", "-o", program], cwd=CORE, check=True)
     return program
 
 
 def packed(weights):
-    return (weights.weight.astype("i1").tobytes() + weights.bias.astype("<i2").tobytes()
-            + weights.output.astype("i1").tobytes() + struct.pack("<h", int(weights.output_bias)))
+    """The bytes of duel.c's Weights, which has the fields in the same order."""
+    kinds = {"bias": "<i2", "output_bias": "<i2", "whole": "u1", "half": "u1"}
+    return b"".join(np.asarray(part).astype(kinds.get(name, "i1")).tobytes()
+                    for name, part in weights._asdict().items())
 
 
 class Duel:
@@ -80,7 +84,7 @@ def moved(weights, change):
 
 
 def tune(weights, games, nodes, seed, report):
-    size, program, lock = steps(), build(), Lock()
+    size, program, lock = steps(), build(isinstance(weights, fit_curve.Weights)), Lock()
     change, total, done = np.zeros_like(size), np.zeros_like(size), 0
     rng = np.random.default_rng(seed)
 
@@ -125,10 +129,11 @@ def main():
         print(f"{done} games: change in steps, root mean square {np.sqrt(np.mean(change ** 2)):.2f}, "
               f"most {np.abs(change).max():.2f}, output bias {change[-1]:+.2f}", flush=True)
 
-    weights = tune(fit_net.read_header(args.net), args.games, args.nodes, args.seed, report)
-    comment = fit_net.read_comment(args.net) + [
+    fit = fit_curve if "WHOLE" in args.net.read_text() else fit_net
+    weights = tune(fit.read_header(args.net), args.games, args.nodes, args.seed, report)
+    comment = fit.read_comment(args.net) + [
         "Then, in core/: python3 train/tune_net.py " + shlex.join(sys.argv[1:])]
-    fit_net.replace_file(args.out, fit_net.header(weights, comment))
+    fit_net.replace_file(args.out, fit.header(weights, comment))
 
 
 if __name__ == "__main__":

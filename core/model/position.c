@@ -454,7 +454,7 @@ bool pos_from_fen(Position *p, const char *fen)
     p->halfmove = halfmove;
     p->fullmove = fullmove ? fullmove : 1;
     p->hash = pos_compute_hash(p);
-    eval_reset(p);
+    eval_root(p);
     return true;
 }
 

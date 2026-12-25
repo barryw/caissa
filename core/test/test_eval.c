@@ -1,4 +1,4 @@
-/* Evaluation tests. Those under EVAL_SEED, EVAL_HAND or EVAL_NET are about that
+/* Evaluation tests. Those under EVAL_SEED, EVAL_HAND, EVAL_NET or EVAL_CURVE are about that
  * evaluation alone. The others hold for every evaluation: it is 0 at the start (a
  * network may see a small bonus for the move), a queen is worth over 600, colours
  * are treated alike, and the state that make and unmake keep is exact. */
@@ -11,6 +11,9 @@
 #endif
 #ifdef EVAL_NET
 #include NET_WEIGHTS
+#endif
+#ifdef EVAL_CURVE
+#include "curve_weights.h"
 #endif
 
 static int eval_fen(const char *fen)
@@ -39,7 +42,7 @@ static void check_incremental(const Position *p)
 
 static void test_start(void)
 {
-#ifdef EVAL_NET
+#if defined EVAL_NET || defined EVAL_CURVE
     printf("start: %d\n", eval_fen(START));
     CHECK(abs(eval_fen(START)) <= 100);
 #else
@@ -431,6 +434,96 @@ static void test_output(void)
 
 #endif
 
+#ifdef EVAL_CURVE
+
+/* What the 6502 code takes for granted: bytes, and for the units with half a table that nothing
+ * below 0 counts. And no sum leaves 16 bits; see test_net_bounds for how the pieces are counted. */
+static void test_curve_bounds(void)
+{
+    enum { OTHERS = 5 * 64 };
+    int widest = 0, output = abs(OUTPUT_BIAS);
+
+    CHECK(sizeof WEIGHT + sizeof BIAS + sizeof WHOLE + sizeof HALF + sizeof SIGN
+          + sizeof OUTPUT_BIAS <= 8192);
+    for (int unit = 0; unit < 8; unit++) {
+        const uint8_t *table = unit < 4 ? WHOLE[unit] : HALF[unit - 4];
+        int least = unit < 4 ? 255 : 0, most = 0;
+
+        for (int direction = 1; direction >= -1; direction -= 2) {
+            int total = abs(BIAS[unit]);
+            for (int owner = 0; owner < 2; owner++) {
+                int other = 0, king = 0;
+                for (int i = 0; i < 6 * 64; i++) {
+                    int w = WEIGHT[owner * 6 * 64 + i][unit] * direction;
+                    int *greatest = i < OTHERS ? &other : &king;
+                    if (w > *greatest) *greatest = w;
+                }
+                total += king + 15 * other;
+            }
+            if (total > widest) widest = total;
+        }
+        for (int i = 0; i < (unit < 4 ? 256 : 128); i++) {
+            if (table[i] > most) most = table[i];
+            if (table[i] < least) least = table[i];
+        }
+        output += most - least;
+        CHECK(SIGN[unit] == 1 || SIGN[unit] == -1);
+        if (unit >= 4) CHECK(table[0] == 0);
+    }
+    printf("curve: accumulators within %d, output sum within %d\n", widest, output);
+    CHECK(widest <= INT16_MAX);
+    CHECK(output <= 10000);
+}
+
+/* The output on sums that no position gives. */
+static void test_curve_output(void)
+{
+    static const int16_t VALUE[] = { INT16_MIN, -129, -128, -1, 0, 1, 126, 127, 128, INT16_MAX };
+    Position p = from_fen(START);
+
+    for (int round = 0; round < 20000; round++) {
+        int sum = OUTPUT_BIAS;
+        p.side = round & 1;
+        for (int i = 0; i < 16; i++) {
+            int unit = i % 8, x = VALUE[rnd(10)], least = unit < 4 ? -128 : 0;
+            p.eval.sum[i < 8 ? p.side : p.side ^ 1][unit] = x;
+            x = x < least ? least : x > 127 ? 127 : x;
+            x = unit < 4 ? WHOLE[unit][x & 0xFF] : HALF[unit - 4][x];
+            sum += (i < 8 ? 1 : -1) * SIGN[unit] * x;
+        }
+        CHECK(eval(&p) == sum);
+    }
+}
+
+/* A side whose king stands on the files a to d sees the board with its files exchanged. It is
+ * the root that decides, and nothing in the search changes it. */
+static void test_king_half(void)
+{
+    static const char *const PAIR[][2] = {
+        { "3k4/pp3p2/2n5/8/4P3/5N2/PPP5/2K4R w - - 0 1", "4k3/2p3pp/5n2/8/3P4/2N5/5PPP/R4K2 w - - 0 1" },
+        { "3k4/pp3p2/2n5/8/4P3/5N2/PPP5/5K1R b - - 0 1", "4k3/2p3pp/5n2/8/3P4/2N5/5PPP/R1K5 b - - 0 1" },
+    };
+    Position p, before;
+    Limits limits = { .depth = 1 };
+    Result result;
+
+    for (size_t i = 0; i < sizeof PAIR / sizeof *PAIR; i++)
+        CHECK(eval_fen(PAIR[i][0]) == eval_fen(PAIR[i][1]));
+
+    before = p = from_fen("4k3/pp3p2/2n5/8/4P3/5N2/PPP5/3K3R w - - 0 1");
+    pos_make(&p, move_new(0x03, 0x04, 0));
+    check_incremental(&p);
+    CHECK(!memcmp(p.eval.flip, before.eval.flip, sizeof p.eval.flip));
+    pos_unmake(&p);
+    check_same(&p, &before);
+
+    pos_commit(&p, move_new(0x03, 0x04, 0));
+    search(&p, &limits, &result);
+    CHECK(memcmp(p.eval.flip, before.eval.flip, sizeof p.eval.flip));
+}
+
+#endif
+
 static void test_random_games(void)
 {
     int plies = 0, captures = 0, ep = 0, castles = 0, promotions = 0;
@@ -469,6 +562,7 @@ static void test_random_games(void)
             pos_unmake_null(&p);
             pos_commit(&p, m);
             check_incremental(&p);
+            eval_root(&p);
             check_mirror(&p);
 #ifdef EVAL_HAND
             check_dot_product(&p);
@@ -500,6 +594,11 @@ int main(void)
     test_products();
     test_net_bounds();
     test_output();
+#endif
+#ifdef EVAL_CURVE
+    test_curve_bounds();
+    test_curve_output();
+    test_king_half();
 #endif
     test_random_games();
     printf("test_eval: ok\n");

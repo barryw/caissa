@@ -1,4 +1,5 @@
-/* Games between two sets of weights of the network of 8 units, for tune_net.py.
+/* Games between two sets of weights of the network of 8 units, or with CURVE of that with
+ * response curves, for tune_net.py.
  *
  * Reads from standard input, until it ends: uint64 seed, uint32 pairs, uint32 nodes per move,
  * then the two sets, each as in Weights below. Answers each time with three uint32: games won,
@@ -10,8 +11,13 @@
 #define _POSIX_C_SOURCE 200809L
 #include <stdint.h>
 
+#ifdef CURVE
+#define CURVE_WEIGHTS "duel_weights.h"
+#include "eval_curve.c"
+#else
 #define NET_WEIGHTS "duel_weights.h"
 #include "eval_net.c"
+#endif
 #define is_quiet is_quiet_move          /* main.c has another */
 #include "search.c"
 #undef is_quiet
@@ -22,16 +28,31 @@
 typedef struct {
     int8_t weight[768][8];
     int16_t bias[8];
+#ifdef CURVE
+    int8_t sign[8];
+    uint8_t whole[4][256], half[4][128];
+#else
     int8_t output[2][8];
+#endif
     int16_t output_bias;
 } Weights;
+#ifdef CURVE
+_Static_assert(sizeof(Weights) == 6144 + 16 + 8 + 1536 + 2, "no gaps: Python writes it");
+#else
 _Static_assert(sizeof(Weights) == 6144 + 16 + 16 + 2, "no gaps: Python writes it");
+#endif
 
 static void use(const Weights *w, Position *p)
 {
     memcpy(WEIGHT, w->weight, sizeof WEIGHT);
     memcpy(BIAS, w->bias, sizeof BIAS);
+#ifdef CURVE
+    memcpy(SIGN, w->sign, sizeof SIGN);
+    memcpy(WHOLE, w->whole, sizeof WHOLE);
+    memcpy(HALF, w->half, sizeof HALF);
+#else
     memcpy(OUTPUT, w->output, sizeof OUTPUT);
+#endif
     OUTPUT_BIAS = w->output_bias;
     eval_reset(p);
 }
@@ -79,8 +100,10 @@ int main(void)
     uint64_t seed;
     uint32_t pairs, nodes;
 
+#ifndef CURVE
     for (int n = -ACTIVE; n <= 2 * ACTIVE; n++)     /* as eval_net.c describes it */
         PRODUCT[ACTIVE + n] = (n * n + (2 << NET_SHIFT)) >> (NET_SHIFT + 2);
+#endif
     while (get(&seed, sizeof seed)) {
         uint32_t count[3] = { 0 };
         if (!get(&pairs, sizeof pairs) || !get(&nodes, sizeof nodes) || !get(set, sizeof set))

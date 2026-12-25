@@ -163,7 +163,7 @@ endif
 
 # test and test-san run every C test with the default and test_eval with the others,
 # whatever EVAL is, side by side. c-test runs every C test with EVAL.
-OTHERS := $(filter-out $(DEFAULT),seed hand net8 net16)
+OTHERS := $(filter-out $(DEFAULT),seed hand net8 net16 curve)
 SHARED := $(FC) build/hash_keys.h       # made first, or both would make them
 
 .PHONY: build default-model test test-san c-test c-test-san
