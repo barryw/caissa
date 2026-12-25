@@ -97,7 +97,7 @@ static struct {
     uint16_t history, losing, victim, node_arrays, node_alpha_low, node_alpha_high, node_best_low, node_best_high;
     uint16_t node_move_from, node_move_to, node_depth, other_search, found_score;
     uint16_t table_ptr, table_first, table_second;
-    uint16_t PATCH, centre[8], evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, ROW_LOW, other_half;
+    uint16_t PATCH, centre[8], evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, ROW_LOW, other_half, seen;
 } at;
 static int plies, past_size;        /* that have accumulators; bytes of a plane of hashes */
 static int storage_size;            /* moves that the image has room for */
@@ -122,7 +122,7 @@ static void find_layout(void)
     FIND(node_move_from); FIND(node_move_to); FIND(node_depth); FIND(other_search);
     FIND(table_ptr); FIND(table_first); FIND(table_second);
     at.found_score = symbol("value");
-    FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from); FIND(ROW_LOW); FIND(other_half);
+    FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from); FIND(ROW_LOW); FIND(seen); FIND(other_half);
 #undef FIND
     for (int u = 0; u < 8; u++) {
         char name[] = "CENTRE_0";

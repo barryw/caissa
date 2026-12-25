@@ -100,7 +100,7 @@ enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, ATTACK_SCAN, GEN_CAPTURES, GEN_QUIE
        UNMAKE, MAKE_NULL, UNMAKE_NULL, COMMIT, IS_REPETITION, EVAL_RESET, EVALUATE_NET,
        MOVE_PSEUDO_LEGAL, IS_QUIET, EXCHANGE_OK, TAKE_BEST_CAPTURE, WINS_TOO_LITTLE,
        FIND_BEST_QUIET, ADD_HISTORY, HALVE_HISTORY, TABLE_FIND, TABLE_READ, TABLE_STORE, EVALUATE,
-       HAS_ROOM, HAS_PIECE, FIFTY_OUT_OF_REACH, ROUTINES };
+       HAS_ROOM, HAS_PIECE, FIFTY_OUT_OF_REACH, UPDATE_LATE, ROUTINES };
 
 static struct {
     const char *name;
@@ -137,6 +137,7 @@ static struct {
     [HAS_ROOM] = { .name = "has_room", .limit = 1000 },
     [HAS_PIECE] = { .name = "has_piece", .limit = 500 },
     [FIFTY_OUT_OF_REACH] = { .name = "fifty_out_of_reach", .limit = 50 },
+    [UPDATE_LATE] = { .name = "update_late", .limit = 2500 },
 };
 
 /* What a routine may leave changed, by symbol + offset. */
@@ -147,7 +148,7 @@ enum { TABLE = -3,                  /* the transposition table */
        PATCHES = -2 };              /* where evaluate_net finds the units, from a copy of it on */
 
 /* Several routines at once, as bits. */
-enum { ONE_MOVE = 1 << MAKE | 1 << COMMIT, TAKEN_BACK = 1 << UNMAKE,
+enum { ONE_MOVE = 1 << MAKE | 1 << COMMIT, UPDATES = ONE_MOVE | 1 << UPDATE_LATE, TAKEN_BACK = 1 << UNMAKE,
        PASSES = 1 << MAKE_NULL | 1 << UNMAKE_NULL,
        BOTH_WAYS = ONE_MOVE | TAKEN_BACK,
        EVALUATES = 1 << EVALUATE_NET | 1 << EVALUATE,
@@ -177,7 +178,10 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { 1 << GEN_QUIETS, "scratch", 0, 5, JUNK },
     { 1 << GEN_QUIETS, "storage_from", 0, STORAGE, STATE },
     { BOTH_WAYS, "scratch", 0, 16, JUNK },
-    { ONE_MOVE, "to_row_2", 0, 4, JUNK },       /* and from_row_2 */
+    { ONE_MOVE, "to_row", 0, 12, JUNK },        /* and the other rows */
+    { UPDATES | 1 << MAKE_NULL, "seen", 0, 1, STATE },
+    { 1 << TABLE_STORE, "seen", 0, 1, JUNK },
+    { 1 << UPDATE_LATE, "scratch", 13, 1, JUNK },      /* kept */
     { BOTH_WAYS | PASSES, "side", 0, 1, STATE },
     { BOTH_WAYS | PASSES, "ep", 0, 1, STATE },
     { BOTH_WAYS | PASSES, "ply", 0, 1, STATE },
@@ -202,18 +206,18 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { ONE_MOVE | PASSES, "past_hash", 0, 4 * 133, STATE },
     { 1 << COMMIT, "fullmove", 0, 2, STATE },
     /* The state of the evaluation. */
-    { ONE_MOVE | PASSES | 1 << EVAL_RESET, "acc_own", 0, 10 * 16, STATE },
-    { ONE_MOVE | PASSES | 1 << EVAL_RESET, "acc_other", 0, 10 * 16, STATE },
-    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "acc_high", 0, 16, STATE },
-    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "log_top", 0, 1, STATE },
+    { UPDATES | PASSES | 1 << EVAL_RESET, "acc_own", 0, 10 * 16, STATE },
+    { UPDATES | PASSES | 1 << EVAL_RESET, "acc_other", 0, 10 * 16, STATE },
+    { UPDATES | TAKEN_BACK | PASSES | 1 << EVAL_RESET, "acc_high", 0, 16, STATE },
+    { UPDATES | TAKEN_BACK | PASSES | 1 << EVAL_RESET, "log_top", 0, 1, STATE },
     { 1 << EVAL_RESET, "ROW_LOW", 0, 128, STATE },
     { 1 << EVAL_RESET, "other_half", 0, 1, STATE },
-    { ONE_MOVE, "acc_log", 0, 64, STATE },
-    { ONE_MOVE | PASSES, "log_base", 0, 16, STATE },
-    { ONE_MOVE | PASSES, "deep_from", 0, 1, STATE },
-    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_ply", 0, 3, STATE },
-    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_white", 0, PATCHES, STATE },
-    { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "evaluate_black", 0, PATCHES, STATE },
+    { UPDATES, "acc_log", 0, 64, STATE },
+    { UPDATES | PASSES, "log_base", 0, 16, STATE },
+    { UPDATES | PASSES, "deep_from", 0, 1, STATE },
+    { UPDATES | TAKEN_BACK | PASSES | 1 << EVAL_RESET, "evaluate_ply", 0, 3, STATE },
+    { UPDATES | TAKEN_BACK | PASSES | 1 << EVAL_RESET, "evaluate_white", 0, PATCHES, STATE },
+    { UPDATES | TAKEN_BACK | PASSES | 1 << EVAL_RESET, "evaluate_black", 0, PATCHES, STATE },
     /* The last column, in a deep position. */
     { EVALUATES, "acc_own", 0, 8 * 16, STATE },
     { EVALUATES, "acc_other", 0, 8 * 16, STATE },
@@ -284,7 +288,7 @@ static void find_routines(void)
             }
         }
     following = present(EVAL_RESET) && present(MAKE) && present(UNMAKE) && present(MAKE_NULL)
-                && present(UNMAKE_NULL) && present(COMMIT);
+                && present(UNMAKE_NULL) && present(COMMIT) && present(UPDATE_LATE);
 }
 
 /* Every byte written during a call, with the value it had before. */
@@ -325,12 +329,14 @@ static void wrong(int routine, const Position *p, const char *what)
     fail("%s is wrong in %s: %s%s", routines[routine].name, fen, asked, what);
 }
 
+static bool late;                   /* the accumulators of the position wait: see seen in layout.inc */
+
 /* False when the core's memory differs, and the wrong_ variables say where. */
 static bool check_state(const Position *p)
 {
     wrong_name = NULL;
     visit_state(false, p);
-    if (following) check_sums(p);
+    if (following && !late) check_sums(p);
     return !wrong_name;
 }
 
@@ -532,13 +538,53 @@ static void check_make(int routine, const Position *p, const Position *q, Move m
     if (cpu.mem[at.mv_to] != to) wrong(routine, q, "mv_to");
 }
 
+/* Writes the accumulators if they still wait, before something needs them. */
+static void settle(const Position *p)
+{
+    if (!late) return;
+    late = false;
+    load_state(p);
+    *asked = '\0';
+    run(UPDATE_LATE, p, ANY, ANY, ANY);
+    check_memory(UPDATE_LATE, p);
+}
+
+/* Runs make. Half of the time the table has something that looks like the position to come. False if
+ * make then says that it is new. */
+static bool make_seen(const Position *p, Move m)
+{
+#if TT_ENTRIES
+    Position after = *p;
+    uint32_t bits = random_bits();
+    uint8_t *place, before;
+    bool right;
+
+    model_pos_make(&after, m);
+    place = &cpu.mem[table_place((after.hash & (TT_ENTRIES - 1)) ^ (bits & 1), HASH_16)];
+    before = *place;
+    if (bits & 2) *place = after.hash >> 16;
+    run_make(MAKE, p, m);
+    right = *place != (uint8_t)(after.hash >> 16) || cpu.mem[at.seen];
+    *place = before;
+    return right;
+#else
+    run_make(MAKE, p, m);
+    return true;
+#endif
+}
+
 void pos_make(Position *p, Move m)
 {
     Position before = *p;
+    bool right = true;
 
-    if (present(MAKE)) run_make(MAKE, p, m);
+    settle(p);
+    if (present(MAKE)) right = make_seen(p, m);
     model_pos_make(p, m);
-    if (present(MAKE)) check_make(MAKE, &before, p, m);
+    if (!present(MAKE)) return;
+    late = cpu.mem[at.seen] == 1 || cpu.mem[at.seen] == 2;
+    check_make(MAKE, &before, p, m);
+    if (!right) wrong(MAKE, p, "it says that the table does not have the position");
 }
 
 void pos_commit(Position *p, Move m)
@@ -547,12 +593,17 @@ void pos_commit(Position *p, Move m)
 
     if (present(COMMIT)) run_make(COMMIT, p, m);
     model_pos_commit(p, m);
-    if (present(COMMIT)) check_make(COMMIT, &before, p, m);
+    if (!present(COMMIT)) return;
+    late = true;                        /* it has no evaluation any more */
+    check_make(COMMIT, &before, p, m);
+    reset_evaluation(p);
 }
 
 /* The others that go from one position to the next. */
 static void step(int routine, Position *p, void (*model)(Position *))
 {
+    if (routine == MAKE_NULL) settle(p);
+    late = false;                       /* and what waits is not wanted when it is taken back */
     if (present(routine)) {
         load_state(p);
         *asked = '\0';
@@ -587,6 +638,7 @@ static int16_t evaluate_both(const Position *p)
     char what[64];
 
     if (following && present(EVALUATE_NET)) {
+        settle(p);
         load_state(p);
         *asked = '\0';
         run(EVALUATE_NET, p, ANY, ANY, ANY);
@@ -1047,6 +1099,7 @@ static int16_t evaluate(void)
     char what[64];
 
     if (!following || !present(EVALUATE)) return score;
+    settle(pos);
     load_state(pos);
     *asked = '\0';
     run(EVALUATE, pos, ANY, ANY, ANY);
@@ -1282,6 +1335,10 @@ static void play_games(const char *image, int count)
             en_passant += is_en_passant(&p, m);
             if (PIECE_TYPE(piece) == PAWN && ((to & 0x70) == 0x00 || (to & 0x70) == 0x70))
                 promoted[move_promotion(m)]++;
+            node.move[0] = m;
+            pos_make(&p, m);                /* commit leaves no evaluation that could be compared */
+            evaluate_both(&p);
+            pos_unmake(&p);
             pos_commit(&p, m);
             pos_is_repetition(&p);
             evaluate_both(&p);

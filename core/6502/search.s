@@ -133,6 +133,7 @@ search_root:
         sta end
         lda #>storage_from
         sta end+1
+        sta seen                        ; nothing is known: it is over WAITS_CAPTURE
         jmp open
 
 root_done:                              ; X = 0
@@ -587,55 +588,20 @@ open:
         lda halfmoves,x
         cmp #100
         bcs draw                        ; it may be mate, but that is left untested
+        jsr update_late
         jsr evaluate
         jmp known
 draw:   lda #0
         ldx #0x80
 known:  sta value
         stx value+1
-found:  jmp returned
+        jmp returned
 
 open_look:
-        lda #0
-        sta mv_from
-        sta mv_code
-        jsr table_find
-        bcc open_static
-        sta entry
-        jsr table_read
-        ldx ply
-        beq 4f
-        lda halfmoves,x
-table_clock:
-        cmp #100
-        bcs 4f                          ; only mate or a draw is left
-        lda entry
-        and #0x1F
-        cmp depth
-        bcc 4f
-        bit entry
-        bvc 2f
-        bmi found
-        bpl 3f                          ; always
-2:      lda value                       ; a bound below
-        cmp beta
-        lda value+1
-        sbc beta+1
-        bcs found
-        bcc 4f                          ; always
-3:      lda alpha                       ; a bound above
-        cmp value
-        lda alpha+1
-        sbc value+1
-        bcs found
-4:      lda depth
-        bne open_static
-        lda checker
-        bpl open_static
-        jsr is_quiet
-        bcc open_static
-        lda #0                          ; quiescence has no quiet moves
-        sta mv_from
+        lda seen
+        beq 1f
+        jmp open_seen
+1:      sta mv_from                     ; not in the table, says make
         sta mv_code
 ; mv_from and mv_code hold the hash move, or 0.
 open_static:
@@ -792,6 +758,53 @@ open_quiescence:
 to_returned:
         jmp returned
 
+; The position may be in the table.
+open_seen:
+        lda #0
+        sta mv_from
+        sta mv_code
+        jsr table_find
+        bcc open_late
+        sta entry
+        jsr table_read
+        ldx ply
+        beq 4f
+        lda halfmoves,x
+table_clock:
+        cmp #100
+        bcs 4f                          ; only mate or a draw is left
+        lda entry
+        and #0x1F
+        cmp depth
+        bcc 4f
+        bit entry
+        bvc 2f
+        bmi to_returned
+        bpl 3f                          ; always
+2:      lda value                       ; a bound below
+        cmp beta
+        lda value+1
+        sbc beta+1
+        bcs to_returned
+        bcc 4f                          ; always
+3:      lda alpha                       ; a bound above
+        cmp value
+        lda alpha+1
+        sbc value+1
+        bcs to_returned
+4:      lda depth
+        bne open_late
+        lda checker
+        bpl open_late
+        jsr is_quiet
+        bcc open_late
+        lda #0                          ; quiescence has no quiet moves
+        sta mv_from
+        sta mv_code
+open_late:
+        jsr update_late
+        jmp open_static
+
 ; A pawn for each ply that is not searched, by depth: how far the evaluation must be above beta to
 ; end a node, or below alpha to leave out its quiet moves.
 MARGIN_LOW:
@@ -835,6 +848,7 @@ pass:
         sta node_stage,x
         lda #PASS
         sta node_try,x
+        sta seen                        ; nothing is known of the position after it
         jsr count_node
         lda end
         sta node_end_low,x
@@ -902,6 +916,8 @@ save_losing:
 ; ---- the score of a node ----
 
 no_move:
+        lda #0x80                       ; the search may come back, and a pass has been here
+        sta seen
         lda checker
         bmi 1f
         txa                             ; mated: ply - 30000

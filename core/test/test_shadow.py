@@ -405,8 +405,10 @@ def test_a_wrong_generator_is_noticed(image, tmp_path):
 # The same for make, unmake and evaluation: the file, old and new text, and what is said.
 STATE_FAULTS = [
     ("position.s", "        sta halfmoves+1,x\n        clv\n", "        clv\n", "halfmoves+"),
-    ("position.s", "        eor #HASH_BLACK_\\k\n        eor now_hash+PAST*\\k,x\n",
-     "        eor now_hash+PAST*\\k,x\n", "now_hash+"),
+    ("position.s", "        eor #HASH_BLACK_\\k\n        eor now_hash+PAST*\\k,x\n        eor (",
+     "        eor now_hash+PAST*\\k,x\n        eor (", "now_hash+"),
+    ("position.s", "        eor #HASH_BLACK_\\k\n        eor now_hash+PAST*\\k,x\n        sta",
+     "        eor now_hash+PAST*\\k,x\n        sta", "now_hash+"),
     ("position.s", "        .byte 2,0,0,0,3,", "        .byte 2,0,0,0,1,", "castle+0"),
     ("position.s", "1:      dec others+1\n", "1:\n", "others+1"),
     ("position.s", "        jsr key_out_ep\n        sec\n", "        jsr key_out_ep\n        clc\n",
@@ -426,6 +428,16 @@ STATE_FAULTS = [
     ("position.s", "        eor #0x10+BLACK\n", "        eor #0x10+BLACK\n        ldx to_row\n        stx to_row_2\n",
      "[ce]5d6: unit+|[ce]4d3: unit+"),      # en passant
     ("position.s", "        eor other_half\n        sta cap_row\n", "        sta cap_row\n", "unit+"),       # the piece taken
+    # Accumulators that wait, and what make says of the table.
+    ("position.s", "        lda #0x80\n        sta seen\n1:\n", "1:\n", "does not have the position"),     # en passant
+    ("position.s", "        bpl update_now                  ; promotion, castling, en passant\n", "",
+     "unmake is wrong|make is wrong|update_late is wrong"),
+    ("position.s", "        dec ply                         ; as", "        ; as", "update_late is wrong"),
+    ("position.s", "        cmp table_second,y\n        beq quiet_waits\n", "", "does not have the position"),
+    ("position.s", "        beq 2f\n        cmp table_second,y\n        bne 3f\n",
+     "        beq 2f\n        bne 3f\n", "does not have the position"),
+    ("position.s", "        lda log_top\n        sta log_base,x\n        next_ply\n\n; Writes",
+     "        next_ply\n\n; Writes", "unmake is wrong"),
     ("eval.s", "        lda pointer\n        eor other_half\n        sta pointer\n7:",
      "7:", "eval_reset is wrong"),
     ("eval.s", "        lda list_sq+BLACK_LIST\n        view_of_king\n", "        lda list_sq\n        view_of_king\n",
@@ -442,6 +454,7 @@ GAME_FAULTS = [                             # noticed in random games
      "over its limit of cycles"),
     ("position.s", "        jsr event\n        ldx kept\n", "        ldx kept\n", "unit+"),
     # In deep positions.
+    ("position.s", "        bmi update_now                  ; nothing", "        ; nothing", " is wrong"),
     ("eval.s", "        sta log_base,x                  ; it is the first, so X < DEEP_PLY\n", "",
      "unmake is wrong"),
     ("eval.s", "        stx deep_from\n", "", "deep_from+0"),

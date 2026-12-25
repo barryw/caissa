@@ -37,10 +37,10 @@
 
 ; Scratch besides that of layout.inc. What shares a byte is never wanted at the same time.
         .set row_base, scratch+12
-        .set rook_home, cap_row
-        .set rook_castled, cap_row+1
-        .set from_index, cap_row_2
-        .set to_index, cap_row_2+1
+        .set rook_home, scratch+4
+        .set rook_castled, scratch+5
+        .set from_index, scratch+6
+        .set to_index, scratch+7
         .set pushed_from, key           ; not scratch itself, which en_passant takes
         .set pushed_to, key+1
         .set back, scratch              ; unmake: the square the piece returns to
@@ -52,6 +52,7 @@
         .irp t, 1,2,3,4,5,6
         .globl moved_\t
         .endr
+        .globl update_late
         .globl clear_key, key_piece, key_state, rights_lost, set_ep      ; for fen.s
         .globl make_jump, position_end, set_row, unmake_board, CASTLE_LOST
 
@@ -79,9 +80,10 @@
 
 ; Makes a pseudo-legal move of the side to move.
 ; In:  mv_from, mv_to, mv_code; ply < 32; the whole position.
-; Out: the position after the move, evaluation included; mv_to as in_check_after wants it. The
-;      carry is set after an en passant capture, for which in_check must be called instead.
-;      checker is left to the caller. Changes A, X, Y, V, scratch, the patched operands.
+; Out: the position after the move, but its evaluation may wait: see seen in layout.inc; mv_to as
+;      in_check_after wants it. The carry is set after an en passant capture, for which in_check
+;      must be called instead. checker is left to the caller. Changes A, X, Y, V, scratch, the
+;      patched operands.
 make_ep:
         jmp make_with_ep
 make:
@@ -359,17 +361,15 @@ rook_squares:
 
 ; ---- captures and quiet moves again, once the block of the piece is done ----
 
-; The hash after the move. X = ply.
-        .macro child_hash captured
+; The hash after a capture. X = ply, Y = the captured piece's place in its hash keys at pointer.
+        .macro child_hash
         .irp k, 0,1,2,3
         lda key+\k
         eor #HASH_BLACK_\k
         eor now_hash+PAST*\k,x
-        .ifnb \captured
         eor (pointer),y
         .if \k < 3
         iny
-        .endif
         .endif
         sta now_hash+PAST*\k+1,x
         .endr
@@ -397,11 +397,23 @@ captured:
         eor other_half
         sta cap_row
         ldx ply
-        child_hash captured
+        child_hash
         lda castle
         beq 1f
         jsr castling_rights
-1:      jmp update_capture
+1:      .if TT_KB
+        next_place
+        lda now_hash+2*PAST+1,x
+        cmp table_first,y
+        beq 2f
+        cmp table_second,y
+        bne 3f
+2:      lda #WAITS_CAPTURE
+        jmp wait
+        .endif
+3:      lda #0
+        sta seen
+        jmp update_capture
 
 ; By type: where its hash keys are, and the page of its rows.
 KEY_LOW:
@@ -493,6 +505,11 @@ key_ep:                                 ; A = the square, X = ply
         ora #KEY_EP
         tay
 key_state:                              ; Y = a place in HASH_STATE
+        lda seen                        ; if make has looked for the hash before, that was too early
+        bne 1f
+        lda #0x80
+        sta seen
+1:
         .irp k, 0,1,2,3
         lda now_hash+PAST*\k,x
         eor HASH_STATE_\k,y
@@ -912,7 +929,7 @@ unmake_null:
 ; Plays a legal move of the game, which cannot be taken back. Positions since the last capture
 ; or pawn move stay for is_repetition, up to GAME_PLIES.
 ; In:  as make, with ply 0.
-; Out: as make, but the position is that of ply 0; fullmove is counted.
+; Out: as make, but the position is that of ply 0 and has no evaluation; fullmove is counted.
 commit:
         jsr make
         php
@@ -926,8 +943,6 @@ commit:
         dec fullmove+1
 1:      ldx #0
         stx ply
-        lda #LOG_START
-        sta log_top
         lda halfmoves+1
         sta halfmoves
         lda reversibles+1
@@ -946,17 +961,6 @@ commit:
         inx
         cpx #GAME_PLIES+1
         bcc 3b
-        ldx #0
-4:      lda acc_own+1,x
-        sta acc_own,x
-        lda acc_other+1,x
-        sta acc_other,x
-        txa
-        clc
-        adc #PLIES
-        tax
-        cpx #OUT_ABOVE
-        bcc 4b
         plp
         rts
 
@@ -1018,14 +1022,92 @@ is_repetition:
 7:      clc
         rts
 
+; The position reached looks like one in the table. If it is, a look there may end the node, so its
+; accumulators wait: see seen. In: A = WAITS_QUIET or WAITS_CAPTURE, X = ply.
+wait:
+        ldy log_top
+        bmi update_now                  ; nothing waits where the position is deep
+        ldy undo_cap_slot,x
+        bpl update_now                  ; promotion, castling, en passant
+        sta seen
+        lda log_top
+        sta log_base,x
+        next_ply
+
+; Writes the accumulators of the position if they have waited. Changes A, X, Y, V, kept, and the
+; state of the evaluation.
+update_late:
+        ldx seen
+        dex
+        cpx #WAITS_CAPTURE
+        bcs 1f
+        dec ply                         ; as they were when make left off
+        lda side
+        eor #BLACK
+        sta side
+        lda seen
+        ldx ply
+update_now:                             ; A, X as for wait
+        lsr
+        lda #0x80
+        sta seen
+        bcc 2f
+        jmp position_end
+2:      jmp update_capture
+1:      rts
+
+        .if TT_KB
+quiet_waits:
+        lda #WAITS_QUIET
+        bne wait                        ; always
+        .endif
+
+; With rights left the key may change once more.
+quiet_castling:
+        ldx ply
+        jsr castling_rights
+        .if TT_KB
+        next_place
+        lda now_hash+2*PAST+1,x
+        jmp quiet_look
+        .else
+        jmp quiet_new
+        .endif
+
 ; Last in this file: it runs on into update_quiet, the first of eval.s (link.ld checks that).
 ; A = page of the rows, X = from, Y = to as for the rows, carry clear.
 quiet_finish:
         rows
 quiet_hash:                             ; with the rows ready
         ldx ply
-        child_hash
-        lda castle
-        beq position_end
-        jsr castling_rights
+        .irp k, 1,0,3,2                 ; as child_hash, and on the way Y as next_place has it
+        lda key+\k
+        eor #HASH_BLACK_\k
+        eor now_hash+PAST*\k,x
+        sta now_hash+PAST*\k+1,x
+        .if \k == 1 && TT_KB == 4
+        lsr
+        .endif
+        .if \k == 0 && TT_KB == 4
+        ror
+        tay
+        .endif
+        .if \k == 0 && TT_KB == 2
+        lsr
+        tay
+        .endif
+        .endr
+        ldx castle
+        bne quiet_castling
+        ldx ply
+quiet_look:                             ; A = bits 16 to 23 of the hash
+        .if TT_KB
+        cmp table_first,y
+        beq quiet_waits
+        cmp table_second,y
+        beq quiet_waits
+        .endif
+quiet_new:
+        lda #0
+        sta seen
 position_end:

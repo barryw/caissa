@@ -105,21 +105,26 @@
         zp started, 2           ; the time when the search began
         zp scratch, 16          ; attacks, generation, exchanges; no value but victim outlives a
                                 ;   routine
-; Scratch of make too: the other halves of the rows at to_row and from_row, for units 8 to 15.
+; What make knows of the position it reached: 0 if it is not in the table and its accumulators are
+; written; WAITS_QUIET or WAITS_CAPTURE if it may be in the table, and they still have to be written, by
+; update_late, before anything needs them; more than those if nothing is known and they are written.
+        zp seen, 1
+        .set WAITS_QUIET, 1
+        .set WAITS_CAPTURE, 2
+; The rows of the network for the last move, for as long as its accumulators may wait: of the square
+; reached, the one left and a captured piece; for units 0 to 7, and (_2) for units 8 to 15.
+        zp to_row, 2
+        zp from_row, 2
+        zp cap_row, 2
         zp to_row_2, 2
         zp from_row_2, 2
+        zp cap_row_2, 2
 ; end of zero page
 
 ; What take_best_capture leaves for wins_too_little: see exchange.s.
         .set victim, scratch
 
-; Scratch of make, by position.s and eval.s: the addresses of the rows of the network for the
-; square reached, the one left and a captured piece, whose row is read in two halves; and the
-; hash key of the move. to_row and from_row are for units 0 to 7: see to_row_2.
-        .set to_row, scratch
-        .set from_row, scratch+2
-        .set cap_row, scratch+4
-        .set cap_row_2, scratch+6
+; Scratch of make, by position.s and eval.s: the hash key of the move.
         .set key, scratch+8
         .set kept, scratch+13
         .set pointer, scratch+14
@@ -286,6 +291,31 @@
         .else
         .set table_second, TT+0x80
         .endif
+
+; A place by the hash of the position after a move, which is that of ply X and one more. Out: Y.
+; Changes A, C.
+        .macro next_place
+        .if TT_KB == 4
+        lda now_hash+PAST+1,x
+        lsr
+        lda now_hash+1,x
+        ror
+        .else
+        lda now_hash+1,x
+        lsr
+        .endif
+        tay
+        .endm
+
+; The end of make and of a pass. Changes A; the carry is clear.
+        .macro next_ply
+        inc ply
+        lda side
+        eor #BLACK
+        sta side
+        clc
+        rts
+        .endm
 
 ; ---- what joins two squares ----
 

@@ -78,15 +78,6 @@
         ldy #0
         .endm
 
-        .macro next_ply
-        inc ply
-        lda side
-        eor #BLACK
-        sta side
-        clc
-        rts
-        .endm
-
 ; A unit: low of ply + the new square's weight - the old one's - the captured piece's. The
 ; weights come first, for their sum is small, so that low overflows less often. WIDE_ units
 ; are those where the difference of two squares can overflow (gen_tables.c looks).

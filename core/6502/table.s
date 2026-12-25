@@ -115,7 +115,7 @@ find_rest:
 ;      counted from the root. Changes A, C, V, table_ptr, 1 byte of scratch.
         .set found_score, value
         .set flip, scratch+4
-        .set new, scratch
+        .set new, seen                  ; with bit 5 set: the position is not one that waits
         .set least, scratch+1
 
 ; No score lies between the evaluations, within 11,000, and the mates, from 29,900 on, where the
