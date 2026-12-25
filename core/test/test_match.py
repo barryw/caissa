@@ -253,7 +253,7 @@ def test_the_cycles_of_a_move_are_all_of_them(core):
     for a in (alone, both):
         search = a["cycles"] - a["making"] - a["interrupts"] * IRQ
         assert search == plain["cycles"] and a["nodes"] == 300
-        assert a["interrupts"] == (a["cycles"] - 1) // JIFFY + 1    # the first at once
+        assert a["interrupts"] == (a["cycles"] - 6) // JIFFY + 1    # the first at once, none within the RTS
 
 
 def test_no_move_takes_longer_than_the_limit(core):

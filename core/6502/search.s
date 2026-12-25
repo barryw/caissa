@@ -915,8 +915,8 @@ save_losing:
 ; ---- the score of a node ----
 
 no_move:
-        lda #0x80                       ; the search may come back, and a pass has been here
-        sta seen
+        lda #0x80                       ; the search may come back, and a pass has been here. No test
+        sta seen                        ;   notices when this is missing: it takes stalemate after a failed pass
         lda checker
         bmi 1f
         txa                             ; mated: ply - 30000
@@ -1056,8 +1056,7 @@ above:
         jsr count_node
         jmp open_child
 
-raise_pass:
-        checker_back
+raise_pass:                             ; checker is NONE already: a side in check does not pass
         jsr unmake_null
         ldx ply
         lda value                       ; a pass: its score, a mate perhaps, is not that of a move

@@ -2237,8 +2237,22 @@ Both used the same time: mean 13,895,413 cycles a move against 13,900,216. No il
 
 New: the image of `729783f`, `core.bin` `afb8d33b56a7...`, `core_sim` `bd25b4cf3e1f...`, in `core/build/strength4/final`. Old: `core/build/task11/image`, `core.bin` `c3615ad85c58...`, `core_sim` `ab4a882958aa...`; its evaluation is `net8`.
 
-That is more than expected. The model's match for the evaluation alone gave 59.9% (57.7% to 62.0%), about +70, with 3,771 nodes against 3,930; the core now has 4,115. The intervals do not overlap, and the 9% more nodes than that match gave the curve net are not known to be worth the rest.
-What makes up the difference was not looked into. The match is against an older core of the same family, and says nothing about Colossus.
+By pairs of games the interval is +98 to +144. **That is the high end: the best estimate of the gain is +90 to +100 Elo**, from the matches of the review of this work, which are the reviewer's, not part of the plan's gates:
+
+| Match, new against old (reviewer's, but the first) | Openings | Score | Elo, 95% by pairs |
+|---|---|---|---|
+| core, the check match | speed, 400 | 66.6% | +120 (98 to 144) |
+| **core, a new set of the reviewer's, seed 77123** | 200 | **60.1%** | **+71 (39 to 105)** |
+| core, 13,980,000 cycles | speed, 400 | 65.7% | +113 (90 to 137) |
+| model, 20 matches at the nodes reached and about them | speed, 400 | 60.7% and 61.9% | +75 and +84 |
+| model, 10 matches, about 3,959 against 3,811 nodes | reviewer's, 200 | 63.3% | +95 |
+| model, 3,979 against 3,821 | confirm, 1,000 | 63.7% | +98 |
+| model, 3,771 against 3,930 | speed, 400 | 62.4% | +88 (66 to 110) |
+| **all core matches by opening** | 600 | 64.1% | **+101 (83 to 119)** |
+| **all model matches at the new nodes by opening** | 1,600 | 63.0% | **+93 (82 to 103)** |
+
+The games of the check match had a mean of 3,979 nodes a move against 3,821, 4% more, not the 4,115 of `core-speed`, which counts neither interrupts nor `make`. Against the 3,771 and 3,930 of the model's match for the evaluation that is 8.5% more, relative to the old side.
+The rest is chance: one match of 400 openings varies by 1.4 points on a given set. The third core match repeats 231 of the 800 games move for move, so it is no independent one. All this is against an older core of the same family, and says nothing about Colossus.
 
     python3 core/match/run_match.py asm:core/build/strength4/final/core:14000000 asm:core/build/task11/image/core:14000000 \
         --openings core/match/openings_speed.txt --offset 0 --count 400 --workers 8 --out DIR

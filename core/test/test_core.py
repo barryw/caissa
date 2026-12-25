@@ -12,6 +12,7 @@ from test_shadow import BUILD, CORE, MOST_MOVES, POSITIONS, RARE_LINES, altered,
 MODEL = CORE / "build/curve/model"
 # Nf7 mates at 100 half-moves; with 330 moves of storage Black's queens have no room, and it is a draw.
 MATE_AT_100 = "fen 2qqQ1qk/q1R3nr/rqb5/1qn1N3/1q1qb1q1/8/8/2K5 w - - 99 1"
+NO_ROOM = "fen k5q1/8/8/3nn2B/4K3/b4R1b/1r6/5q2 b - - 91 101"
 # A node in check at 100 half-moves has made its moves when the first that is legal shows that it is a draw.
 NEAR_100 = ["fen 4R3/p2r1p2/1pk3p1/2p5/2P2p2/1P6/P4PP1/6K1 b - - 97 100",
             "fen 1k6/1p6/2nr4/p1R3R1/P2pP3/8/2P3PP/6K1 w - - 97 100", "fen 8/8/8/2K5/8/8/8/R3rk2 w - - 96 100"]
@@ -35,11 +36,11 @@ def image():
 
 
 def test_it_searches_as_the_model_does(image):
-    """60 positions of games, then some that games seldom show. A callback that leaves junk in the
-    registers changes nothing."""
+    """60 positions of games, then some that games seldom show, and 10 with memory full of 0. A callback that
+    leaves junk in the registers changes nothing."""
     jobs = [(POSITIONS[:180:6], "200", 0xAA, 0), (POSITIONS[3:180:6], "200", 0x55, CALL),
             (RARE_LINES[::3] + bare_kings(8, 3) + [MOST_MOVES], "1,2,3,60", 0xAA, 0),
-            (RARE_LINES[1::3] + bare_kings(8, 4) + [MOST_MOVES], "1,2,3,60", 0xAA, CALL), (NEAR_100, "2000", 0xAA, 0)]
+            (RARE_LINES[1::3] + bare_kings(8, 4) + [MOST_MOVES], "1,2,3,60", 0xAA, CALL), (NEAR_100, "2000", 0xAA, 0), (POSITIONS[5:180:18], "200", 0x00, 0)]
     with ThreadPoolExecutor() as pool:
         results = list(pool.map(lambda i: compare(image, *jobs[i][:2], f"test{i}", jobs[i][2],
                                                   call=jobs[i][3]), range(len(jobs))))
@@ -131,7 +132,7 @@ def test_a_stop_before_a_legal_move_is_known(image, position):
     answers = [a.split() for a in ask([BUILD / "core_sim", image], lines + ["go nodes 0 calls 1"])]
     for answer in answers:
         chess.Board(position[4:]).parse_uci(answer[1])
-    assert 100000 < int(answers[0][11]) <= 319000
+    assert 100000 < int(answers[0][11]) <= 314000
 
 
 @pytest.mark.parametrize("name, variables", [("tt0", ("TT_KB=0",)), ("small", ("STORAGE_MOVES=330",))])
@@ -141,6 +142,8 @@ def test_other_sizes(tmp_path, name, variables):
     lines = [MATE_AT_100, *POSITIONS[1:200:20], *RARE_LINES[40:50]]
     agrees(compare(tmp_path / "core", lines, "100", name, 0xAA, f"core_sim-{name}"), len(lines))
     if name == "small":
+        # Nodes without room for their moves, whose accumulators still wait.
+        agrees(compare(tmp_path / "core", [NO_ROOM], "3000", "no_room", 0xAA, "core_sim-small"), 1)
         answer, = ask([BUILD / "core_sim-small", tmp_path / "core"],
                       ["new", f"position {MATE_AT_100}", "go nodes 0 depth 1"])
         assert "score 0 " in answer                 # with room it is 29999
