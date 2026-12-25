@@ -65,7 +65,8 @@
         .set zp_next, ZP
         zp acc_high, 16         ; high bytes of the accumulators of the position on the board:
                                 ;   8 units as White sees it, 8 as Black. See eval.s
-        zp views_differ, 1      ; 0x70 if one side sees the files exchanged and the other does not, else 0
+        zp other_half, 1        ; to be exchanged with ROW_LOW: 8, plus 0x70 if just one side sees the files
+                                ;   exchanged. See eval.s
         zp log_top, 1           ; next entry of acc_log; bit 7 set: see eval.s
         zp side, 1              ; to move: 0 White, 8 Black
         zp castle, 1
@@ -104,7 +105,7 @@
         zp started, 2           ; the time when the search began
         zp scratch, 16          ; attacks, generation, exchanges; no value but victim outlives a
                                 ;   routine
-; Scratch of make too: to_row and from_row as the side that does not move sees them, for units 8 to 15.
+; Scratch of make too: the other halves of the rows at to_row and from_row, for units 8 to 15.
         zp to_row_2, 2
         zp from_row_2, 2
 ; end of zero page

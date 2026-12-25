@@ -22,8 +22,8 @@
 ;
 ; A side sees the files of the board exchanged if its king was on a to d when eval_reset last ran.
 ; A king that moves later changes nothing. For a piece's own side the view is in ROW_LOW, the low
-; bytes of the rows' addresses, a table that eval_reset writes over the one of the image; views_differ, to be
-; exchanged with that byte, gives the view of the other side.
+; bytes of the rows' addresses, a table that eval_reset writes over the one of the image; other_half, to
+; be exchanged with that byte, gives the half of the row that is for the other side, as that one sees it.
 ;
 ; Low bytes are kept for plies below DEEP_PLY, and the log has an end. A move or pass that would
 ; go beyond either makes the position deep: log_top is DEEP until that move is taken back, and
@@ -59,6 +59,8 @@
 ; and pass the turn.
 ; In:  X = ply; to_row, from_row, to_row_2, from_row_2, and cap_row, cap_row_2 for a capture;
 ;      the board, the lists and undo arrays after the move.
+; Units 0 to 7 are those of the side that moves, 8 to 15 those of the other. They take turns, so
+; that two of them share Y.
 ; Out: ply and side; carry clear. Changes A, X, Y, V, kept, and the state of the evaluation.
 
 ; Goes to update_deep if there is no room. What happens out of line in the units \near stands
@@ -119,14 +121,14 @@ capture_over_back_\u:
         clc
         adc unit_from,x
         sta unit_to,x
-        .ifc \kind\()\u,quiet7
-        bvc quiet_event_back_7          ; no other place is near enough
-        jsr event
+        .ifc \kind\()\u,quiet11
+        bvc quiet_event_back_11         ; no other place is near enough
+        jsr event_other
         .else
         bvs \kind\()_event_\u
         .endif
 \kind\()_event_back_\u:
-        .if \u < 15
+        .if \u >= 8 && \u < 15
         iny
         .endif
         .endm
@@ -135,37 +137,58 @@ capture_over_back_\u:
 ; the carry is known, which saves a JMP.
         .macro unit_events kind, u
 \kind\()_event_\u:
+        .if \u < 8
         jsr event
+        .else
+        jsr event_other
+        .endif
         bpl \kind\()_event_back_\u      ; always
         .if WIDE_\u
 \kind\()_wide_\u:
+        .if \u < 8
         jsr event_keep
+        .else
+        jsr event_keep_other
+        .endif
         bcc \kind\()_wide_back_\u       ; always
         .endif
         .ifc \kind,capture
 capture_over_\u:
+        .if \u < 8
         jsr event_keep
+        .else
+        jsr event_keep_other
+        .endif
         bcc capture_over_back_\u        ; always
         .endif
         .endm
 
 update_quiet:
-        room quiet, 0,1,2,3,4,5,6
-        .irp u, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        room quiet, 0,8,1,9,2,10,3
+        .irp u, 0,8,1,9,2,10,3,11,4,12,5,13,6,14,7,15
         unit quiet, \u
         .endr
         next_ply
-        .irp u, 8,9,10,11,12,13,14,15
+        .irp u, 4,12,5,13,6,14,7,15
         unit_events quiet, \u
         .endr
 
 ; V set says that high changes: down if N is clear, up if it is set, for then a sum over 127
 ; became negative.
-; In:  Y = the unit in a row, V set, N. Out: X = ply, N clear. Keeps Y; changes A.
+; In:  Y = the unit, for the other side less 8, V set, N; side as before the move. Out: X = ply,
+;      N clear. Keeps Y; changes A.
+event_other:
+        bmi 3f
+        tya
+        ora #BLACK
+        bne 4f                          ; always
+3:      tya
+        ora #BLACK
+        bne 5f                          ; always
 event:
         bmi 1f
         tya
-        eor side                        ; the unit as White's and Black's
+4:      eor side                        ; the unit as White's and Black's
         tax
         ldy log_top
         sta acc_log-LOG_START,y
@@ -173,7 +196,7 @@ event:
         dec acc_high,x
         bvs 2f                          ; always
 1:      tya
-        eor side
+5:      eor side
         tax
         ora #WAS_UP
         ldy log_top
@@ -198,34 +221,38 @@ set_\@:
         .endm
 2:      patch_unit
         txa
-        eor side
+        and #7
         ldx ply
         tay
         rts
 
 ; The same in the middle of a unit. Keeps A, X, Y. Out: carry clear.
+event_keep_other:
+        sta kept
+        jsr event_other
+        bpl 1f                          ; always
 event_keep:
         sta kept
         jsr event
-        lda kept
+1:      lda kept
         clc
         rts
 
 update_capture:
-        room capture, 0,1,2,3
-        .irp u, 0,1,2,3,4,5,6,7
+        room capture, 0,8,1,9
+        .irp u, 0,8,1,9,2,10,3,11
         unit capture, \u
         .endr
         jmp 1f
-        .irp u, 4,5,6,7,8,9,10
+        .irp u, 2,10,3,11,4,12,5
         unit_events capture, \u
         .endr
 1:
-        .irp u, 8,9,10,11,12,13,14,15
+        .irp u, 4,12,5,13,6,14,7,15
         unit capture, \u
         .endr
         next_ply
-        .irp u, 11,12,13,14,15
+        .irp u, 13,6,14,7,15
         unit_events capture, \u
         .endr
 
@@ -328,9 +355,10 @@ pass_views:
         .set score, scratch+4           ; 2 bytes
         .set views, scratch             ; White's, and at BLACK his
 
-; Adds half a row, from Y on, to one page of low bytes. The carry is clear.
+; Adds half a row to one page of low bytes. The carry is clear.
         .macro half page
         ldx column
+        ldy #0
 half_\@:
         lda (pointer),y
         adc \page,x
@@ -375,7 +403,8 @@ eval_reset:
         view_of_king
         sta views+BLACK
         eor views
-        sta views_differ
+        ora #BLACK
+        sta other_half
         ldx #0x1F
 2:      txa                             ; ROW_LOW: the file in bits 4 to 6, and in bit 7 the lowest of the
         and #BLACK                      ;   rank as the piece's side sees it
@@ -434,23 +463,19 @@ rebuild:
         jsr set_row                     ; clears the carry, which SBX does too
         lda side
         sta view
-        eor colour                      ; the row's first half is for its own side
-        tay
-        beq 7f
-        lda pointer                     ; and the piece is of the other
-        eor views_differ
+        eor colour
+        beq 7f                          ; the row's first half is for the side of the piece
+        lda pointer
+        eor other_half
         sta pointer
-7:      clc
+7:
         half acc_own
         lda pointer
-        eor views_differ
+        eor other_half
         sta pointer
         lda view
         eor #BLACK
         sta view
-        tya                             ; 8 or 16 to 8 or 0
-        and #8
-        tay
         half acc_other
 5:      ldx entry
         inx
@@ -467,18 +492,16 @@ patch_all:                              ; by all of high
         bpl 1b
         rts
 
-rebuild_high:                           ; N as in event; Y = place in the row. Keeps X, Y
+rebuild_high:                           ; N as in event; Y = the unit. Keeps X, Y
         stx kept
         bmi 1f
         tya
-        and #7
         ora view
         tax
         dec acc_high,x
         ldx kept
         rts
 1:      tya
-        and #7
         ora view
         tax
         inc acc_high,x

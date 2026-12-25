@@ -207,7 +207,7 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "acc_high", 0, 16, STATE },
     { BOTH_WAYS | PASSES | 1 << EVAL_RESET, "log_top", 0, 1, STATE },
     { 1 << EVAL_RESET, "ROW_LOW", 0, 128, STATE },
-    { 1 << EVAL_RESET, "views_differ", 0, 1, STATE },
+    { 1 << EVAL_RESET, "other_half", 0, 1, STATE },
     { ONE_MOVE, "acc_log", 0, 64, STATE },
     { ONE_MOVE | PASSES, "log_base", 0, 16, STATE },
     { ONE_MOVE | PASSES, "deep_from", 0, 1, STATE },

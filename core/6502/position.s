@@ -186,11 +186,11 @@ shift:
         sta to_row_2+1
         lda ROW_LOW,x
         sta from_row
-        eor views_differ
+        eor other_half
         sta from_row_2
         lda ROW_LOW,y
         sta to_row
-        eor views_differ
+        eor other_half
         sta to_row_2
         .endm
 
@@ -302,7 +302,9 @@ castle_rook:
         asl
         adc #<CASTLE_ROWS               ; they begin at a multiple of 64
         sta to_row
-        ldx views_differ                ; the king's own side sees the files as they are
+        ora #8
+        ldx other_half                  ; the king's own side sees the files as they are
+        cpx #8
         beq 2f
         ora #0x20
 2:      sta to_row_2
@@ -379,8 +381,7 @@ capture_finish:                         ; A = page of the rows, X = from, Y = to
         eor #BLACK
         tay
 ; Y = the captured piece's square, for its colour, kept = its type, carry clear.
-; Its row begins with the view of its own side. cap_row and cap_row_2 exchange the halves: 8
-; further on for units 0 to 7, 8 back for units 8 to 15.
+; The half for its own side is the one of units 8 to 15.
 captured:
         ldx kept
         lda KEY_LOW-1,x
@@ -390,16 +391,11 @@ captured:
         lda WEIGHT_PAGE-1,x
         adc ROW_PAGE,y
         sta cap_row+1
-        lda ROW_LOW,y
-        sbc #7                          ; 8, for the carry is clear
-        sta cap_row_2
-        lda ROW_LOW,y
-        ora #8
-        eor views_differ
-        sta cap_row
-        lda cap_row+1
-        sbc #0
         sta cap_row_2+1
+        lda ROW_LOW,y
+        sta cap_row_2
+        eor other_half
+        sta cap_row
         ldx ply
         child_hash captured
         lda castle
@@ -597,11 +593,11 @@ key_piece:
         tay
         rts
 
-; The same as set_row for to_row or from_row in X, and as the other side sees the files for the one
-; of to_row_2 and from_row_2 that belongs to it.
+; The same as set_row for to_row or from_row in X, and the other half of the row for the one of
+; to_row_2 and from_row_2 that belongs to it.
 set_rows:
         jsr set_row
-        eor views_differ
+        eor other_half
         sta to_row_2-to_row,x
         lda 1,x
         sta to_row_2-to_row+1,x
@@ -714,7 +710,7 @@ promote:
 
 ; The update holds its low bytes for right whatever overflows, but takes it for granted that
 ; the weights of new and old square do so only in the WIDE_ units. For two kinds of piece there
-; are some more, all of them from 8 on. The other side is to move by now.
+; are some more, all of them from 8 on: here less 8. The side they belong to is to move by now.
 4:      lda log_top
         cmp #DEEP
         beq 7f
@@ -726,11 +722,6 @@ promote:
         sbc (from_row_2),y
         bvc 6f
         stx kept
-        php
-        tya
-        eor #BLACK
-        tay
-        plp
         jsr event
         ldx kept
 6:      inx

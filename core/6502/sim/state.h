@@ -97,7 +97,7 @@ static struct {
     uint16_t history, losing, victim, node_arrays, node_alpha_low, node_alpha_high, node_best_low, node_best_high;
     uint16_t node_move_from, node_move_to, node_depth, other_search, found_score;
     uint16_t table_ptr, table_first, table_second;
-    uint16_t PATCH, centre[8], evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, ROW_LOW, views_differ;
+    uint16_t PATCH, centre[8], evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, ROW_LOW, other_half;
 } at;
 static int plies, past_size;        /* that have accumulators; bytes of a plane of hashes */
 static int storage_size;            /* moves that the image has room for */
@@ -122,7 +122,7 @@ static void find_layout(void)
     FIND(node_move_from); FIND(node_move_to); FIND(node_depth); FIND(other_search);
     FIND(table_ptr); FIND(table_first); FIND(table_second);
     at.found_score = symbol("value");
-    FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from); FIND(ROW_LOW); FIND(views_differ);
+    FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from); FIND(ROW_LOW); FIND(other_half);
 #undef FIND
     for (int u = 0; u < 8; u++) {
         char name[] = "CENTRE_0";
@@ -195,7 +195,7 @@ static void check_sums(const Position *p)
     for (int i = 0; i < 128; i++)
         note("ROW_LOW", i, cpu.mem[at.ROW_LOW + i],
              ((i & 7) << 4 ^ p->eval.flip[i >> 3 & 1] << 4) | (((i >> 4) ^ (i & 8 ? 7 : 0)) & 1) << 7);
-    note("views_differ", 0, cpu.mem[at.views_differ], (p->eval.flip[WHITE] ^ p->eval.flip[BLACK]) << 4);
+    note("other_half", 0, cpu.mem[at.other_half], (p->eval.flip[WHITE] ^ p->eval.flip[BLACK]) << 4 | 8);
     note("evaluate_ply", 0, cpu.mem[at.evaluate_ply], deep ? 0x4C : 0xA6);
     if (ply > p->ply - deep || ply >= plies - 1) {
         note("deep_from", 0, ply, p->ply);

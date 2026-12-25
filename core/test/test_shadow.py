@@ -419,15 +419,15 @@ STATE_FAULTS = [
      "in nodes+0"),
     # How the sides see the files. The view stays that of the root when a king crosses the middle.
     ("position.s", "        lda #KING_QUIET\n", "        lda mv_to\n        and #4\n        eor #4\n        beq 9f\n"
-     "        lda #0x70\n9:      sta views_differ\n        lda #KING_QUIET\n", "make is wrong"),
+     "        lda #0x70\n9:      sta other_half\n        lda #KING_QUIET\n", "make is wrong"),
     ("position.s", "        ora #0x20\n", "", "1[gc]1: unit+|8[gc]8: unit+"),       # castling
-    ("position.s", "        eor views_differ\n        sta to_row_2-to_row,x\n", "        sta to_row_2-to_row,x\n",
+    ("position.s", "        eor other_half\n        sta to_row_2-to_row,x\n", "        sta to_row_2-to_row,x\n",
      "[a-h][18][qrbn]: unit+"),             # promotions
     ("position.s", "        eor #0x10+BLACK\n", "        eor #0x10+BLACK\n        ldx to_row\n        stx to_row_2\n",
      "[ce]5d6: unit+|[ce]4d3: unit+"),      # en passant
-    ("position.s", "        eor views_differ\n        sta cap_row\n", "        sta cap_row\n", "unit+"),       # the piece taken
-    ("eval.s", "        lda pointer                     ; and the piece is of the other\n        eor views_differ\n",
-     "        lda pointer\n", "eval_reset is wrong"),
+    ("position.s", "        eor other_half\n        sta cap_row\n", "        sta cap_row\n", "unit+"),       # the piece taken
+    ("eval.s", "        lda pointer\n        eor other_half\n        sta pointer\n7:",
+     "7:", "eval_reset is wrong"),
     ("eval.s", "        lda list_sq+BLACK_LIST\n        view_of_king\n", "        lda list_sq\n        view_of_king\n",
      "eval_reset is wrong"),
 ]

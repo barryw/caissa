@@ -205,7 +205,7 @@ static void check_updates(void)
                             PAWN, PAWN, from, 40 + file, PAWN, 32 + file);
 }
 
-/* The units, up to a negative one, where a promotion can overflow though no is_wide says so. */
+/* The units, less 8, up to a negative one, where a promotion can overflow though no is_wide says so. */
 static void print_promotion_units(void)
 {
     puts("        .globl PROMOTION_UNITS\nPROMOTION_UNITS:");
@@ -220,7 +220,7 @@ static void print_promotion_units(void)
                     }
         if (!wide || is_wide(i)) continue;
         if (i < 8) fail("a promotion can overflow in a unit of its own side: promote looks at the other half only");
-        printf("        .byte %d\n", i);
+        printf("        .byte %d\n", i - 8);
     }
     puts("        .byte -1");
 }
@@ -317,7 +317,7 @@ static void print_network(void)
         }
     puts("        .p2align 6");
     print_bytes("CASTLE_ROWS", castle[0], 64);
-    print_bytes("ZERO_ROW", (const uint8_t[16]){ 0 }, 16);
+    print_bytes("ZERO_ROW", (const uint8_t[8]){ 0 }, 8);     /* half a row */
     print_bytes("BIAS_LOW", low, 8);
     print_bytes("BIAS_HIGH", high, 8);
     print_promotion_units();
