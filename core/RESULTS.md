@@ -2493,3 +2493,40 @@ Of the 11 draws, 9 came after more than +250: won endings not converted, or a re
 - An Elo difference to Colossus is no rating.
 
 Files, not in the repository, under `core/build/strongest/`: `trial/`, `match1/`, `match2/`, `match3/` with `games.pgn` and `result.json`, `m1.sh` to `m3.sh`, and in `tools/` the scripts and their output (`colossus_side.py`, `sooner.py`, `colossus_again.py`, `replay.py`, `stress.py`, `stall_*.py`).
+
+## 2026-12-25: a rating against Stockfish: scale, trial and rules, written before any match
+
+A measurement without a pass mark. Side A is the frozen engine of the entry "Colossus at its strongest", `core/build/final/core`, `core.bin` `110c19c6539c...`, 14,000,000 cycles a move, no book.
+
+**The opponent**: Stockfish 19 of Homebrew, `/opt/homebrew/bin/stockfish`, sha256 `dc2f18c34ae9...`, `UCI_LimitStrength` true, `UCI_Elo` as named, 1 thread, 16 MB of hash (its default), no book, no tablebases. Spec `stockfish:ELO`, or `stockfish:ELO:SECONDS+INCREMENT`.
+
+**What the scale is**, in the words of its makers:
+
+- Source of the version played, https://raw.githubusercontent.com/official-stockfish/Stockfish/sf_19/src/search.h : "If we have a UCI_Elo, we convert it to an appropriate skill level, anchored to the Stash engine. This method is based on a fit of the Elo results for games played between Stockfish at various skill levels and various versions of the Stash engine. Skill 0 .. 19 now covers CCRL Blitz Elo from 1320 to 3190, approximately".
+- The commit that this comment names, of 15 January 2023, https://github.com/vondele/Stockfish/commit/a08b8d4e9711c2 : "This Elo rating has been calibrated at a time control of 120s+1.0s and anchored to +- 100 Elo to CCRL Blitz", and "the Elo of stash in this analysis is only to within +- 100 Elo of CCRL, probably because it depends quite a bit on the opponent pool".
+- The manual of today, https://github.com/official-stockfish/Stockfish/wiki/UCI-Protocol-and-Stockfish-Commands (wiki commit `7667f85`): "This Elo rating has been calibrated at a time control of 120s+1s and anchored to CCRL 40/4". The two texts name the CCRL list differently; the source is taken here.
+
+So the scale is that of a list of engines, good to about 100 by its makers' word. The fit was made with the Stockfish of January 2023; nothing was found that says it was checked again for version 19.
+
+**How the level is applied** (`search.cpp`, `Skill`, same version): the Elo becomes a level, 3.35 at 1800, 4.19 at 2000, 5.02 at 2200, 6.11 at 2400. Stockfish searches four best moves and, once depth 1 + int(level) is done, draws one of them, the more freely the lower the level. **That is depth 4 to 7, about 4,000 to 14,000 nodes, reached after 10 to 30 ms; the time after that changes nothing in the move chosen.** It only leaves its hash table and move statistics fuller for the next move, and there the time may matter. The trial measures how much.
+The draw is seeded by the clock (`PRNG rng(now())`), so **no game can be repeated exactly**. Every game is kept, with the settings of Stockfish in its PGN, and move, time, depth and nodes of its every move in `result.json`.
+
+**Time**: Stockfish has 120 s + 1 s on a clock of its own, which runs only while it thinks. One worker plays one game, and in it only one side thinks at a time, so 6 workers need 6 of the 8 fast cores. The load is logged every minute, nodes and time for every move. Our side counts cycles, not time. The two times are not equal and need not be.
+
+**The trial**: `stockfish:2000` against `stockfish:2000:12+0.1`, openings 0 to 99 of `openings_rating.txt`, 200 games. Then the hours of all matches below are worked out from it.
+At up to 8 hours everything is played at 120 s + 1 s, whatever the trial says. Above that at 12 s + 0.1 s if the 95% interval of the trial, by pairs, holds 50%, otherwise at 120 s + 1 s all the same.
+
+**The matches, each once**, all with both colours and openings of `openings_rating.txt` (new, seed 20261229), 6 workers, in this order:
+
+| | Levels | Openings | Games |
+|---|---|---|---|
+| core, step 1 | 1800, 2000, 2200, 2400 | 100, 120, 140, 160, 20 each | 40 each |
+| core, step 2 | the two around 50% | 300 to 399 for the lower, 400 to 499 for the higher | 200 each |
+| `colossus`, step 1 | 1400, 1600, 1800, 2000 | 500, 525, 550, 575, 20 each and 5 spare | 40 each |
+| `colossus`, step 2 | the two around 50% | 700 to 749, 760 to 809, 10 spare each | 100 each |
+
+If all four levels of a step 1 lie on one side of 50%, further levels 200 apart follow (1320 is the lowest there is) until one lies on the other, for the core from openings 180, 200 on, for Colossus from 600, 625 on.
+"The two around 50%" are the neighbouring levels of which one has at least 50% and the other less; if there are several such pairs, the one whose mean is nearest to 50%.
+
+**The rating**: `match/rating.py`, maximum likelihood of one number over both levels of step 2 only, draws as half points, interval by pairs. If the two levels disagree with p < 0.05 that is said, and then the interval understates the doubt. A forfeit, a flag or a crash makes a match invalid; it is reported and not repeated without a ruling. No game is left out.
+**The result is to read "about N on Stockfish's UCI_Elo scale at 14M cycles a move". It is no FIDE rating and no rating among people.**
