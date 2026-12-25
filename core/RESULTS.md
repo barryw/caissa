@@ -2587,3 +2587,16 @@ The Mac is the user's workplace, so from here on everything is played on another
 The runner took no more than 8 workers and refused both matches of core step 2 before their first game; it takes 12 now. So Colossus's step 1 is played first.
 
 Everything runs with the lowest priority (`nice` 19), as the machine has other work; load and nodes per ms are logged. Levels, openings, time, rating and "each once" stay as fixed above.
+
+### Step 1 of Colossus, and the levels of its step 2
+
+`colossus` (10 s a move, no book) on `beast`, each match once, 40 games, no fault, stall or replaced opening, Stockfish never late, 1,305 to 1,422 nodes/ms:
+
+| `UCI_Elo` | Openings | W | D | L | Score | 95%, by pairs |
+|---|---|---|---|---|---|---|
+| 1400 | 500 to 519 | 28 | 1 | 11 | 71.2% | 56.5% to 86.0% |
+| 1600 | 525 to 544 | 14 | 0 | 26 | 35.0% | 20.6% to 49.4% |
+| 1800 | 550 to 569 | 8 | 0 | 32 | 20.0% | 9.0% to 31.0% |
+| 2000 | 575 to 594 | 3 | 3 | 34 | 11.2% | 1.5% to 21.0% |
+
+50% lies between 1400 and 1600: step 2 is played at these.
