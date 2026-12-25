@@ -40,7 +40,7 @@ Limits of this measurement:
 
 ## 2026-12-22: `colossus:long` is usable at `$B469` = `$B46E` = 45
 
-**Added 2026-12-25: after move 60 Colossus had only 10 s a move here, not 45**, a fault of our settings that made it weaker there; see the entry "Colossus at its strongest: settings, image and rules".
+**Added 2026-12-25: with these settings Colossus had only 10 s a move after move 60, not 45**, a fault of ours; see the entry "Colossus at its strongest: settings, image and rules". It did not touch the games of this trial: the longest of them and of the probes below ended after 115 half-moves, before move 60.
 
 Code: commit `6289628`.
 
