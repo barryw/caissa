@@ -240,14 +240,16 @@ root_score:
 
 ; ---- the next move ----
 
-; Is mv_ the hash move? In: X = ply. Out: Z set = yes. Changes A.
-is_hash_move:
+; Goes to \to if mv_ is the hash move. In: X = ply. Changes A.
+        .macro if_hash_move to
         lda mv_from
         cmp node_hash_from,x
-        bne 1f
+        bne not_\@
         lda mv_code
         cmp node_hash_to,x
-1:      rts
+        beq \to
+not_\@:
+        .endm
 
 ; Is the list empty? Out: Z set = yes. Changes A.
 is_empty:
@@ -302,7 +304,7 @@ stage_killer_2:
         txa
         ora #MAX_PLY
         tay
-        bne killer                      ; always
+        jmp killer
 no_captures:
         ldx ply
         lda node_flags,x
@@ -313,17 +315,7 @@ stage_killer_1:
         sta node_stage,x
         txa
         tay
-killer: lda killer_from,y
-        sta mv_from
-        lda killer_to,y
-        sta mv_code
-        jsr is_hash_move
-        beq next
-        jsr move_pseudo_legal
-        bcc next
-        jsr is_quiet
-        bcc next
-        jmp quiet_if_legal
+        jmp killer
 
 ; The node on the board goes on.
 next:
@@ -359,8 +351,7 @@ stage_captures:
         jsr wins_too_little
         bcs to_close
         ldx ply
-1:      jsr is_hash_move
-        beq next_known
+1:      if_hash_move next_known
         jsr move_legal
         bcc next
         jsr exchange_ok
@@ -460,6 +451,16 @@ to_draw:
 
 ; ---- searching a move ----
 
+; Y = the place of a killer.
+killer: lda killer_from,y
+        sta mv_from
+        lda killer_to,y
+        sta mv_code
+        if_hash_move skip_quiet
+        jsr move_pseudo_legal
+        bcc skip_quiet
+        jsr is_quiet
+        bcc skip_quiet
 quiet_if_legal:
         jsr move_legal
         bcc skip_quiet
