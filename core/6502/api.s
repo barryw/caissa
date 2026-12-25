@@ -7,8 +7,22 @@
 ;    interrupt and for the callback too: they must leave it alone. zp_exchange has the other's bytes;
 ;  - it takes at most 48 bytes of stack, its return address included, and what the callback takes for itself;
 ;  - STATUS says how it went; while the call runs STATUS means nothing.
-; Only stop may be called while another call runs, and the parameter block is to be left alone until then.
-; A search that is not made (status 4 or 5) leaves the other answers as they were.
+; Only stop may be called while another call runs, and the parameter block is to be left alone until then, but for
+; reading what a search reports. A search that is not made (status 4 or 5) leaves the other answers as they were.
+;
+; A search reports: at the end of each iteration it writes BEST, SCORE, NODES_DONE and DEPTH_DONE, as they would be
+; if it ended there. An interrupt may come in the middle, so DEPTH_DONE is written last: an interrupt that finds it
+; changed has all four of that iteration, and one that does not has to leave the others alone. It is 0 from the
+; beginning of the search, before the first call of the callback, to the end of the first iteration; what BEST,
+; SCORE and NODES_DONE hold then is old. In the first 2,100 cycles after the JSR an interrupt may still find the depth
+; of the search before: a host that goes by it writes 0 there first. TROUBLE is not 0 from the moment when all moves have failed low at
+; the root, so that the score is falling, to the end of that iteration; it is 0 again before the others are
+; written, and whenever no search runs. At the end of a search the answers are the final ones, which may have a better
+; move than the last iteration, with the same depth. They stay until the next search is made: no other call
+; changes them, take_back or a new position neither.
+;
+; With this a host can spend its time unevenly: stop early when nothing changes, and go on in trouble. The core has
+; no rule for that; says_stop in sim/core_sim.c is one, and what it was worth is in RESULTS.md.
 ;
 ; IN is the address of a text for set_fen, or of 70 bytes for set_board: 64 pieces from a8 to h8, then the ranks
 ; below down to h1, each 0 or 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king, and 8 more for Black;
@@ -35,7 +49,7 @@
 ;  - take_back leaves history and table empty, as after a new position. So the next search depends only on the
 ;    game, not on what was searched in the line taken back. It is safe because neither holds anything of the
 ;    game: they only save time, and an empty table is one in which nothing is found.
-;  - A take-back takes longer the longer the game: 1,502,040 cycles at most measured after 300. The callback is
+;  - A take-back takes longer the longer the game: 1,502,055 cycles at most measured after 300. The callback is
 ;    called once for each move of the log, the one taken back too. Its answer is ignored, A and the time: a
 ;    half-finished game would be no position. It does not set the stop flag either. If the host calls stop
 ;    meanwhile, that counts for the next search, as after any other call.
@@ -51,7 +65,7 @@
 ;  - the callback is called when it begins, and once more when the book has nothing;
 ;  - the stop flag is cleared, but a stop does not keep the book from answering.
 ; History and table stay as they were. The book looks at the position alone, not at the clock or repetitions. An
-; answer took 19,622 cycles at most, those of the callback not counted.
+; answer took 19,524 cycles at most, those of the callback not counted.
 ;
 ; A search that is told to end returns at most 100,000 cycles after that, once it knows a legal move; what
 ; the callback and interrupts take comes on top. Until then it goes on, and for that there is no
@@ -405,35 +419,30 @@ search:
         php
         jsr enter_game
         lda CALLBACK+1
-        beq 1f
-        jsr ask
-        stx started
-        sty started+1
-        ldx #<name                      ; a byte that is not 0: look goes to poll every time
-        bne 3f                          ; always
-1:      jsr any_nodes
+        bne 1f
+        jsr any_nodes
         ora DEPTH
         beq 2f
         lda JIFFIES
         ora JIFFIES+1
-        beq 4f
+        beq 1f
 2:      lda #NO_LIMIT
         bne search_ends                 ; always
-4:      ldx #<STOPPED
+1:      lda #0                          ; it is made: no iteration has ended yet. TROUBLE is 0
+        sta DEPTH_DONE
+        ldx #<STOPPED
+        lda CALLBACK+1
+        beq 3f
+        jsr ask
+        stx started
+        sty started+1
+        ldx #<name                      ; a byte that is not 0: look goes to poll every time
 3:      stx look+1
         .if BOOK
         jsr book_or_search
         .else
         jsr search_run
         .endif
-        lda best_score+1
-        eor #0x80
-        sta best_score+1
-        ldx #8                          ; best_, nodes and reached are in the order of the block
-5:      lda best_from,x
-        sta BEST,x
-        dex
-        bpl 5b
         lda #DONE
 search_ends:
         sta STATUS

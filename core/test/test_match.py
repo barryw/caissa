@@ -332,6 +332,32 @@ def test_no_move_takes_longer_than_the_limit(core):
         assert a["cycles"] - a["after"] - (limit - 100_000) < 300, a    # the order comes on time
 
 
+def test_uneven_time_is_never_over_twice_the_usual(core):
+    """And used: less where nothing changes, more in trouble. The node limit still holds."""
+    usual = 3_000_000
+    lines = [text for line in POSITIONS[4::len(POSITIONS) // 40][:40] for text in (
+        "new", f"position {line.rsplit(' ', 2)[0]}", f"position {line}", f"go uneven {usual}")]
+    parts = [lines[i::4] for i in range(4)]
+    lines = [[text for four in list(zip(*parts))[i::5] for text in four] for i in range(5)]
+    with ThreadPoolExecutor(5) as pool:
+        answers = [numbers(a) for part in pool.map(lambda some: ask(core, some), lines) for a in part]
+    assert len(answers) == 40 and all(a["making"] > 20_000 for a in answers)
+    cycles = [a["cycles"] for a in answers]
+    assert max(cycles) <= 2 * usual and min(cycles) >= usual / 2 - 120_000
+    assert sum(c < .9 * usual for c in cycles) >= 5 and sum(c > 1.1 * usual for c in cycles) >= 5
+    assert numbers(ask(core, ["new", "position startpos", f"go uneven {usual} nodes 20"])[0])["nodes"] == 20
+
+
+def test_the_spec_for_uneven_time(monkeypatch):
+    monkeypatch.setattr(engines.os, "access", lambda *_: True)
+    engine = engines.make_engine("asm:x/core:14000000:uneven:0.9")
+    assert engine.limit == "uneven 12600000" and engine.command[1] == "x/core"
+    assert engines.make_engine("asm:x/core:14000000").limit == "cycles 14000000"
+    for wrong in ("asm:x/core:14000000:uneven:0", "asm:x/core:14000000:uneven:"):
+        with pytest.raises(ValueError):
+            engines.make_engine(wrong)
+
+
 def asm_game(limit, opening):
     engine, other = engines.make_engine(f"asm:{IMAGE}:{limit}"), Random()
     try:

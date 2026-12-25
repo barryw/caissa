@@ -1,7 +1,7 @@
 """Engines the match runner can pit against each other.
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
-model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES | stockfish:ELO[:SECONDS+INCREMENT]
+model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE] | stockfish:ELO[:SECONDS+INCREMENT]
 """
 from __future__ import annotations
 
@@ -227,16 +227,21 @@ class ModelEngine(Engine):
 class AsmEngine(ModelEngine):
     """The 6502 core: IMAGE.bin and IMAGE.sym, run by the core_sim beside them. CYCLES is all
     that a move may take, see core_sim.c; core_sim ends with an error at one that takes
-    more, which is a crash. The opening is set up and not counted, as for Colossus."""
+    more, which is a crash. The opening is set up and not counted, as for Colossus.
+
+    With SHARE a move takes SHARE * CYCLES as a rule, less when nothing changes and up to twice
+    that in trouble: says_stop in core_sim.c. SHARE is to be set so that the mean is CYCLES."""
 
     unit = "cycles"
 
-    def __init__(self, image: str, cycles: int) -> None:
+    def __init__(self, image: str, cycles: int, share: float | None = None) -> None:
+        if share is not None and not share > 0:
+            raise ValueError(f"no share of the time: {share}")
         super().__init__(str(Path(image).with_name("core_sim")), 0, {})
         self.command = [self.binary, image]
         self.runner = self.binary
         self.binary = image + ".bin"
-        self.limit = f"cycles {cycles}"
+        self.limit = f"cycles {cycles}" if share is None else f"uneven {round(cycles * share)}"
         self.timeout = max(MOVE_TIMEOUT, cycles // 100_000)
 
     def new_game(self, opening, fen=None):
@@ -336,8 +341,9 @@ def make_engine(spec: str) -> Engine:
         pairs = options[0].split(",") if options else []
         return ModelEngine(binary, int(nodes), dict(p.split("=", 1) for p in pairs))
     if kind == "asm":
-        image, cycles = rest.rsplit(":", 1)
-        return AsmEngine(image, int(cycles))
+        even, uneven, share = rest.partition(":uneven:")
+        image, cycles = even.rsplit(":", 1)
+        return AsmEngine(image, int(cycles), float(share) if uneven else None)
     if kind == "stockfish":
         elo, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)

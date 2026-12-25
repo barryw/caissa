@@ -8,7 +8,7 @@ import chess
 import pytest
 
 import test_embed
-from exact import CALL, CLOCK_100, CROWDED, LATE, NODES, ask, compare, fens, game, try_fens
+from exact import CALL, CLOCK_100, CROWDED, LATE, NODES, add_up, ask, compare, fens, game, report, try_fens
 from test_shadow import BUILD, CORE, MOST_MOVES, POSITIONS, RARE_LINES, altered, bare_kings, make, symbols
 
 MODEL = CORE / "build/curve/model"
@@ -133,6 +133,19 @@ def test_the_host_interface(image, tmp_path):
             assert result.stdout.count("stops") == 2 and "cancelled 200 " in result.stdout
             if "TICK" in environment:
                 test_embed.check_interrupts(result.stderr, int(environment["TICK"]))
+
+
+def test_a_host_sees_every_iteration_and_may_spend_time_unevenly(image):
+    """Looked at between any two instructions, so in the middle of a report too."""
+    endings = ["fen 7k/8/8/8/8/p1p5/P1P5/K7 w - - 98 80", "fen 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1",
+               "fen 7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", *NEAR_100, *RARE_LINES[::8]]
+    jobs = [(POSITIONS[part::12], "300,1500,600") for part in range(6)] + [(endings, "700,60")]
+    with ThreadPoolExecutor() as pool:
+        some = list(pool.map(lambda i: report(image, *jobs[i], f"reports{i}"), range(len(jobs))))
+    n = add_up(some)
+    assert n["positions"] == sum(len(lines) for lines, _ in jobs) and n["deepest"] == 32, n
+    assert n["iterations"] > 2 * n["positions"] and n["troubles"] >= 3, n
+    assert min(n["shorter"], n["at_report"]) > 30 and n["longer"] > 15 and n["cut"] < 5, n
 
 
 def test_texts_of_positions(image, tmp_path):

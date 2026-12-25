@@ -18,8 +18,8 @@
         .section .text.book,"ax"
         .globl book_or_search
 
-; Instead of search_run, with the same Out. If the host wants the book and that has a legal move, the move with
-; score, nodes and depth 0, and nothing else is changed; if not, the search.
+; Instead of search_run. If the host wants the book and that has a legal move, the move goes to the parameter
+; block with score, nodes and depth 0, and nothing else is changed; if not, the search.
 book_or_search:
         lda FLAGS
         lsr
@@ -46,25 +46,24 @@ next_entry:
         .endr
         lda (place),y
         sta mv_from
-        sta best_from
         iny
         lda (place),y
         sta mv_code
-        sta best_to
         jsr move_pseudo_legal           ; as make does
         bcc not_found
         jsr in_check
         sta checker
         jsr move_legal
         bcc not_found
+        lda mv_from
+        sta BEST
+        lda mv_code
+        sta BEST+1
         lda #0
-        sta best_score
-        ldx #4
-1:      sta nodes,x                     ; and reached
+        ldx #DEPTH_DONE-SCORE
+1:      sta SCORE,x                     ; to DEPTH_DONE
         dex
         bpl 1b
-        lda #0x80
-        sta best_score+1
         rts
 2:      lda place
         clc
