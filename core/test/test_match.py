@@ -461,7 +461,8 @@ while read -r line; do
     echo "$line" >> {log}
     case $line in
         uci) echo uciok;; isready) echo readyok;; quit) exit;;
-        go*) echo 'info depth 9 seldepth 9 nodes 800 pv g1f3'; echo 'bestmove g1f3 ponder g8f6';;
+        go*) echo 'info depth 9 seldepth 9 nodes 800 pv g1f3'
+             echo 'info depth 10 currmove g1f3 currmovenumber 1'; echo 'bestmove g1f3 ponder g8f6';;
     esac
 done
 """)
@@ -498,6 +499,19 @@ done
     assert e.answers == ["move g1f3 ms 2500 depth 9 nodes 800 late 500", "move g1f3 ms 2500 depth 9 nodes 800 late 2400"]
     went = [line for line in log.read_text().splitlines() if line.startswith("go")][-2:]
     assert went == ["go wtime 2000 btime 2000 winc 100 binc 100", "go wtime 100 btime 100 winc 100 binc 100"]
+
+
+def test_a_stockfish_that_says_nothing_is_not_waited_for(tmp_path, monkeypatch):
+    fake = tmp_path / "fake"
+    fake.write_text("#!/bin/sh\nexec sleep 5\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(engines, "STOCKFISH", str(fake))
+    e = engines.make_engine("stockfish:2000")
+    e.timeout, started = .1, time.monotonic()
+    with pytest.raises(RuntimeError, match="no Stockfish from"):
+        e.new_game([])
+    e.close()
+    assert time.monotonic() - started < 2
 
 
 @pytest.mark.parametrize("spec", ["stockfish:1319", "stockfish:3191", "stockfish:", "stockfish:2000:10",

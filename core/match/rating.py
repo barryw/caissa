@@ -55,7 +55,7 @@ def own_rating(opponent: float, score: float) -> float:
 
 def fit(levels: list[tuple[float, list[float]]]) -> dict:
     """levels: (UCI_Elo, the score of each pair). p_agree is how often levels that do fit the
-    scale differ by as much as these, None for one level or one without a rating of its own."""
+    scale differ by as much as these, None for one level or one whose pairs all score the same."""
     total = sum(sum(pairs) for _, pairs in levels)
     lo, hi = -10_000.0, 10_000.0
     while hi - lo > 1e-6:
@@ -71,7 +71,7 @@ def fit(levels: list[tuple[float, list[float]]]) -> dict:
 
     half = Z95 * error(levels)
     agree = None
-    if len(levels) > 1 and all(0 < statistics.fmean(p) < 1 for _, p in levels):
+    if len(levels) > 1 and all(statistics.variance(p) for _, p in levels):
         chi2 = sum(((statistics.fmean(p) - expected(lo, e)) ** 2 * len(p) / statistics.variance(p))
                    for e, p in levels)
         agree = _chi2_tail(chi2, len(levels) - 1)
@@ -119,14 +119,30 @@ def describe(result: dict) -> str:
     return "\n".join(lines)
 
 
+def refuse_unlike(results: list[dict]) -> None:
+    """One rating needs one engine and one Stockfish at one time control, and sound matches."""
+    for what, key in (("engine", lambda r: (r["a"], r["a_sha256"])),
+                      ("Stockfish", lambda r: r["b_sha256"]),
+                      ("time control", lambda r: r["b"].split(":")[2:])):
+        if any(key(r) != key(results[0]) for r in results):
+            raise ValueError(f"not matches of one {what}")
+    for r in results:
+        if r["void"]:
+            raise ValueError(f"void: {r['a']} against {r['b']}")
+        if any(n for side in r["forfeits"].values() for n in side.values()):
+            raise ValueError(f"forfeits: {r['a']} against {r['b']}")
+
+
 def level(result: dict) -> int:
     return int(result["b"].split(":")[1])
 
 
 def main() -> None:
     results = [json.loads((Path(d) / "result.json").read_text()) for d in sys.argv[1:]]
-    if len({r["a"] for r in results}) != 1:
-        sys.exit("not matches of one engine")
+    try:
+        refuse_unlike(results)
+    except ValueError as e:
+        sys.exit(str(e))
     for result in results:
         print(describe(result))
     r = fit([(level(result), pairs_of(result)) for result in results])
