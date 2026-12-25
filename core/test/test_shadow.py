@@ -640,6 +640,13 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         assert message in said, variables
 
 
+def test_without_a_table_its_place_does_not_matter(image, tmp_path):
+    for name in ("gen_tables", "tables.s", "constants.inc"):
+        shutil.copy2(image.parent / name, tmp_path)
+    made = make("core-image", f"IMAGE={tmp_path}", "TT_KB=0", "TT=0x2100")
+    assert made.returncode == 0 and (tmp_path / "core.bin").exists(), made.stdout + made.stderr
+
+
 def test_weights_that_break_an_assumption_are_refused(tmp_path):
     """A new network has to fit what make takes for granted."""
     text = (CORE / "model/curve_weights.h").read_text()

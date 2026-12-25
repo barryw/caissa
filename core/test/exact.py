@@ -37,9 +37,13 @@ WORKERS = int(os.environ.get("WORKERS", PARTS))
 FILES = CORE / "build/exact"
 
 
-def ask(program, lines):
-    result = subprocess.run(program, input="\n".join(lines) + "\n", capture_output=True, text=True)
+def ask(program, lines, tick=0):
+    """The answers; with an interrupt every so many cycles, if tick is not 0."""
+    result = subprocess.run(program, input="\n".join(lines) + "\n", env={**os.environ, "TICK": str(tick)},
+                            capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+    if tick:
+        test_embed.check_interrupts(result.stderr, tick)
     return result.stdout.splitlines()
 
 

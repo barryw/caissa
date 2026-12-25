@@ -232,8 +232,9 @@ test: $(SHARED)
 	$(PY) -m pytest test -q
 
 # Whole searches of the 6502 core, through its jump table, and of the model: 1,200 positions twice, the second
-# time with a callback, then once each with tables of 0 and 2 KB; what a node costs; and texts for set_fen. With 8
-# processes, or WORKERS of them: about 2 min 40 s with 18 on a Ryzen 3900X. core-speed: how many nodes it reaches in the time of a move.
+# time with a callback, then once each with tables of 0 and 2 KB; what a node costs; and texts for set_fen.
+# With 8 processes, or WORKERS of them: about 2 min 40 s with 18 on a Ryzen 3900X.
+# core-speed: how many nodes it reaches in the time of a move.
 .PHONY: test-exact core-speed
 test-exact: $(SHARED)
 	$(PY) test/exact.py

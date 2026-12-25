@@ -42,7 +42,7 @@
  *
  * With TICK=N an interrupt comes every N cycles of the core. It uses the registers, D, the stack and a byte of its
  * own; its cycles are not counted. So everything has to come out as without it, the cycles too. How many there
- * were goes to stderr.
+ * were, and in how many cycles, goes to stderr.
  *
  * The environment variable FLAGS=N is what the host has in FLAGS; without it 0, no book. --compare with the book
  * stops at a position that is in it, for there the model searches.
@@ -57,7 +57,7 @@
  * variable FILL. Left alone are the two operands that gen_captures puts back before it returns (see moves.s); they are
  * compared with the image instead. A write outside the core's own memory or to what the host sets in the
  * parameter block is an error, and so is a read of what may be ROM or I/O, $A000 to $BFFF and from $D000 on, or
- * behind the end of a text. */
+ * behind the end of a text. Two instructions are excused from the first: see excused. */
 #include <setjmp.h>
 
 #include "position.c"               /* state.h and the comparison see what is static in the model */
@@ -89,7 +89,8 @@ enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIE
 
 /* What the host has in memory besides: an interrupt handler, the callback, which is played here in C, the
  * text of a position, whose 0 is the last byte before TEXT_END, or its 70 bytes, that end there too, and the log
- * of the moves, which begins anywhere: at the first $xx33 where the core leaves room. */
+ * of the moves, which begins anywhere: at the first $xx33 where the core leaves room
+ * and reads nothing: the BIT over lda #STAGE_KNOWN_QUIETS in search.s reads one byte wherever that is. */
 #define HANDLER   0x0320
 #define HOST_CALL 0x0340
 #define TICKER    0x0350
@@ -105,7 +106,7 @@ enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIE
 #define RESERVE 100000              /* cycles from the order to end to the end of the time of a move */
 
 static struct {
-    uint16_t make, run, end, exchange, cleared, start_position, board;
+    uint16_t make, run, end, open_moves, exchange, cleared, start_position, board;
     uint16_t killer_from, killer_to, best_from;
     uint16_t last_rank[2];
     uint8_t last[2];
@@ -161,7 +162,7 @@ static uint64_t last_look;          /* the one that last read the stop flag */
 static uint64_t step_of[65536];     /* the last time each was reached */
 
 /* Interrupts that nobody should notice. */
-static struct { uint64_t every, next, count; bool on; } tick;
+static struct { uint64_t every, next, count, cycles; bool on; } tick;     /* cycles: of all calls */
 
 /* By address: what search.s calls. */
 static struct { uint64_t calls, cycles, most; } called[65536];
@@ -192,16 +193,20 @@ static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
     c->mem[address] = value;
 }
 
-/* Not even a BIT that only skips the next instruction may touch the I/O or the KERNAL ROM. Anywhere else it does no
- * harm: one in search.s reads the BASIC ROM if the zero page is at $79 to $98. */
+/* Is the instruction under way one of the two that may read $A000 to $BFFF? Both are a BIT before open_moves in
+ * search.s that only skips the next instruction, and nothing there minds being read. The one over ldy #STAGE_HASH
+ * reads $B7A0 in every layout: $A0 is LDY, $B7 the distance from stage_from back to stage_hash, -73. If the code
+ * between them gets 25 bytes shorter, that is $D0A0: from $D000 on nothing is excused, so it is noticed. The one over sta value+1 reads there if the zero page
+ * is at $79 to $98. */
+static bool excused(void) { return at_pc == the.open_moves - 4 || at_pc == the.open_moves - 1; }
+
+/* Not even a BIT that only skips the next instruction may touch the I/O or the KERNAL ROM. */
 static uint8_t read_byte(cpu6502_t *c, uint16_t address)
 {
-    bool skips = c->mem[at_pc] == 0x2C;     /* or tests a flag of the core's own */
-
     if (address >= 0xD000 || (address >= TEXT_END && address < TEXT_END + 256))
         fail("a read of %04x from %s", address, place(c->pc));
-    if (address >> 13 == 5 && !skips) fail("a read of %04x from %s", address, place(c->pc));
-    if (address >= log_at && address < log_at + LOG_SPAN && !skips && (entry_now != TAKE_BACK || address >= log_written))
+    if (address >> 13 == 5 && !excused()) fail("a read of %04x from %s", address, place(c->pc));
+    if (address >= log_at && address < log_at + LOG_SPAN && (entry_now != TAKE_BACK || address >= log_written))
         fail("a read of %d bytes into the log from %s", address - log_at, place(c->pc));
     if (address == image_start + STOPPED && c->mem[at_pc] == 0xAD) {
         last_look = steps;
@@ -224,6 +229,7 @@ static void find_search(void)
     the.make = symbol("make");
     the.run = symbol("search_run");
     the.end = symbol("search_end");
+    the.open_moves = symbol("open_moves");
     the.exchange = symbol("zp_exchange");
     the.cleared = symbol("stop_cleared");
     the.start_position = symbol("start_position"); the.board = symbol("board");
@@ -248,7 +254,8 @@ static void install_host(void)
     cpu.mem[HANDLER + 3] = image_start + STOP;
     cpu.mem[HANDLER + 4] = (image_start + STOP) >> 8;
     memcpy(&cpu.mem[TICKER], COUNT_UP, sizeof COUNT_UP);
-    while (overlap(image_start, symbol("load_end")) || overlap(at.work, at.work_end)
+    uint16_t skipped = symbol("STAGE_KNOWN_QUIETS") << 8 | 0xA9;
+    while (overlap(skipped, skipped + 1) || overlap(image_start, symbol("load_end")) || overlap(at.work, at.work_end)
            || overlap(at.table_first, at.table_first + 8 * TT_ENTRIES)) log_at += 0x100;
     if (log_at + LOG_SPAN > 0xA000) fail("no room for the host's log");
 }
@@ -269,7 +276,7 @@ static void interrupt(uint16_t handler)
 static void run_tick(void)
 {
     uint64_t cycles = cpu.cycles;
-    uint8_t sp = cpu.sp;
+    uint8_t sp = cpu.sp, ticks = cpu.mem[TICKS] + 1;
 
     tick.next += tick.every;
     tick.count++;
@@ -280,6 +287,7 @@ static void run_tick(void)
         nmos6502_step(&cpu);
     }
     tick.on = false;
+    if (cpu.mem[TICKS] != ticks) fail("the interrupt does not do its work");
     cpu.cycles = cycles;
 }
 
@@ -385,6 +393,7 @@ static int call(int entry, Answer *answer)
             fail("%s takes %llu cycles, over %llu", CALLS_WITHOUT[i].name,
                  (unsigned long long)cpu.cycles, (unsigned long long)CALLS_WITHOUT[i].bound);
     }
+    tick.cycles += cpu.cycles;
     tick.next = tick.next > cpu.cycles ? tick.next - cpu.cycles : 0;     /* it goes on in the next call */
     if (0xFFu - lowest > deepest) deepest = 0xFF - lowest;
     if (deepest > 48) fail("entry %02x takes %u bytes of stack", entry, deepest);
@@ -2028,6 +2037,7 @@ int main(int argc, char **argv)
     else if (!strcmp(mode, "--book")) check_book(read_integer(argv[3], 1, 1000000));
     else if (!strcmp(mode, "--fen")) try_texts(argv[3], read_integer(argv[4], 0, 1000000));
     else compare(argv[3], argv[4]);
-    if (tick.every) fprintf(stderr, "%llu interrupts\n", (unsigned long long)tick.count);
+    if (tick.every) fprintf(stderr, "%llu interrupts in %llu cycles\n", (unsigned long long)tick.count,
+                             (unsigned long long)tick.cycles);
     return 0;
 }

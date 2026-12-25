@@ -105,7 +105,7 @@ def test_it_plays_the_same_wherever_it_is(image, whole_game, tmp_path):
         assert made.returncode == 0, made.stdout + made.stderr
         assert (where / "core.bin").read_bytes()[0x27:0x2D] == bytes([0, work >> 8, 0, table >> 8, 16, zp])
         core = both(where / "core", whole_game)
-        assert ask(["env", "TICK=1000", BUILD / "core_sim", where / "core"], whole_game) == core
+        assert ask([BUILD / "core_sim", where / "core"], whole_game, 1000) == core
         lines = test_embed.games(zp, 4, 40)
         played = test_embed.play(where / "core", where / "games", lines)
         assert test_embed.play(where / "core", where / "games", lines, 1000) == played
@@ -126,10 +126,13 @@ def test_the_host_interface(image, tmp_path):
         return subprocess.run([BUILD / "core_sim", where / "core", "--host"], env=environment,
                               capture_output=True, text=True)
     with ThreadPoolExecutor() as pool:
-        for result in pool.map(run, ("usual", "elsewhere", "book"), ((), ELSEWHERE, ("BOOK=1",)),
-                               ({"TICK": "1000"}, {}, {"FLAGS": "1"})):
+        environments = {"TICK": "1000"}, {}, {"FLAGS": "1"}
+        results = pool.map(run, ("usual", "elsewhere", "book"), ((), ELSEWHERE, ("BOOK=1",)), environments)
+        for environment, result in zip(environments, results):
             assert result.returncode == 0, result.stderr
             assert result.stdout.count("stops") == 2 and "cancelled 200 " in result.stdout
+            if "TICK" in environment:
+                test_embed.check_interrupts(result.stderr, int(environment["TICK"]))
 
 
 def test_texts_of_positions(image, tmp_path):
@@ -202,3 +205,11 @@ def test_a_wrong_byte_is_noticed(image, tmp_path, name, offset, change, lines):
     copy = altered(image, tmp_path, symbols(image)[name] + offset, change)
     result = compare(copy, lines, "300", name, 0xAA)
     assert result.returncode == 1 and "the core differs from the model" in result.stderr
+
+
+def test_a_read_of_rom_is_noticed(image, tmp_path):
+    """Two instructions are excused, which only skip the next: see read_byte in core_sim.c. A third is not, also a
+    BIT: here the one before lda #BAD_MOVE reads $B2A9."""
+    copy = altered(image, tmp_path, symbols(image)["no_take_back"] - 2, 0xB0)
+    result = compare(copy, POSITIONS[1:2], "20", "rom", 0xAA)
+    assert result.returncode == 1 and "a read of b2a9 from " in result.stderr

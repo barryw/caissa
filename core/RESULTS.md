@@ -2602,18 +2602,23 @@ No byte of the core changes: `core.bin` as built by default is still sha256 `110
 | 0 KB, model with 0 entries | none | 3,571.3 | 35,860 |
 | 2 KB, model with 256 entries | none | 3,746.0, with a callback | 33,622 |
 
-So at equal nodes a node costs 3.9% more without a table than with 4 KB, and 1.8% more with 2 KB (with a callback in both). What the smaller tables cost in strength is not measured here. The whole of `test-exact` takes 2 min 35 s to 2 min 43 s now, with 18 workers on a Ryzen 3900X, 38.5 minutes of processor time. The tests in one piece take 113 to 114 s on that machine, 108 s before; the limit of 87 s is for the Mac, where this was not measured.
+So at equal nodes a node costs 3.9% more without a table than with 4 KB, and 1.8% more with 2 KB (with a callback in both). What the smaller tables cost in strength is not measured here. The whole of `test-exact` takes 2 min 35 s to 2 min 43 s now, with 18 workers on a Ryzen 3900X, 38.5 minutes of processor time. The Python tests in one piece take 113 to 114 s on that machine, 108 s before. Within one whole `make test` they took 143.8 s, and 110.8 s before (190 and 150 s with the C tests and what is built): one run each. The machine has other work and the times are noisy; besides, 10 Colossus tests failed at once in the run of the commit before, because the copy had the Mac's `fastcolossus`, so that time is too short. The limit of 87 s is now for the suite in parts on this machine, which takes 46 to 48 s.
 
 **The place costs nothing**: 20 searches of 500 nodes take 36,245,696 cycles at BASE `$2000`, at `$0900` with the zero page at `$A0`, and at `$4000` with WORK `$3000` and TT `$C000`.
 
 **What the tests hold now**
 - Five places, BASE `$0900`, `$0A00`, `$2000` twice and `$4000`, each with the zero page at `$02` and at `$A0`: a whole game of searches as the model's, and random games with every move taken back.
-- In every call of every test `core_sim` stops at a write outside working memory, table, zero page, the answers in the parameter block, the log and the operands that the core patches in its own code; at a store into the stack's page that is no push; at a read from `$A000` to `$BFFF` or from `$D000` on; at more than 48 bytes of stack; and when I changes, be it for one instruction. The most stack measured is 29 bytes.
-- An interrupt every 1,000 cycles, which uses the registers, D, the stack and a byte of its own, changes no answer and no cycle count of the core.
+- In every call of every test `core_sim` stops at a write outside working memory, table, zero page, the answers in the parameter block, the log and the operands that the core patches in its own code; at a store into the stack's page that is no push; at a read from `$A000` to `$BFFF`, but for the two below, or from `$D000` on; at more than 48 bytes of stack; and when I changes, be it for one instruction. The most stack measured is 29 bytes.
+- An interrupt every 1,000 cycles, which uses the registers, D, the stack and a byte of its own, changes no answer and no cycle count of the core. The tests also ask how many came: as many as the cycles have room for, to 1%. Before the review they would have passed without any.
 - The callback ends searches at 200 calls taken by chance: a legal move, the position as it was, table, history and killers as the model has them when it is left at that step, and the next search is the model's.
 - WORK, table, parameter block and log saved, overwritten and put back: the next search is the same one, to the cycle.
 - With the book: a stop at every seventh instruction of a lookup in vain (at every one once, by hand: 7,314 stops, and 7,438 with a callback), and a position of the book reached by `take_back`, by `set_board` and in a game put back.
 
-**One exception**: a BIT that only skips the next instruction, at `open_moves` in `search.s`, reads the BASIC ROM if the zero page begins at `$79` to `$98`. That does no harm, and `core_sim` allows it for this opcode alone; from `$D000` on it allows nothing.
+**No access to the ROM areas, but for two reads.** Both are a BIT before `open_moves` in `search.s` whose address is the instruction that it skips. They change flags only, no I/O lies there, and they stay:
+- The one over `ldy #STAGE_HASH` reads `$B7A0`, in **every** layout. `$A0` is the opcode of LDY, and `$B7` is STAGE_HASH, the distance of -73 from `stage_from` back to `stage_hash`. So the length of the code between them fixes the address, not BASE. If that code gets 25 bytes shorter, the address is `$D0A0`.
+- The one over `sta value+1` reads the BASIC ROM if the zero page begins at `$79` to `$98`, else elsewhere.
+
+`core_sim` excuses these two instructions by their address and no other, and only for `$A000` to `$BFFF`. From `$D000` on it excuses nothing, so the case of 25 bytes would be noticed. Tried: a third BIT, over `lda #$B0`, and a STAGE_HASH of `$D7` are both noticed.
+Corrected by the review: this entry named only the second read, and `core_sim` let every BIT through, in the area of the host's log too.
 
 **Planted faults**, each in a copy, all noticed by `core_sim --host`: SEI with CLI behind it, a store at `$0120`, one at `$0400`, a read of `$A123`, a byte read below the stack pointer, a call without CLD, a search that ends without taking its moves back. A page of WORK written as a number is noticed only at another address, not at the usual one: that is what the five places are for.
