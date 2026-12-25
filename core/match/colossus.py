@@ -237,21 +237,21 @@ class ColossusGame:
 
         If Colossus has moved before, it first runs on for as long as our move took: it may
         think then, and that is not in the cycles. The log says which move it assumed at the
-        end of that, "-" for none, and what it showed of its search when it replied."""
-        spent, assumed = 0, None
+        end of that, "-" for none, how many of the cycles went by until our move was listed, and what it showed of its search when it replied."""
+        spent, entry, assumed = 0, 0, None
         if self._pending:
             if self.keys and self._colour is not None:
                 # SETTLE_CYCLES of our time have passed since its last move.
                 self._col.run(max(0, self._thinking - SETTLE_CYCLES))
                 assumed = self.assumed()
-            spent = self._enter(self._pending, self.board.ply())
+            spent = entry = self._enter(self._pending, self.board.ply())
             self._pending = None
         elif self._colour is not None:
             raise ValueError("reply() twice without push()")
         if self._colour is None:
             self._colour = self.board.turn
             self._turned = not self.board.move_stack    # beginning a game as White turns the board
-            spent = 0                         # two-player mode: not thinking
+            spent = entry = 0                 # two-player mode: not thinking
             self._col.poke(0x0277, [0xC7])    # Shift-G: Colossus moves
             self._col.poke(0x00C6, [1])
 
@@ -274,8 +274,8 @@ class ColossusGame:
                 self._col.run(SETTLE_CYCLES)
                 screen = self._col.read_screen()
                 move = self._commit(parse_moves(screen)[ply], screen)
-                self.log.append(f"move {move.uci()} cycles {spent} positions {count} depth {depth} "
-                                f"assumed {assumed or '-'} think {self._thinking}")
+                self.log.append(f"move {move.uci()} cycles {spent} entry {entry} positions {count} "
+                                f"depth {depth} assumed {assumed or '-'} think {self._thinking}")
                 if self.keys and self.read_board() != self.board.board_fen():
                     raise ColossusStall(f"Colossus's board {self.read_board()} is not "
                                         f"{self.board.board_fen()}\n{screen}")

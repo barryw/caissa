@@ -295,6 +295,7 @@ def test_it_thinks_on_our_time_and_a_right_guess_is_used(game):
         logs.append(dict(zip(g.log[-1].split()[::2], g.log[-1].split()[1::2])))
     assert [x["assumed"] for x in logs] == [ours, "-"]
     assert int(logs[0]["cycles"]) < int(logs[1]["cycles"])
+    assert 0 < int(logs[1]["entry"]) < int(logs[1]["cycles"])
     assert int(logs[0]["positions"]) > int(logs[1]["positions"])
 
 
@@ -316,7 +317,7 @@ def test_its_book_answers_at_once_from_the_first_move(game):
     white.push("d7d5" if white.board.peek().uci() == "e2e4" else "g8f6", 12_000_000)
     for g in (white, black):
         g.reply()
-        assert int(g.log[-1].split()[3]) < 10_000_000 and int(g.log[-1].split()[5]) < 100, g.log
+        assert int(g.log[-1].split()[3]) < 10_000_000 and int(g.log[-1].split()[7]) < 100, g.log
 
 
 def test_a_key_lost_while_it_thinks_is_typed_again(game, monkeypatch):
