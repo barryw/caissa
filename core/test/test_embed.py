@@ -42,7 +42,8 @@ def state(board, legal):
 
 def games(seed, count, longest=300):
     """The lines of --games. Every third game goes to and fro as often as it can, so that positions come again
-    and the clock runs over 100, and every third captures what it can; a draw ends none. What is rare in random play is taken when it is legal."""
+    and the clock runs over 100, and every third captures what it can; a draw ends none. What is rare in random
+    play is taken when it is legal."""
     random, lines = Random(seed), []
     for n in range(count):
         board = chess.Board(STARTS[n % len(STARTS)])
@@ -81,12 +82,14 @@ def play(image, path, lines):
 
 def check(text):
     """Games, moves, searches, positions by state; then the most cycles of a take-back, without a call of the
-    callback in it, of make and of state, and the stack. The limits hold."""
-    first, second, last = (list(map(int, re.findall(r"\d+", line))) for line in text.splitlines())
-    count, moves, searches, *states = first
-    _, *cycles = second
-    assert cycles[1] <= 50000 and last[0] <= 48
-    return count, moves, searches, states, *cycles, last[0]
+    callback in it, of make and of legal or state, and the stack. The limits hold."""
+    first, second, calls, last = text.splitlines()
+    count, moves, searches, *states = map(int, re.findall(r"\d+", first))
+    _, cycles, gap = map(int, re.findall(r"\d+", second))
+    calls = {name: int(most) for name, most in re.findall(r"(\w+) (\d+)", calls)}
+    make, state, stack = calls["make"], max(calls["legal"], calls["state"]), int(last.split()[1])
+    assert gap <= 50000 and 0 < make <= 34000 and 0 < state <= 57000 and stack <= 48
+    return count, moves, searches, states, cycles, gap, make, state, stack
 
 
 @pytest.fixture(scope="module")

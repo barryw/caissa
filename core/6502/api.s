@@ -35,10 +35,10 @@
 ;  - take_back leaves history and table empty, as after a new position. So the next search depends only on the
 ;    game, not on what was searched in the line taken back. It is safe because neither holds anything of the
 ;    game: they only save time, and an empty table is one in which nothing is found.
-;  - A take-back takes longer the longer the game: 300 half-moves took 1.27 million cycles. The callback is called
-;    before each move played again. Its answer is ignored, A and the time: a half-finished game would be no
-;    position. It does not set the stop flag either. If the host calls stop meanwhile, that counts for the
-;    next search, as after any other call.
+;  - A take-back takes longer the longer the game: 1,502,040 cycles at most measured after 300. The callback is
+;    called once for each move of the log, the one taken back too. Its answer is ignored, A and the time: a
+;    half-finished game would be no position. It does not set the stop flag either. If the host calls stop
+;    meanwhile, that counts for the next search, as after any other call.
 ;
 ; To save a game between calls, a host saves WORK, 4,096 bytes, the 4 bytes from PARAMETERS+32 on, LOG_COUNT, STOPPED
 ; and VALID, and the 2 * LOG_COUNT bytes of the log; without VALID there is no position. The table it may save too, or
@@ -50,10 +50,21 @@
 ; took 88,910 cycles at most in the positions tested first, but 275,000 in a valid one made for this and
 ; 314,000 in one that no game reaches: see RESULTS.md.
 ;
-; The callback, if its address has a high byte, is called by JSR when a search begins and then at least
-; every 50,000 cycles, and during take_back. It may change A, X, Y and all flags but I. D is clear when it is called. It returns
+; The callback, if its address has a high byte, is called by JSR by search and take_back: when a search begins,
+; and from the first instruction of either to its return at least every 50,000 cycles. It may change A, X, Y and
+; all flags but I. D is clear when it is called. It returns
 ;   A = 0, or anything else to end the search (take_back goes on);
 ;   X, Y = the time in jiffies, low and high byte, wherever that began: wanted only if JIFFIES is set.
+;
+; No other call uses the callback, and the 50,000 cycles do not hold for them. The longest times measured, which
+; nobody has proved to be the longest there are; interrupts come on top:
+;   legal, state   56,661   166 legal moves, in a position that no game is likely to reach; 23,321 in crowded
+;                           ones made by chance
+;   make           33,626
+;   init           30,220
+;   set_board      27,183
+;   set_fen        30,991   but 310 for each 0 before a number on top: 90,211 for a text of 254 characters, and
+;                           82,146 for one with a clock of 200 digits
 ;
 ; Patched operand, written by each search before it is used: the low byte of the address at look, in
 ; search.s.
@@ -235,16 +246,13 @@ replay:
         sta to_play+1
         bcs no_take_back                ; no move
         jsr load_start
+        jsr tell_host                   ; here, for load_start and eval_reset take long
         jsr eval_reset
 2:      inc to_play
         bne 3f
         inc to_play+1
         beq done
-3:      lda CALLBACK+1                  ; first of all, for load_start and eval_reset take long
-        beq 1f
-        jsr call_host                   ; what it says does not matter: this has to come to its end
-        cld
-1:      jsr log_next
+3:      jsr log_next
         ldy #0
         lda (end),y
         sta mv_from
@@ -254,7 +262,17 @@ replay:
         and #0x77
         sta mv_to
         jsr commit
+        jsr tell_host
         jmp 2b
+
+; Calls the callback, if there is one. What it says does not matter: take_back has to come to its end.
+; Changes A, X, Y and flags as the callback likes, but D is clear.
+tell_host:
+        lda CALLBACK+1
+        beq 1f
+        jsr call_host
+        cld
+1:      rts
 
 ; legal and state are one: the legal moves, in the order in which they are made, and how the game stands.
 ; The moves are written from moves_end down, the last first. They do not reach those not yet looked at, for there

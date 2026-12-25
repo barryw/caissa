@@ -40,7 +40,8 @@ def test_it_searches_as_the_model_does(image):
     leaves junk in the registers changes nothing."""
     jobs = [(POSITIONS[:180:6], "200", 0xAA, 0), (POSITIONS[3:180:6], "200", 0x55, CALL),
             (RARE_LINES[::3] + bare_kings(8, 3) + [MOST_MOVES], "1,2,3,60", 0xAA, 0),
-            (RARE_LINES[1::3] + bare_kings(8, 4) + [MOST_MOVES], "1,2,3,60", 0xAA, CALL), (NEAR_100, "2000", 0xAA, 0), (POSITIONS[5:180:18], "200", 0x00, 0)]
+            (RARE_LINES[1::3] + bare_kings(8, 4) + [MOST_MOVES], "1,2,3,60", 0xAA, CALL),
+            (NEAR_100, "2000", 0xAA, 0), (POSITIONS[5:180:18], "200", 0x00, 0)]
     with ThreadPoolExecutor() as pool:
         results = list(pool.map(lambda i: compare(image, *jobs[i][:2], f"test{i}", jobs[i][2],
                                                   call=jobs[i][3]), range(len(jobs))))

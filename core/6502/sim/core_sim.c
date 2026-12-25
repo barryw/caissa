@@ -113,7 +113,12 @@ static uint64_t looked;
 static uint64_t all_nodes, all_cycles;
 static uint8_t highest;             /* ply of a node */
 static uint64_t longest_replay;     /* the same in take_back, with a callback */
-static uint64_t longest_make, longest_state;        /* cycles of a call */
+/* The calls that never ask the callback, by entry / 3: the most cycles of one, and a bound a little over the most
+ * that was ever measured, which api.s gives. */
+static uint64_t longest_call[8];
+static const struct { const char *name; uint64_t bound; } CALLS_WITHOUT[8] = {
+    { "init", 31000 }, { "set_fen", 91000 }, { "set_board", 28000 }, { "make", 34000 }, { NULL, 0 },
+    { "legal", 57000 }, { "state", 57000 } };
 static uint16_t log_start, log_end, log_written;    /* what the host's log is, and how far it is filled */
 static int entry_now;               /* of the call under way */
 static uint8_t host_zp[256], host_flags = FLAG_I | FLAG_C | FLAG_V;
@@ -318,8 +323,13 @@ static int call(int entry, Answer *answer)
     }
     if (entry == SEARCH && cpu.cycles - looked > longest) longest = cpu.cycles - looked;
     if (entry == TAKE_BACK && during.call_cycles && cpu.cycles - looked > longest_replay) longest_replay = cpu.cycles - looked;
-    if (entry == MAKE_MOVE && cpu.cycles > longest_make) longest_make = cpu.cycles;
-    if ((entry == STATE || entry == LEGAL) && cpu.cycles > longest_state) longest_state = cpu.cycles;
+    if (entry < SEARCH && CALLS_WITHOUT[entry / 3].name) {
+        int i = entry / 3;
+        if (cpu.cycles > longest_call[i]) longest_call[i] = cpu.cycles;
+        if (cpu.cycles > CALLS_WITHOUT[i].bound)
+            fail("%s takes %llu cycles, over %llu", CALLS_WITHOUT[i].name,
+                 (unsigned long long)cpu.cycles, (unsigned long long)CALLS_WITHOUT[i].bound);
+    }
     if (0xFFu - lowest > deepest) deepest = 0xFF - lowest;
     answer->cycles = cpu.cycles;
     answer->after_order = during.told ? cpu.cycles - during.told : 0;
@@ -446,7 +456,7 @@ static void set_log(uint16_t address, int moves)
 
 static int log_count(void) { return get(image_start + LOG_COUNT, 2); }
 
-/* It asks the callback, if there is one, once for each move that it plays again, and does not mind the answer. */
+/* It asks the callback, if there is one, once for each move of the log, and does not mind the answer. */
 static int take_back(Answer *answer)
 {
     int status, count = log_count();
@@ -456,7 +466,7 @@ static int take_back(Answer *answer)
     status = call(TAKE_BACK, answer);
     if (cpu.mem[image_start + STOPPED] != stopped) fail("take_back changes the stop flag");
     if (log_count() != count - (status == DONE)) fail("take_back leaves %d moves of %d", log_count(), count);
-    if (during.calls != (status == DONE && during.call_cycles ? count - 1u : 0))
+    if (during.calls != (status == DONE && during.call_cycles ? (unsigned)count : 0))
         fail("take_back calls the callback %u times for %d moves", during.calls, count);
     return status;
 }
@@ -1083,6 +1093,20 @@ static void check_log(void)
     during.call_cycles = 0;
     CHECK(!search_with(12, 0, 0, &a) && a.result.nodes == 1);
     CHECK(!search_with(12, 0, 0, &a) && a.result.nodes == 12);
+    /* With one move nothing is played again, but the way there and back is long: over 50,000 cycles here. */
+    Position crowded;
+    Move moves[MAX_MOVES];
+    during.call_cycles = 16;
+    begin(&crowded, "1bq2Q1R/2PRPn1r/Q1K5/B4qQq/1r4pP/NB1N1Rq1/Qq1qq1q1/1b1Qn1k1 b q h3 0 1");
+    for (int n = legal_moves(&crowded, moves); n--; ) {
+        Position after = crowded;
+        play_move(&after, moves[n]);
+        CHECK(!take_back(&a));
+        must_be(&crowded, "after a take-back");
+    }
+    during.call_cycles = 0;
+    printf("take_back %llu without a call\n", (unsigned long long)longest_replay);
+    if (longest_replay > 50000) fail("take_back goes on for %llu cycles without a call", (unsigned long long)longest_replay);
 }
 
 /* What legal and state say, which are one, in turn. */
@@ -1124,14 +1148,32 @@ static void check_states(void)
         { "4k3/8/8/8/8/8/8/4K2R b - - 0 90", IN_PLAY }, { "3qk3/8/8/8/8/8/8/4K3 b - - 0 90", IN_PLAY },
         /* 16 knights, 6 and 10 */
         { "nnnnnnnn/3nk2n/8/8/8/8/8/1NNNNNNK w - - 0 90", IN_PLAY },
-        { "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1", IN_PLAY } };  /* 218 moves */
+        { "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1", IN_PLAY },    /* 218 moves */
+        /* the longest known, 166 moves; 56,661 and 56,404 cycles when they were found */
+        { "NBRNqNqR/b1q4B/b6K/Q4q1N/q6q/2q4N/2krqRqR/Rr3Nnn b KQq c3 0 1", IN_PLAY },
+        { "NkqR1q1R/r6N/1q4qB/B3q2N/q5qb/1q5N/3q3Q/RRr1NbnK b Q h3 0 1", IN_PLAY } };
 
+    uint8_t bytes[BOARD];
+    char text[300];
     for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
         Position p;
         begin(&p, CASES[i].fen);
         check_state(&p, CASES[i].state);
         check_state(&p, CASES[i].state);
+        to_board(&p, bytes);
+        CHECK(!set_board(bytes));
+        must_be(&p, "after set_board");
     }
+    /* A text of 254 characters that is right: each 0 of a number costs 310 cycles. */
+    snprintf(text, sizeof text, "4k3/8/8/8/8/8/8/4K3 w - - 0 %0226d", 1);
+    CHECK(!set_text(text));
+}
+
+static void print_calls(void)
+{
+    for (int i = 0; i < 8; i++)
+        if (CALLS_WITHOUT[i].name) printf("%s %llu ", CALLS_WITHOUT[i].name, (unsigned long long)longest_call[i]);
+    printf("\nstack %u\n", deepest);
 }
 
 /* Games as test_embed.py writes them: a line "game FEN", then one for each position with its state, the move
@@ -1214,9 +1256,9 @@ static void play_games(const char *path)
     fclose(in);
     printf("%d games, %d moves, %d searches, states", games, moves, searches);
     for (int i = 0; i < 7; i++) printf(" %d", states[i]);
-    printf("\ntake-back of %d moves %llu cycles, %llu without a call, make %llu, state %llu\nstack %u\n", from,
-           (unsigned long long)longest_take_back, (unsigned long long)longest_replay,
-           (unsigned long long)longest_make, (unsigned long long)longest_state, deepest);
+    printf("\ntake-back of %d moves %llu cycles, %llu without a call\n", from,
+           (unsigned long long)longest_take_back, (unsigned long long)longest_replay);
+    print_calls();
 }
 
 /* What the host sets is not touched: write_byte sees to that. Here, that init needs none of it. */
@@ -1548,7 +1590,7 @@ static void check_host(void)
     check_saving();
     check_stops(0);
     check_stops(16);
-    printf("stack %u\n", deepest);
+    print_calls();
 }
 
 int main(int argc, char **argv)
