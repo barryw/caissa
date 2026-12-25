@@ -429,7 +429,7 @@ HOME:   .byte 0x00, 0x04, 0x07, 0x70, 0x74, 0x77
 AT_HOME:
         .byte ROOK, KING, ROOK, ROOK+BLACK, KING+BLACK, ROOK+BLACK
 
-        .text                           ; the last before JOINED's page, which it fills
+        .text
 ; Reads one that must be there. In and Out: Y.
 read_space:
         lda (text),y

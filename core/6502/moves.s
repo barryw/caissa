@@ -8,7 +8,7 @@
 ; OR over the slots of those squares (see layout.inc); only if so are they looked at one by
 ; one. Rays are unrolled, 6 cycles for each empty square, and the square of a capture is found
 ; by walking the ray again. The code exists for each side, _w and _b, with the piece codes
-; and the bit of an enemy's slot as constants; what runs after a hit serves both.
+; and the bit of an enemy's slot as constants; the rays, and what runs after a hit, serve both.
 ;
 ; Patched operands: the pages of the storage, put_from+2 and put_to+2, are written in each call
 ; before they are used. last_rank_w+1 and last_rank_b+1 are another matter: see with_ep.
@@ -57,62 +57,74 @@
         .endif
         .endm
 
-; What ends a ray is own, enemy or edge (bit 7). For White, 0x77 more overflows for the black
-; pieces 9 to 14 only, whatever the carry. For Black, white pieces are the ones below 8. The
-; seventh square may be empty and have no edge behind it that was looked at.
-        .macro ray_captures name, step, own
+; What ends a ray is own, enemy or edge (bit 7). With the side to move taken off, an enemy is 9
+; to 14, and only for those 0x77 more overflows, whatever the carry. The seventh square may be
+; empty and have no edge behind it that was looked at.
+        .macro ray_captures way, step
         .irp n, 1,2,3,4,5,6
         lda board+\n*(\step),x
         bne 1f
         .endr
         lda board+7*(\step),x
-        .if \own
-        beq back_\name
-1:      cmp #BLACK
-        bcc hit_\name
-        .else
-1:      adc #0x77
-        bvs hit_\name
-        .endif
-back_\name:
+        beq back_\way
+1:      eor side
+        adc #0x77
+        bvs hit_\way
+back_\way:
         .endm
 
 ; Apart, so that a ray without a capture takes no branch for it.
-        .macro ray_hit way, c
-hit_\way\()_\c:
+        .macro ray_hit way
+hit_\way:
         jsr take_\way
-        jmp back_\way\()_\c
+        jmp back_\way
         .endm
+
+; To the next slot of the side to move.
+        .macro rays_done
+        lda side
+        bne 1f
+        jmp next_w
+1:      jmp next_b
+        .endm
+
+        ray_hit right
+        ray_hit left
+; The captures of a bishop, rook or queen, for both sides; then on in the loop of its side.
+ortho:
+        ray_captures right, 0x01
+        ray_captures left, -0x01
+        cpx #0x70
+        bcs back_up
+        ray_captures up, 0x10
+        cpx #0x10
+        bcc back_down
+        ray_captures down, -0x10
+        lda list_piece,y
+        lsr                             ; QUEEN is odd, ROOK even
+        bcs diagonal
+        rays_done
+        .irp way, up, down, up_right, up_left
+        ray_hit \way
+        .endr
+diagonal:
+        cpx #0x70
+        bcs back_up_left
+        ray_captures up_right, 0x11
+        ray_captures up_left, 0x0F
+        cpx #0x10
+        bcc back_down_left
+        ray_captures down_right, -0x0F
+        ray_captures down_left, -0x11
+        rays_done
+        .irp way, down_right, down_left
+        ray_hit \way
+        .endr
 
 ; The loop over the slots of a side. Y = slot in the lists, X = its square.
 ; \right and \left: a pawn's captures. From rank \last on, by \last_branch, it promotes; if
 ; not, the carry is \carry.
         .macro captures c, own, list, enemy_slot, right, left, last, last_branch, carry
-        ray_hit right, \c
-        ray_hit left, \c
-ortho_\c:
-        ray_captures right_\c, 0x01, \own
-        ray_captures left_\c, -0x01, \own
-        skip_if_first \own, BLACK, back_up_\c
-        ray_captures up_\c, 0x10, \own
-        skip_if_first \own, 0, back_down_\c
-        ray_captures down_\c, -0x10, \own
-        lda list_piece,y
-        lsr                             ; QUEEN is odd, ROOK even
-        bcs diagonal_\c
-        jmp next_\c
-        ray_hit up, \c
-        ray_hit down, \c
-        ray_hit up_right, \c
-        ray_hit up_left, \c
-diagonal_\c:
-        skip_if_first \own, BLACK, back_up_left_\c
-        ray_captures up_right_\c, 0x11, \own
-        ray_captures up_left_\c, 0x0F, \own
-        skip_if_first \own, 0, back_down_left_\c
-        ray_captures down_right_\c, -0x0F, \own
-        ray_captures down_left_\c, -0x11, \own
-
 next_\c:
         iny
         ldx list_sq,y
@@ -141,15 +153,12 @@ dead_\c:                                ; captured or unused; no test for the en
         bpl piece_\c                   ; always
 loop_end_\c:
 
-        ray_hit down_right, \c
-        ray_hit down_left, \c
-
 other_\c:
         cmp #BISHOP+\own
         bcc small_\c
         beq 1f
-        jmp ortho_\c
-1:      jmp diagonal_\c
+        jmp ortho
+1:      jmp diagonal
 
 small_\c:                               ; a knight, or the 0 at the end of the list
         lsr
