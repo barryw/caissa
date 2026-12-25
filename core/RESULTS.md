@@ -2600,3 +2600,63 @@ Everything runs with the lowest priority (`nice` 19), as the machine has other w
 | 2000 | 575 to 594 | 3 | 3 | 34 | 11.2% | 1.5% to 21.0% |
 
 50% lies between 1400 and 1600: step 2 is played at these.
+
+## 2026-12-25: the rating: about 1900 on Stockfish's UCI_Elo scale at 14M cycles a move, with levels that disagree
+
+Played as fixed in the entry before, with the changes named there. Step 2 on `beast`, each match once, 120 s + 1 s for Stockfish 19.
+
+| Step 2 | W | D | L | Score | 95%, by pairs | Wilson | As White | As Black | From this level alone |
+|---|---|---|---|---|---|---|---|---|---|
+| core, 1800 | 110 | 3 | 87 | 55.8% | 48.7% to 62.8% | 48.8% to 62.5% | 58-2-40 | 52-1-47 | 1840 (1791 to 1891) |
+| core, 2000 | 86 | 5 | 109 | 44.2% | 37.8% to 50.7% | 37.5% to 51.2% | 43-3-54 | 43-2-55 | 1960 (1913 to 2005) |
+| `colossus`, 1400 | 74 | 2 | 24 | 75.0% | 66.6% to 83.4% | 65.7% to 82.5% | 35-2-13 | 39-0-11 | 1591 (1520 to 1680) |
+| `colossus`, 1600 | 23 | 2 | 75 | 24.0% | 16.6% to 31.4% | 16.7% to 33.2% | 10-2-38 | 13-0-37 | 1400 (1320 to 1464) |
+
+| | Rating, both levels | 95%, by pairs | Do the levels agree? |
+|---|---|---|---|
+| **core, 14M cycles a move** | **about 1900** | 1864 to 1936 | **no, p = 0.0007** |
+| **Colossus, default level** | **about 1500** | 1454 to 1538 | **no, p = 0.00005** |
+| difference | 404 | 348 to 459 | |
+
+**The scale does not fit either engine, so these intervals understate the doubt.** Between its two levels the core's score changes by only 0.4 of what the scale says (95% 0.07 to 0.75), that of Colossus by 2.0 times as much (1.5 to 2.5).
+Without trust in the slope, only asking where the score passes 50%: core 1900 (1750 to 2015), Colossus 1498 (1469 to 1524), worked out afterwards from 10,000 resamples of the pairs. On top comes the doubt of the scale itself, +- 100 by its makers' word.
+
+**This is no FIDE rating and no rating among people, and it does not show 2000.**
+
+### Beside the direct matches against Colossus
+
+A difference of 404 means 91.1% for the core. The core of the finish line had 93.6% (91.4% to 95.9%) at equal time, about +467 Elo. That was the older image, and the present one is about 90 to 100 better than it in matches of the two; the present image has not been played against `colossus` at its default level.
+So the way over Stockfish gives a smaller distance than the direct one. Such differences do not add up exactly over a third engine, least of all where the levels disagree.
+Others gave Colossus 1650 to 1750; here it comes to about 1500. Those are other scales and other opponents, so this neither confirms nor refutes them.
+
+### Time and load
+
+| | Core or Colossus a move, mean (most) | Stockfish a move, mean, median, most | Stockfish, nodes/ms | Load, least, median, most |
+|---|---|---|---|---|
+| core, 1800 | 13,875,945 cycles (13,921,915) | 3.7 s, 1.8 s, 36.4 s | 1,354 | 2.4, 12.5, 15.9 |
+| core, 2000 | 13,879,007 (13,921,286) | 3.4 s, 1.5 s, 35.3 s | 1,386 | 3.2, 12.4, 13.9 |
+| `colossus`, 1400 | 15,514,526 (116,000,000) | 4.2 s, 2.2 s, 36.0 s | 1,311 | 3.4, 12.5, 12.9 for both |
+| `colossus`, 1600 | 15,476,693 (180,500,000) | 3.6 s, 1.7 s, 35.3 s | 1,354 | |
+
+The load is that of our 12 workers and little else; Stockfish was never late on its clock. The core had 3,897 and 3,943 nodes a move and completed 4.7 and 4.8 plies in the mean.
+
+### Checks
+
+- 600 games, all distinct, each with Stockfish's settings in its PGN. No illegal move, crash, stall, replaced opening or retyped key.
+- 50 of the core's games again beside the model (every eighth), 2,062 searches: every answer the recorded one and the model's.
+- **The material rule favoured our side.** It ended 397 of the 600 games. Stockfish at full strength, 1,000,000 nodes, sees the winner over +3 in 386 of them. **The other 11 were all won by the core (8) or Colossus (3), none by Stockfish**: 6 of them are about even, 5 lost for the declared winner.
+  The results stay as they are, for the rule was fixed. With these 11 as draws and losses the core would come to 1890 (1853 to 1926) and Colossus to 1487 (1445 to 1529).
+
+    core  1800: 317.2 360.2   2000: 422.2 438.1 443.2 478.2 486.1 491.1   colossus  1400: 713.1 719.1   1600: 798.1
+
+### Limits
+
+- Stockfish's hardware matters more than its clock says: `beast` gives it about 3.5 times the nodes of the Mac in the same time. If more time makes it stronger, as the faulty trial hints, both ratings would be higher on a slower machine. This was not measured cleanly.
+- The scale was fitted in January 2023 with the Stockfish of that time. Whether it still holds for version 19 was not checked by us, and nothing was found about it.
+- The openings are random moves, balanced by Stockfish. No book on either side.
+- Stockfish's choice is random and seeded by the clock: the matches can be repeated only as a whole, not game by game.
+
+Files, not in the repository, under `core/build/rating/`: `trial`, `core1-*`, `core2-*`, `col1-*`, `col2-*`, each with `games.pgn` and `result.json`, beside them the log, load and times; `core2-1800-mac-stopped`; the scripts `play.sh`, `play-beast.sh`, `queue*-beast.sh`, `same.py`, `more.py`, `adjudicated.py`.
+
+    python3 core/match/rating.py core/build/rating/core2-1800 core/build/rating/core2-2000
+    python3 core/match/rating.py core/build/rating/col2-1400 core/build/rating/col2-1600
