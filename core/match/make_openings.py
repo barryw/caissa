@@ -17,6 +17,7 @@ not on the worker count or timing.
 from __future__ import annotations
 
 import argparse
+import os
 import random
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -25,7 +26,7 @@ from queue import Queue
 import chess
 import chess.engine
 
-STOCKFISH = "/opt/homebrew/bin/stockfish"
+STOCKFISH = os.environ.get("STOCKFISH", "/opt/homebrew/bin/stockfish")
 SEED = 20261222
 NODES = 200_000
 MAX_CP = 60

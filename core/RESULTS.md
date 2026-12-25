@@ -2563,3 +2563,25 @@ Each match once, 40 games, 4 workers, no fault, no opening replaced, Stockfish n
 | 2400 | 160 to 179 | 9 | 1 | 30 | 23.8% | 11.7% to 35.8% |
 
 50% lies between 1800 and 2000, so step 2 is played at these. The score falls more slowly than the scale says: the four levels disagree among themselves (p = 0.014).
+
+### Change of machine, before any counted game of step 2
+
+The Mac is the user's workplace, so from here on everything is played on another machine: `beast`, AMD Ryzen 9 7950X3D, 16 cores, Linux.
+
+**`core2-1800` was begun on the Mac and stopped after 14 games** (7 of 100 pairs), because of the machine and not because of its score, which stood at +8 =0 -6. Those games do not count and are not mixed in; they are kept as `core2-1800-mac-stopped`. The match is played once, complete, on `beast`.
+
+| | Machine | Workers |
+|---|---|---|
+| trial | Mac, M1 Max | 6 |
+| core, step 1 (chooses the levels, is not in the rating) | Mac | 4 |
+| core, step 2, both levels | `beast` | 12 |
+| `colossus`, step 1: four matches at once | `beast` | 3 each |
+| `colossus`, step 2: two matches at once | `beast` | 6 each |
+
+- **The engine is the same file**, `core.bin` `110c19c6539c...`. The simulators are built there from the same source: `core_sim` `b086851478063e02...`, `fastcolossus` `02a45e051f2cbcfe...`.
+- **They do the same**: 40 games recorded on the Mac played again there, 1,795 searches of the core: every answer the recorded one, with move, score, nodes and cycles. Likewise 40 games of `colossus`, 1,751 replies: same moves, same cycles.
+- **Stockfish 19** is the official release, `stockfish-linux-x86-64-universal` of https://github.com/official-stockfish/Stockfish/releases/tag/sf_19 , archive sha256 `9defc0d4e55d...` as published, binary `0f83d24cc46d...`, `id name Stockfish 19`, running as x86-64-avx512icl. Same options.
+- **It is much faster there**: one alone 1,524 nodes/ms, twelve at once 1,317 in the mean and 1,305 the slowest, against 364 to 403 in step 1 on the Mac. So twelve do not starve each other, but **in the same 120 s + 1 s Stockfish has about 3.5 times the nodes**. If more time makes it stronger, as the trial hints, the rating comes out somewhat lower on `beast` than it would on the Mac.
+  The calibration names a time and, as far as was found, no machine. Core and Colossus meet the same Stockfish, so their difference is touched less.
+
+Everything runs with the lowest priority (`nice` 19), as the machine has other work; load and nodes per ms are logged. Levels, openings, time, rating and "each once" stay as fixed above.
