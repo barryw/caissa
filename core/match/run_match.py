@@ -407,7 +407,7 @@ def main() -> None:
     p.add_argument("--openings", type=Path, required=True)
     p.add_argument("--offset", type=int, default=0)
     p.add_argument("--count", type=int, required=True)
-    p.add_argument("--workers", type=int, default=8, choices=range(1, 9))
+    p.add_argument("--workers", type=int, default=8, choices=range(1, 13))
     p.add_argument("--sprt", type=float, nargs=2, metavar=("LO", "HI"))
     p.add_argument("--out", type=Path)
     args = p.parse_args()

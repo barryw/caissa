@@ -2584,4 +2584,6 @@ The Mac is the user's workplace, so from here on everything is played on another
 - **It is much faster there**: one alone 1,524 nodes/ms, twelve at once 1,317 in the mean and 1,305 the slowest, against 364 to 403 in step 1 on the Mac. So twelve do not starve each other, but **in the same 120 s + 1 s Stockfish has about 3.5 times the nodes**. If more time makes it stronger, as the trial hints, the rating comes out somewhat lower on `beast` than it would on the Mac.
   The calibration names a time and, as far as was found, no machine. Core and Colossus meet the same Stockfish, so their difference is touched less.
 
+The runner took no more than 8 workers and refused both matches of core step 2 before their first game; it takes 12 now. So Colossus's step 1 is played first.
+
 Everything runs with the lowest priority (`nice` 19), as the machine has other work; load and nodes per ms are logged. Levels, openings, time, rating and "each once" stay as fixed above.
