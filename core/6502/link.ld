@@ -6,6 +6,7 @@ CODE_LIMIT = 14336;
 EVAL_LIMIT = 8192;
 BOOK_LIMIT = 2048;
 WORK_LIMIT = 4096;
+IMAGE_END = BASE + CODE_LIMIT + EVAL_LIMIT + (BOOK ? BOOK_LIMIT : 0);
 
 ENTRY(image_start)
 
@@ -44,6 +45,16 @@ ASSERT(WORK + WORK_LIMIT <= 0xA000 || (WORK >= 0xC000 && WORK + WORK_LIMIT <= 0x
        "working memory touches $A000-$BFFF or $D000-$FFFF")
 ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= 0xA000 || (TT >= 0xC000 && TT + TT_KB * 1024 <= 0xD000),
        "transposition table touches $A000-$BFFF or $D000-$FFFF")
+
+/* The zero page and the stack; and nothing twice. */
+ASSERT(BASE >= 0x200, "the image touches the zero page or the stack")
+ASSERT(WORK >= 0x200, "working memory touches the zero page or the stack")
+ASSERT(TT_KB == 0 || TT >= 0x200, "transposition table touches the zero page or the stack")
+ASSERT(WORK + WORK_LIMIT <= BASE || WORK >= IMAGE_END, "working memory and the image overlap")
+ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= BASE || TT >= IMAGE_END,
+       "transposition table and the image overlap")
+ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= WORK || TT >= WORK + WORK_LIMIT,
+       "transposition table and working memory overlap")
 
 ASSERT(header_end == BASE + 0x80, "the header is not at BASE")
 ASSERT(attack_scan == BASE + 0x100, "more than a page before attack.s, which begins one")

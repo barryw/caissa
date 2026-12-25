@@ -82,9 +82,11 @@ def games(seed, count, longest=300):
     return lines
 
 
-def play(image, path, lines):
+def play(image, path, lines, tick=0):
+    """With an interrupt every so many cycles, if tick is not 0."""
     path.write_text("\n".join(lines) + "\n")
-    result = subprocess.run([BUILD / "core_sim", image, "--games", path], capture_output=True, text=True)
+    result = subprocess.run([BUILD / "core_sim", image, "--games", path], env={"TICK": str(tick)},
+                            capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     return check(result.stdout)
 

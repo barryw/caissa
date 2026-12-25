@@ -76,14 +76,16 @@ $(B)/kernel.bin: $(B)/kernel.elf
 $(B)/kernel.size: $(B)/kernel.elf
 	$(MOS)/llvm-size -A $< > $@.tmp && mv $@.tmp $@
 
-# The 6502 core: build/6502/core.bin and core.sym. BASE, WORK, TT and ZP place it (numbers as
-# 0x2000), TT_KB is 0, 2 or 4, and BOOK=1 adds the opening book, 6502/book.bin,
-# which train/make_book.py makes.
+# The 6502 core: core.bin and core.sym in IMAGE, build/6502. BASE, WORK, TT and ZP place it (numbers as
+# 0x2000; the first three begin a page), TT_KB is 0, 2 or 4, and BOOK=1 adds the opening book, 6502/book.bin,
+# which train/make_book.py makes. Left out, WORK is the first page after the image, with room for the
+# book whether it is there or not, and TT the first after WORK. 6502/link.ld checks that all of it lies
+# in RAM that is free, and nothing twice.
 #   make core-image build/6502/shadow
 #   build/6502/shadow build/6502/core 6502/timing/positions.txt 1750
 BASE := 0x2000
-WORK := 0x8000
-TT := 0x9000
+WORK := $(shell printf '0x%04X' $$(($(BASE) + 0x6000)))
+TT := $(shell printf '0x%04X' $$(($(WORK) + 0x1000)))
 TT_KB := 4
 ZP := 0x02
 BOOK := 0
@@ -138,8 +140,9 @@ SHADOWS := build/6502/shadow build/6502/shadow-tt0 build/6502/shadow-tt2
 build/6502/shadow-tt0: TABLE := $(SIZE_tt0)
 build/6502/shadow-tt2: TABLE := $(SIZE_tt256)
 # core_sim runs the finished core beside a model of the same sizes: -small with 330 moves of storage.
-CORE_SIMS := build/6502/core_sim build/6502/core_sim-tt0 build/6502/core_sim-small
+CORE_SIMS := build/6502/core_sim build/6502/core_sim-tt0 build/6502/core_sim-tt2 build/6502/core_sim-small
 build/6502/core_sim-tt0: TABLE := $(SIZE_tt0)
+build/6502/core_sim-tt2: TABLE := $(SIZE_tt256)
 build/6502/core_sim-small: TABLE := $(SIZE_s330)
 SIM := 6502/sim/nmos6502.c ../tools/fast6502_bridge/cpu6502.c
 # The core has the network of curve, so shadow is built with it whatever EVAL is.
@@ -229,8 +232,8 @@ test: $(SHARED)
 	$(PY) -m pytest test -q
 
 # Whole searches of the 6502 core, through its jump table, and of the model: 1,200 positions twice, the second
-# time with a callback; what a node costs; and texts for set_fen. Two minutes with 8 processes, or WORKERS of
-# them. core-speed: how many nodes it reaches in the time of a move.
+# time with a callback, then once each with tables of 0 and 2 KB; what a node costs; and texts for set_fen. With 8
+# processes, or WORKERS of them: about 2 min 40 s with 18 on a Ryzen 3900X. core-speed: how many nodes it reaches in the time of a move.
 .PHONY: test-exact core-speed
 test-exact: $(SHARED)
 	$(PY) test/exact.py
