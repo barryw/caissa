@@ -2394,3 +2394,83 @@ Goal: 90%, for the score and for the lower end of the 95% interval by pairs of g
 
 **The trial, and the limit it gives** (2026-12-25, before match 1): 20 games, 827 moves of ours, +18 -2, no fault, no key typed twice. Colossus spent 214.23M cycles for each move of ours, 213.00M without the entry of our moves and rounding, 95% by games 201.96M to 226.09M (10,000 resamples, seed 1).
 **The limit is 201,000,000 cycles a move for matches 1 and 2.**
+
+## 2026-12-25: Colossus at its strongest: 92.75% at equal time, 96.0% with its book in use
+
+Played as fixed in the entry before, each match once, 8 workers. Image and `core_sim` as named there; `keycolossus` `7ee12867d771...` of commits `194654f` (matches) and `1c02c1a` (trial).
+
+| | W | D | L | Score | 95%, by pairs | Wilson | Elo to Colossus | Cycles, core / Colossus |
+|---|---|---|---|---|---|---|---|---|
+| **1: 201,000,000**, `openings_asm.txt` 0 to 99 | 183 | 5 | 12 | **92.75%** | 89.5% to 96.0% | 88.3% to 95.6% | +443 (+372 to +554) | 1,784.6G / 1,867.5G, 95.6% |
+| **2: 201,000,000**, its book in use, `common_openings.txt` | 93 | 6 | 1 | **96.0%** | 93.1% to 98.9% | 90.2% to 98.4% | +552 (+451 to +785) | 989.3G / 1,005.1G, 98.4% |
+| 3: 14,000,000, time odds, `openings_asm.txt` 100 to 149 | 55 | 6 | 39 | 58.0% | 49.5% to 66.5% | 48.2% to 67.2% | +56 (-3 to +119) | 77.7G / 1,148.3G, 6.8% |
+
+**The goal of 90%: the score reaches it in both matches at equal time. The lower end of the interval reaches it in match 2 and misses it in match 1, by half a point (89.5%).** 50% is far below both. Matches 1 and 2 together, worked out afterwards: 93.8% (91.4% to 96.2%).
+**With 7% of Colossus's time the core is about its equal**; that it is the stronger one there is not shown, the interval holds 50%.
+
+**Equal time holds in 1 and 2**, also without the entry of our moves (measured) and rounding (estimated): 96.1% and 99.0%. Colossus's thinking on our time comes on top and is not charged: 1,743G and 935G. With it Colossus had about twice the core's time.
+
+| | 1: White | 1: Black | 2: White | 2: Black | 3: White | 3: Black |
+|---|---|---|---|---|---|---|
+| W-D-L of the core | 92-3-5 | 91-2-7 | 47-3-0 | 46-3-1 | 29-5-16 | 26-1-23 |
+| score | 93.5% | 92.0% | 97.0% | 95.0% | 63.0% | 53.0% |
+
+No illegal move, crash or time over the limit. All 100 games of match 2 are distinct. **One opening each was replaced in matches 2 and 3**, see below.
+
+### The settings were in force
+
+- All bytes are read back before each game, and were still right at the end of the 55 games played again. Its own clocks agree with the cycles: 54:30 for a reply of 3,225.5M, and 2:51 or 2:52 for each move of ours at 170M, in a game played before the trial. 204 to 209M cycles a reply are about 3.5 minutes.
+- **After move 60 its time begins anew**, as the menu's second control says: mean 71M cycles in moves 56 to 60, 319M in 61 to 65 (match 1). The longest reply of all took 4,230M, over an hour.
+- **Book**: 72 of the 100 games of match 2 have at least one move from it, 1.4 on average, 5 at most, each in under 10M cycles. The random openings of 1 and 3 are not in it.
+- **Prediction**: it assumed a move before 98% of its replies and was right in 46% of all in match 1, 43% in 2 and 3; the manual says one third.
+
+| Match 1, Colossus's cycles a reply | Replies | Mean | Median | Under 5M |
+|---|---|---|---|---|
+| after a right guess | 4,046 | 126.8M | 46.2M | 1,286 |
+| after a wrong one | 4,631 | 278.2M | 228.0M | 35 |
+| none assumed | 143 | 272.3M | 245.5M | 5 |
+
+  The direct test: 24 right guesses of the trial, the game played again up to there, then Colossus given our thinking time or only the 10M cycles the driver always waits. With it 122.7M cycles on average, without 261.8M; sooner in 23 of 24. In 16 it is the same move after exactly the same number of positions, 171M cycles sooner.
+
+- **The boards** were the same after every reply of the counted games, 19,454 of them.
+
+### What more time gives each side
+
+| Per move | 14M / 10 s | 201M / 180 s |
+|---|---|---|
+| core: nodes, mean | 3,913 (match 3) | 54,656 (match 1), 55,541 (match 2) |
+| core: completed depth, mean | 4.7 | 7.3, 7.4 |
+| Colossus: positions, mean | 2,748 | 70,569, 68,779; its thinking on our time included |
+| Colossus: its lookahead, mean | 2.9 | 5.3, 5.3 |
+
+Colossus's figures at 10 s are from 100 games of the finish line played again (the recorded moves, no new games). Both sides gain about 2.5 plies.
+
+### The two replaced openings
+
+- **Match 2, opening 31** (Colossus White, its 14th move): Colossus hangs. It stops at 6,983 positions and waits in a loop for ever, 6,000M cycles without any change on the screen. It does so whatever our timing, with the old driver, the old simulator, no prediction and no book, at 45 s and at 180 s a move; at 10 s it moves in time.
+  So the fault is in Colossus or in how the simulator runs it, not in the driver; it was not tried on VICE. Its message says "e8c8 not accepted", because the driver had first taken the best line for its move. The core stood at about +3.8 (Stockfish), and had won the first game of the pair: the replacement did not favour us.
+
+      e2e4 e7e5 d2d4 e5d4 g1f3 c7c5 c1f4 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 e1g1 d5f4 g5f7 d8f6 f7h8 c6e5 f1e1 f8e7 b1a3 e5c4 a3c4 c8e6
+
+- **Match 3, opening 113: our fault.** The driver's N key was the O key, and Colossus takes any other key for a queen; so our knight promotion became a queen in it, and the comparison of the boards ended the game. Put right after the matches (`22d8111`), with a test. The match was not repeated.
+  Played again for information with the right key, the opening gives one win and one loss; its replacement gave the same, so the score would be 58.0% too.
+  The fault touched one counted game, match 2 game 9.2: Colossus took the piece at once. Played again with the right key it makes the same moves to the end.
+
+### Checks
+
+- **Replay** beside the model: 165 games, 8,570 searches (every fifth game of 1, every fourth of 2, all of 3): every answer the recorded one, cycles included, and the model's.
+- **Colossus's half again**: 55 games, 2,685 replies: same moves, cycles, guesses and positions.
+- **Adjudications**, Stockfish at 1,000,000 nodes: the 142 of match 1 and 54 of match 2 all clear for the declared winner. Of the 72 of match 3 one is wrong, against us: in opening 133 the core, a rook behind, was about to give mate.
+- **`keycolossus` without a key held** is the old simulator: 52 recorded games, 2,223 replies, same moves and cycles.
+
+**The 13 lost games of 1 and 2** (Stockfish, 300,000 nodes a position): in match 1 the core had been ahead by more than 200 in 6 of 12 (openings 6, 17, 31, 43, 65, 95), in the one of match 2 never. Most are lost in middlegames by a tactic its 6 or 7 plies do not show, its own score near 0.
+Of the 11 draws, 9 came after more than +250: won endings not converted, or a repetition allowed.
+
+### Limits of these results
+
+- "Strongest" is 180 s a move: the manual names no strongest level. Its infinite mode, without a book and without an end, was not played.
+- The core's limit came from a trial of 20 games. It was close: 1.6% under Colossus's total in match 2.
+- 196 of the 300 games of matches 1 and 2 are adjudicated. Cycles of the screen (badlines) are counted for neither side.
+- An Elo difference to Colossus is no rating.
+
+Files, not in the repository, under `core/build/strongest/`: `trial/`, `match1/`, `match2/`, `match3/` with `games.pgn` and `result.json`, `m1.sh` to `m3.sh`, and in `tools/` the scripts and their output (`colossus_side.py`, `sooner.py`, `colossus_again.py`, `replay.py`, `stress.py`, `stall_*.py`).
