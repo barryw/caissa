@@ -6,7 +6,8 @@ The sets were made in this order: openings_tune.txt 400, openings_final.txt 600,
 openings_selfplay.txt 4000, openings_asm.txt 400, openings_strength.txt 2000. Each continues the same
 random stream, leaving out every position that ends an opening of a set already
 in this directory. After them came openings_long.txt 100 20261224, with its own seed
-and leaving out the same positions. A set that exists is never written again:
+and leaving out the same positions; then openings_confirm.txt 1000 20261225 in the same
+way. A set that exists is never written again:
 results refer to its lines by number.
 
 Stockfish only rejects lopsided positions; no book or database is used. Output

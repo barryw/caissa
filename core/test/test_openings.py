@@ -12,7 +12,8 @@ import make_openings  # noqa: E402
 from make_openings import load_openings  # noqa: E402
 
 SETS = {"openings_tune.txt": 400, "openings_final.txt": 600, "openings_selfplay.txt": 4000,
-        "openings_asm.txt": 400, "openings_strength.txt": 2000, "openings_long.txt": 100}
+        "openings_asm.txt": 400, "openings_strength.txt": 2000, "openings_long.txt": 100,
+        "openings_confirm.txt": 1000}
 
 
 @cache
