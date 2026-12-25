@@ -490,11 +490,14 @@ done
         "position startpos", "go wtime 118500 btime 118500 winc 1000 binc 1000", *start,
         "position startpos", "go wtime 120000 btime 120000 winc 1000 binc 1000", "quit"]
     e = engines.make_engine("stockfish:1320:2+0.1")
-    e.new_game([])              # a clock that has run out is a fault of the match, not a slow move
-    with pytest.raises(RuntimeError, match="out of time"):
-        e.go()
+    e.new_game([])              # late on a busy machine: logged, no loss, and it goes on with its increment
+    e.go()
+    e.board = chess.Board()
+    e.go()
     e.close()
-    assert "go wtime 2000 btime 2000 winc 100 binc 100" in log.read_text()
+    assert e.answers == ["move g1f3 ms 2500 depth 9 nodes 800 late 500", "move g1f3 ms 2500 depth 9 nodes 800 late 2400"]
+    went = [line for line in log.read_text().splitlines() if line.startswith("go")][-2:]
+    assert went == ["go wtime 2000 btime 2000 winc 100 binc 100", "go wtime 100 btime 100 winc 100 binc 100"]
 
 
 @pytest.mark.parametrize("spec", ["stockfish:1319", "stockfish:3191", "stockfish:", "stockfish:2000:10",

@@ -102,6 +102,7 @@ def describe(result: dict) -> str:
     answers = [a for g in games for a in g["black_answers" if g["a_white"] else "white_answers"]]
     nodes, depths = ([int(re.search(rf"{word} (\d+)", a)[1]) for a in answers]
                      for word in ("nodes", "depth"))
+    late = [int(found[1]) for a in answers if (found := re.search(r"late (\d+)", a))]
     ms = result["b_cost"]
     lines = [
         f"{result['a']} against {result['b']}: {wdl(games)}, {score:.1%} ({lo:.1%} to {hi:.1%} by pairs, "
@@ -113,7 +114,8 @@ def describe(result: dict) -> str:
         f"  A a move: mean {result['a_cost']['mean']}, most {result['a_cost']['max']}, {result['a_cost']['moves']} moves",
         f"  Stockfish a move: mean {ms['mean']} ms, median {ms['median']}, most {ms['max']}; "
         f"depth median {statistics.median(depths)}, least {min(depths)}; nodes median {statistics.median(nodes):.0f}, "
-        f"least {min(nodes)}; {sum(nodes) / max(1, ms['total']):.0f} nodes/ms"]
+        f"least {min(nodes)}; {sum(nodes) / max(1, ms['total']):.0f} nodes/ms; "
+        f"late on {len(late)} moves of {ms['moves']}, most {max(late, default=0)} ms"]
     return "\n".join(lines)
 
 

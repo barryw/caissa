@@ -252,8 +252,10 @@ class StockfishEngine(ModelEngine):
     """Stockfish at a set UCI_Elo, on a clock of its own. Cost is wall-clock ms.
 
     It picks its weaker move once depth 1 + int(level) is done, 4 to 7 plies at 1800 to 2400 and
-    a matter of milliseconds; the rest of its time only fills its hash table. So a busy machine
-    costs it nothing but some of that. The answers have its depth and nodes, to show how much."""
+    a matter of milliseconds; the rest of its time only fills its hash table. The answers have its
+    depth and nodes, to show how much a busy machine takes of that. When it is late on its clock,
+    as it is by some ms on a busy machine, that is logged and no loss: the clock is there to give
+    it the time its Elo was calibrated at."""
 
     unit = "ms"
 
@@ -307,13 +309,12 @@ class StockfishEngine(ModelEngine):
         self._send(f"go wtime {clock} btime {clock} winc {increment} binc {increment}")
         reply, info = (line.split() for line in self._until("bestmove"))
         spent = time.perf_counter() - started
-        self.clock -= spent
-        if self.clock < 0:
-            raise RuntimeError(f"Stockfish is out of time by {-self.clock:.3f} s")
-        self.clock += self.increment
+        late = max(0, spent - self.clock)
+        self.clock = max(0, self.clock - spent) + self.increment
         ms = round(spent * 1000)
         depth, nodes = (info[info.index(word) + 1] for word in ("depth", "nodes"))
-        self.answers.append(f"move {reply[1]} ms {ms} depth {depth} nodes {nodes}")
+        self.answers.append(f"move {reply[1]} ms {ms} depth {depth} nodes {nodes}"
+                            + (f" late {late * 1000:.0f}" if late else ""))
         return reply[1], ms
 
 

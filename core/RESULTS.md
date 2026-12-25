@@ -2530,3 +2530,23 @@ If all four levels of a step 1 lie on one side of 50%, further levels 200 apart 
 
 **The rating**: `match/rating.py`, maximum likelihood of one number over both levels of step 2 only, draws as half points, interval by pairs. If the two levels disagree with p < 0.05 that is said, and then the interval understates the doubt. A forfeit, a flag or a crash makes a match invalid; it is reported and not repeated without a ruling. No game is left out.
 **The result is to read "about N on Stockfish's UCI_Elo scale at 14M cycles a move". It is no FIDE rating and no rating among people.**
+
+### The trial, faulty but not repeated, and two changes before step 1
+
+Played once, 2026-12-25, 10:09 to 11:49, `core/build/rating/trial`. `stockfish:2000` at 120 s + 1 s against itself at 12 s + 0.1 s: **+128 =6 -66, 65.5% (59.1% to 71.9% by pairs) as recorded, but 30 of the 200 games are lost on time, 29 by the short side and 1 by the long one, so by the rule above the match is invalid.**
+Those were 0 to 150 ms late on a clock run down to about its increment. Cause: the machine was starved by other work (load average 7 to 205, median 42), and Stockfish allows 10 ms for delays. In the 73 pairs without such a game the long side has 59.6% (52.0% to 67.2%); that is a selection, so no clean number either.
+
+What can be used of it does not rest on who won:
+
+- **The hours**: 161 s of Stockfish a game at 120 s + 1 s, 44.6 moves of it. That is 41 hours for the 920 games below, one after the other, without our side and Colossus.
+- **The speed**: 279 nodes/ms in the trial with 6 workers. Measured after it, one Stockfish alone reaches 340, four at once 290 each, six 195, eight 165. So 6 workers do starve it.
+- **There is no sign that the short time plays as well**, rather the opposite, by some 70 Elo. If the full hash table is worth that much, a starved Stockfish is weaker than its number too, by less.
+
+**Decision: everything at 120 s + 1 s.** The rule gives that either way: with 4 workers it takes about 11 hours, over the limit of 8, but the trial does not show the short time to be equal.
+
+**Changed, before step 1:**
+
+1. **4 workers, not 6.** Nodes per ms are given for every match; about 290 to 340 is a Stockfish that is not starved.
+2. **Late on its clock is no loss for Stockfish.** The clock is there to give it the time of the calibration. It is set to 0 and gets its increment; every such move is logged with the ms and counted in the report.
+
+The trial is not played again. All other rules stand.
