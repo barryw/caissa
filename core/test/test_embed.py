@@ -1,6 +1,7 @@
 """What a host needs besides the play: legal moves, the state of the game, take-back, and a position given as
 bytes. python-chess says what is right. All of a game runs inside core_sim, see play_games there; longer in
-make test-exact. And the opening book, see check_book there and train/make_book.py. The interface itself, log and flags included: test_host_interface in test_core.py."""
+make test-exact. And the opening book, see check_book there and train/make_book.py. The interface itself, log
+and flags included: test_host_interface in test_core.py."""
 import re
 import shutil
 import subprocess

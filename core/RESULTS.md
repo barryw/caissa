@@ -2334,3 +2334,29 @@ So the book is wide, not deep: it knows two or three moves, whatever the other s
 For 8,000 numbers and both colours the engine plays the same draws once with the book and once without: 32,000 games. Pairs that repeat both games of an earlier one are left out. What counts is the difference in score within the pairs: **the book helps if its 95% interval lies above 0, and harms if it lies below.** No second match if the result is not liked.
 
 This favours the book, for the opponent plays by the same rule that the book was made with. It says nothing about opponents that open in another way: they leave the book sooner.
+
+### The result: it does not help
+
+Played once as fixed above, on the book of `3e03b32`. No illegal move, no crash. 15,287 of 16,000 pairs are distinct; 1,423 of them are the same game with and without the book.
+
+| | Pairs | With the book | Without | Gain, 95% | In Elo | Book moves a game |
+|---|---|---|---|---|---|---|
+| **all** | 15,287 | 64.5% | 65.1% | **-0.6% (-1.5% to +0.3%)** | **-4 (-11 to +2)** | 2.5 |
+| as White | 7,576 | 66.4% | 67.4% | -1.0% (-2.3% to +0.2%) | -8 (-18 to +2) | 3.1 |
+| as Black | 7,711 | 62.7% | 62.9% | -0.2% (-1.4% to +1.1%) | -1 (-10 to +8) | 1.9 |
+
+**The interval holds 0, so the book neither helps nor harms measurably; a gain of more than 3 Elo is unlikely**, though the opponent plays into the book. Pairs with the same opening are not quite independent: grouped by the first four half-moves, worked out afterwards, the interval is -1.6% to +0.4%.
+What the match does not count is time: with the book the first two or three moves of a game come at once.
+
+**Why**, by Stockfish 19, 1,000,000 nodes for its own move and again for the one graded, in all 409 positions. This is for the report alone and changed nothing in the book:
+
+| | Mean loss | Median | Over 50 | Over 100 | Most |
+|---|---|---|---|---|---|
+| book, 200,000 nodes | 10.6 | 4 | 19 | 1 | 103 |
+| the model's move at 4,100 nodes there | 11.8 | 4 | 23 | 4 | 161 |
+
+281 of the 409 moves are the same with 4,100 nodes, and where they differ the loss is 17.8 against 21.8. So early in a game 50 times the nodes gain about a hundredth of a pawn a move: the evaluation decides there, not the depth.
+
+The one book move that loses more than 100: **Nf3 after 1. e4 Nc6 2. d4 Nh6 3. d5 Ne5**, 103; Stockfish plays f4.
+
+    python3 core/train/make_book.py OUT --grade

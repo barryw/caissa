@@ -3,7 +3,7 @@
 
     python3 core/train/make_book.py OUT             write the book, core/6502/book.bin
     python3 core/train/make_book.py OUT --lines     and print its positions: likelihood, move, line
-    python3 core/train/make_book.py OUT --grade     and what Stockfish says of each move; it changes nothing
+    python3 core/train/make_book.py OUT --grade     and what Stockfish says of each move; minutes; it changes nothing
 
 There is a book for White and one for Black, in one file. The side with the book plays the model's move at
 200,000 nodes. The other side plays, each as likely as the next, every move whose score, 2,000 nodes after it, is
@@ -101,7 +101,8 @@ def build(entries: int = ENTRIES, workers: int = WORKERS) -> list[tuple[int, che
         """What follows from a position of the side with the book: place, move, positions of its next turn."""
         move = model.move(position)
         reached = after(position, move)
-        return model.place(position), move, [(f"{move} {reply}", after(reached, reply)) for reply in model.replies(reached)]
+        following = [(f"{move} {reply}", after(reached, reply)) for reply in model.replies(reached)]
+        return model.place(position), move, following
 
     likelihood, line, order = {}, {}, {}        # of the positions met; order is that of their first meeting
     known, done, book, places = {}, {}, [], set()
@@ -158,10 +159,10 @@ def pack(book) -> bytes:
 def read(path: Path) -> list[tuple[int, int]]:
     """Place and move code of every entry of a file."""
     data = Path(path).read_bytes()
-    numbers = [int.from_bytes(data[i:j], "little") for n in range(2, len(data), 5) for i, j in ((n, n + 3), (n + 3, n + 5))]
-    if len(numbers) != 2 * int.from_bytes(data[:2], "little"):
+    if len(data) != 2 + 5 * int.from_bytes(data[:2], "little"):
         raise ValueError(f"{path} is no book")
-    return list(zip(numbers[::2], numbers[1::2]))
+    return [(int.from_bytes(data[i:i + 3], "little"), int.from_bytes(data[i + 3:i + 5], "little"))
+            for i in range(2, len(data), 5)]
 
 
 def grade(book, nodes: int = 1_000_000) -> list[tuple[int, str, str, str]]:
