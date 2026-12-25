@@ -32,7 +32,7 @@ enum {
     CAISSA_DONE = 0,
     CAISSA_BAD_POSITION = 1,        /* set_fen, set_board: refused, and there is no position now */
     CAISSA_BAD_MOVE = 2,            /* make: not legal, nothing changed */
-    CAISSA_NO_TAKE_BACK = 3,        /* take_back: no move in the log, or the log missed one */
+    CAISSA_NO_TAKE_BACK = 3,        /* take_back: no move in the log, it missed one, or none is set */
     CAISSA_NO_POSITION = 4,         /* any call that needs one */
     CAISSA_NO_LIMIT = 5             /* search: it would never end, or jiffies without callback */
 };

@@ -20,7 +20,9 @@
  * others do not answer. The move is 0000 when there is no legal move. Anything else on input is an error: a
  * message on standard error and exit status 1, never a guess at the meaning.
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L   /* getline */
+#endif
 
 #include "moves.h"
 #include "search.h"

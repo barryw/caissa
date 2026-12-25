@@ -128,9 +128,16 @@ class Vice:
     def type(self, text):
         self.monitor.cmd(f"keybuf {text}")
 
-    def time_search(self):
+    def restore_is_off(self):
+        """RESTORE goes by the vector at $0318: to an RTI, or it would leave the core half-way."""
+        at = self.word(0x0318)
+        assert self.read(at, 1) == b"\x40", f"RESTORE is not off during a search: it goes to {at:04x}"
+
+    def time_search(self, restore_off=True):
         """From the JSR of the next call of search to its RTS. The host has its zero page back after it."""
         began = self.run_to(SEARCH)
+        if restore_off:
+            self.restore_is_off()
         registers = self.monitor.cmd("r").splitlines()
         sp = int(registers[1].split()[4], 16)
         back = self.word(0x101 + sp) + 1
@@ -188,6 +195,7 @@ def check_c(x64sc, model, directory):
         # In the middle of it, as the reports show.
         vice.wait_for("depth 3", lambda: vice.read(DEPTH_DONE, 1)[0] >= 3)
         reported = vice.read(DEPTH_DONE, 1)[0]
+        vice.restore_is_off()
         vice.type("x")
         vice.wait_for_text("PRESS A KEY TO LEAVE")
         count = HALF_MOVES + 3
@@ -254,7 +262,7 @@ def check_basic(x64sc, model, directory):
         vice.type("poke53265,11:poke56333,127:sys8192:sys8213:poke56333,129:poke53265,27\\x0d")
         vice.run_to(BASE)
         vice.monitor.cmd(f"fill {TABLE:04x} {TABLE + 0xFFF:04x} aa")
-        alone = vice.time_search()
+        alone = vice.time_search(restore_off=False)     # typed, not by the host
         assert RESULT.unpack(vice.read(BEST, RESULT.size)) == found
     finally:
         vice.close()

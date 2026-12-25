@@ -47,14 +47,15 @@
 ; says how many are; init, set_fen and set_board begin with none. take_back sets up the position the game began with
 ; and plays all of them again but the last. If there is none it gives status 3 and changes nothing; so too once make
 ; has played a move for which there was no room, or no log (the high byte of LOG is 0): then no move can be taken
-; back until the next position is set up, whatever LOG_MAX is by then.
+; back until the next position is set up, whatever LOG_MAX is by then. While there is no log, as when a host has loaded
+; a game and not set LOG again, it is status 3 too; once LOG points at the moves they can be taken back.
 ;  - The log may lie anywhere in RAM that the processor sees while a call runs, but not in the core's memory nor
 ;    from $D000 on. The host may move it between calls, moves and all, and change LOG_MAX. It must not change
 ;    LOG_COUNT or the moves written so far: they are played again without a test whether they are legal.
 ;  - take_back leaves history and table empty, as after a new position. So the next search depends only on the
 ;    game, not on what was searched in the line taken back. It is safe because neither holds anything of the
 ;    game: they only save time, and an empty table is one in which nothing is found.
-;  - A take-back takes longer the longer the game: 1,502,041 cycles at most measured after 300. The callback is
+;  - A take-back takes longer the longer the game: 1,502,063 cycles at most measured after 300. The callback is
 ;    called once for each move of the log, the one taken back too. Its answer is ignored, A and the time: a
 ;    half-finished game would be no position. It does not set the stop flag either. If the host calls stop
 ;    meanwhile, that counts for the next search, as after any other call.
@@ -88,13 +89,13 @@
 ;
 ; No other call uses the callback, and the 50,000 cycles do not hold for them. The longest times measured, which
 ; nobody has proved to be the longest there are; interrupts come on top:
-;   legal, state   56,661   166 legal moves, in a position that no game is likely to reach; 23,321 in crowded
+;   legal, state   56,662   166 legal moves, in a position that no game is likely to reach; 23,321 in crowded
 ;                           ones made by chance
 ;   make           33,626
-;   init           30,220
-;   set_board      27,183
-;   set_fen        30,991   but 310 for each 0 before a number on top: 90,211 for a text of 254 characters, and
-;                           82,146 for one with a clock of 200 digits
+;   init           30,235
+;   set_board      27,212
+;   set_fen        31,006   but 310 for each 0 before a number on top: 90,212 for a text of 254 characters, and
+;                           82,147 for one with a clock of 200 digits
 ;
 ; Patched operand, written by each search before it is used: the low byte of the address at look, in
 ; search.s.
@@ -269,6 +270,9 @@ replay:
         lda VALID
         lsr                             ; 0 and the carry if the log has every move
         bne no_take_back
+        lda LOG+1
+        beq no_take_back                ; no log now
+        lda #0
         sbc LOG_COUNT
         sta to_play
         lda #0

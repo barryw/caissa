@@ -29,14 +29,16 @@
 #define CURSOR_ROW    (*(volatile uint8_t *)0xD6)
 #define CURSOR_COLUMN (*(volatile uint8_t *)0xD3)
 #define IRQ      (*(volatile uint16_t *)0x0314)
-#define NMI      (*(volatile uint16_t *)0x0318)
+/* The low byte of the vector at $0318, by which RESTORE goes. The KERNAL (901227-03) has it at $FE47, and at $FEC1 an RTI.
+ * Only this byte is written: between two writes RESTORE would jump to a mixed address. */
+#define NMI_LOW  (*(volatile uint8_t *)0x0318)
+#define RTI_LOW  0xC1
 
 /* What runs while the core does: in assembly, and without the zero page that the core uses. Its variables are here,
  * so that the compiler does not place them. The clock of the KERNAL, $A0 to $A2, is not the core's. */
 extern volatile uint16_t frames, calls, old_irq;
 extern volatile uint8_t stop_on_key, stopped_at;
 void frame(void);
-void nothing(void);
 void tell_time(void);
 
 #define TEXT_OF(x) #x
@@ -52,7 +54,7 @@ __asm__(
 
     /* The interrupt, by way of $0314: the KERNAL has saved A, X and Y. */
     "        .section .text.interrupt,\"ax\"\n"
-    "        .globl frame, nothing, tell_time\n"
+    "        .globl frame, tell_time\n"
     "frame:  lda 0xD019\n"
     "        and #1\n"
     "        beq 2f\n"                          /* not the screen's */
@@ -71,10 +73,6 @@ __asm__(
     "        jsr " TEXT(CAISSA_BASE) "+" TEXT(CAISSA_STOP) "\n"
     "3:      jmp 0xEA81\n"                      /* registers back, and RTI */
     "2:      jmp (old_irq)\n"
-
-    /* RESTORE, by way of $0318, with nothing saved yet. The KERNAL would go to BASIC if RUN/STOP is held too, in
-     * the middle of a call, with the core's bytes in the zero page. */
-    "nothing: rti\n"
 
     /* The callback: the time in X and Y, and A = 0, go on. The clock may go on between two reads. */
     "tell_time:\n"
@@ -99,12 +97,14 @@ __attribute__((used)) volatile struct {
 
 static uint16_t game[HALF_MOVES];               /* the log */
 static uint8_t old_screen[1000], old_colours[1000];
-static uint16_t old_nmi;
+static uint8_t old_nmi;
 
 static void take_interrupts(void)
 {
-    old_nmi = NMI;
-    NMI = (uint16_t)nothing;
+    /* The KERNAL would go to BASIC if RUN/STOP is held with RESTORE, in the middle of a call, with the core's bytes in
+     * the zero page. */
+    old_nmi = NMI_LOW;
+    NMI_LOW = RTI_LOW;
     old_irq = IRQ;
     __asm__ volatile("sei");
     IRQ = (uint16_t)frame;
@@ -122,7 +122,7 @@ static void give_interrupts_back(void)
     VIC.irr = 1;
     IRQ = old_irq;
     __asm__ volatile("cli");
-    NMI = old_nmi;
+    NMI_LOW = old_nmi;
 }
 
 /* Neither the interrupt nor the clock may change it half-way. */

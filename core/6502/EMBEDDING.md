@@ -97,7 +97,7 @@ A **score** of 30000 - n means that the side to move mates in n half-moves, n - 
 | 0 | done |
 | 1 | bad position: refused, and now there is none |
 | 2 | bad move: not legal, nothing changed |
-| 3 | no move to take back, or the log has not all of them |
+| 3 | no move to take back, the log has not all of them, or `log` is not set |
 | 4 | no position: call `init`, `set_fen` or `set_board` first |
 | 5 | search refused: neither nodes nor depth nor a callback, so it would never end; or `jiffies` without a callback |
 
@@ -146,7 +146,7 @@ What your interrupts, the callback and the screen take comes on top of all these
 
 While a call runs, `$02` to `$5A` belong to the core. **An interrupt and the callback must use nothing there.** Everything else in the zero page stays yours.
 
-- **RUN/STOP with RESTORE** makes the KERNAL go to BASIC at once, also in the middle of a call. The core's bytes are then in `$02` to `$5A`, and those of BASIC or of your program are lost. RESTORE comes by the vector at `$0318`, and `SEI` does not hold it off. Point that to an `RTI` while calls run, and put the old address back at the end, as `example.c` does. In BASIC `POKE 792,193` does it, for there is an `RTI` at `$FEC1` of the KERNAL, and `POKE 792,71` undoes it (KERNAL 901227-03). If RUN/STOP is down when the call returns, BASIC breaks off before that second POKE, and RESTORE stays off until you type it. During a call RESTORE alone and RUN/STOP alone do no harm.
+- **RUN/STOP with RESTORE** makes the KERNAL go to BASIC at once, also in the middle of a call. The core's bytes are then in `$02` to `$5A`, and those of BASIC or of your program are lost. RESTORE comes by the vector at `$0318`, and `SEI` does not hold it off. Point that to an `RTI` while calls run, and put the old address back at the end. Change only one of its two bytes, for RESTORE may come between two writes and would jump to a mixed address. The KERNAL's own address is `$FE47`, and there is an `RTI` at `$FEC1` (KERNAL 901227-03): so `example.c` writes only the low byte, and in BASIC `POKE 792,193` does it and `POKE 792,71` undoes it. If RUN/STOP is down when the call returns, BASIC breaks off before that second POKE, and RESTORE stays off until you type it. During a call RESTORE alone and RUN/STOP alone do no harm.
 - **The KERNAL's interrupt** may go on: its variables begin at `$90`. If you move the zero page, keep it below that: ZP from `$02` to `$37`.
 - **A C compiler works in the zero page too.** Compiled code is fine before and after a call, but not during one. So write the callback and interrupts in assembly, as `example.c` does, or build an image with a ZP that your compiler leaves alone. The second was not tried here.
 - **Compilers may put variables there.** llvm-mos does, unless you give it `-mlto-zp=0`. A log, a FEN or a counter of your interrupt that lands in the core's bytes is lost.
@@ -155,12 +155,12 @@ While a call runs, `$02` to `$5A` belong to the core. **An interrupt and the cal
 
 | | Cycles at most | |
 |---|---|---|
-| `legal`, `state` | 56,661 | 166 legal moves; 23,321 in crowded positions made by chance |
+| `legal`, `state` | 56,662 | 166 legal moves; 23,321 in crowded positions made by chance |
 | `make` | 33,626 | |
-| `init` | 30,220 | |
-| `set_board` | 27,183 | |
-| `set_fen` | 30,991 | 90,211 for a text full of leading zeros |
-| `take_back` | 1,502,041 | after 300 half-moves, about 1.5 seconds; it plays the game again from its start, so a short game takes less. It calls the callback once for each move, but cannot be ended |
+| `init` | 30,235 | |
+| `set_board` | 27,212 | |
+| `set_fen` | 31,006 | 90,212 for a text full of leading zeros |
+| `take_back` | 1,502,063 | after 300 half-moves, about 1.5 seconds; it plays the game again from its start, so a short game takes less. It calls the callback once for each move, but cannot be ended |
 
 These calls do not look at `stop`, and only `take_back` uses the callback.
 
@@ -241,7 +241,7 @@ A move takes up to twice the usual time. In those games `usual` was 0.897 of the
 
 ## The game: log, take-back, saving
 
-`make` writes each move to `log`, if `log` is set and there is room: 2 bytes a half-move, so 600 bytes for 300. Set `log` and `log_max` before the first move. If one move finds no room, `take_back` gives status 3 until the next new position. You may move the log between calls, with its moves, but not change them. It must not lie in the core's memory or from `$D000` on.
+`make` writes each move to `log`, if `log` is set and there is room: 2 bytes a half-move, so 600 bytes for 300. Set `log` and `log_max` before the first move. If one move finds no room, `take_back` gives status 3 until the next new position. It does so too while `log` is not set, and then changes nothing. You may move the log between calls, with its moves, but not change them. It must not lie in the core's memory or from `$D000` on.
 
 `take_back` takes back one half-move; call it twice to give the player another try. It empties the table, so the next search does not depend on what was thought before.
 

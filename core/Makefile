@@ -115,7 +115,7 @@ $(IMAGE)/constants.inc: $(IMAGE)/gen_tables
 $(IMAGE)/%.o: $(ASM)/%.s $(ASM)/layout.inc $(IMAGE)/constants.inc $(IMAGE)/variables
 	$(ASSEMBLE)
 $(IMAGE)/book.o: $(ASM)/book.bin
-$(IMAGE)/tables.o: $(IMAGE)/tables.s
+$(IMAGE)/tables.o: $(IMAGE)/tables.s $(IMAGE)/variables
 	$(ASSEMBLE)
 
 # Without --mos-force-pcrel-reloc, llvm-mc cuts the distance of a branch that is too long and

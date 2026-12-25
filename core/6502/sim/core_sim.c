@@ -1414,7 +1414,18 @@ static void check_log(void)
             play_move(&p[1], played[0]);
         }
         CHECK(log_count() == (room < N ? 1 : N));
+        memcpy(before, log, sizeof before);
         for (int i = log_count(); i--; ) {
+            /* With no log now, as when a host has loaded a game and forgotten to set it: refused, whatever the low
+             * byte and the host's zero page, where the moves would be read from. */
+            for (int low = 0; low < 256; low += 85) {
+                put(image_start + LOG, low, 2);
+                cpu.mem[0] = 0x2F, cpu.mem[1] = 0x37;       /* as on a C64 */
+                CHECK(take_back(&a) == NO_TAKE_BACK);
+                must_be(&p[i + 1], "after a take-back without a log");
+                CHECK(!memcmp(log, before, sizeof before) && get(image_start + LOG, 2) == (uint32_t)low);
+            }
+            set_log(log_at, LOG_ROOM);
             spoil_rest();
             CHECK(!take_back(&a));
             must_be(&p[i], "after a take-back");
