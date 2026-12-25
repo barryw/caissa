@@ -173,6 +173,7 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { 1 << GEN_CAPTURES, "scratch", 0, 4, JUNK },
     { 1 << GEN_CAPTURES, "put_from", 2, 1, JUNK },
     { 1 << GEN_CAPTURES, "put_to", 2, 1, JUNK },
+    { 1 << GEN_CAPTURES, "capture_step", 1, 1, JUNK },
     { 1 << GEN_CAPTURES, "storage_from", 0, STORAGE, STATE },
     { 1 << GEN_QUIETS, "end", 0, 2, STATE },
     { 1 << GEN_QUIETS, "scratch", 0, 5, JUNK },

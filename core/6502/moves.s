@@ -11,7 +11,8 @@
 ; and the bit of an enemy's slot as constants; the rays, and what runs after a hit, serve both.
 ;
 ; Patched operands: the pages of the storage, put_from+2 and put_to+2, are written in each call
-; before they are used. last_rank_w+1 and last_rank_b+1 are another matter: see with_ep.
+; before they are used, and capture_step+1 for each capture of a ray. last_rank_w+1 and
+; last_rank_b+1 are another matter: see with_ep.
 ;
 ; No routine changes I or D, and D must be clear. Registers and flags hold anything on entry.
 ;
@@ -22,7 +23,7 @@
         .text
         .p2align 8                      ; link.ld checks that the hot loops cross no page
         .globl gen_captures, gen_quiets
-        .globl piece_w, loop_end_w, piece_b, loop_end_b
+        .globl capture_step, piece_w, loop_end_w, piece_b, loop_end_b
 
 ; ---- captures ----
 
@@ -74,9 +75,10 @@ back_\way:
         .endm
 
 ; Apart, so that a ray without a capture takes no branch for it.
-        .macro ray_hit way
+        .macro ray_hit way, step
 hit_\way:
-        jsr take_\way
+        lda #(-(\step))&0xFF
+        jsr walk_to_capture
         jmp back_\way
         .endm
 
@@ -88,8 +90,8 @@ hit_\way:
 1:      jmp next_b
         .endm
 
-        ray_hit right
-        ray_hit left
+        ray_hit right, 0x01
+        ray_hit left, -0x01
 ; The captures of a bishop, rook or queen, for both sides; then on in the loop of its side.
 ortho:
         ray_captures right, 0x01
@@ -104,9 +106,10 @@ ortho:
         lsr                             ; QUEEN is odd, ROOK even
         bcs diagonal
         rays_done
-        .irp way, up, down, up_right, up_left
-        ray_hit \way
-        .endr
+        ray_hit up, 0x10
+        ray_hit down, -0x10
+        ray_hit up_right, 0x11
+        ray_hit up_left, 0x0F
 diagonal:
         cpx #0x70
         bcs back_up_left
@@ -117,9 +120,8 @@ diagonal:
         ray_captures down_right, -0x0F
         ray_captures down_left, -0x11
         rays_done
-        .irp way, down_right, down_left
-        ray_hit \way
-        .endr
+        ray_hit down_right, -0x0F
+        ray_hit down_left, -0x11
 
 ; The loop over the slots of a side. Y = slot in the lists, X = its square.
 ; \right and \left: a pawn's captures. From rank \last on, by \last_branch, it promotes; if
@@ -236,7 +238,7 @@ pawn_takes_\c:                          ; put keeps the carry, and so does each 
 ; Appends all captures, en passant and promotions of the side to move.
 ; In:  end, side, ep, board, slots, lists.
 ; Out: end past the last move. Changes A, X, Y, C, V, N, Z, 4 bytes of scratch,
-;      put_from+2, put_to+2.
+;      put_from+2, put_to+2, capture_step+1.
 gen_captures:
         lda end+1
         sta put_from+2
@@ -295,27 +297,18 @@ knight_takes_down:
         sec
         each_enemy sbc, -, , 0x0E, 0x12, 0x1F, 0x21
 
-; The capture at the end of a ray, which is known to be there. A is 0 after each empty square.
-; In: X. Keeps X, Y.
-        .macro take way, step
-take_\way:
+; The capture at the end of a ray, which is known to be there. In: X; A = what SBX subtracts for a
+; step. A is 0 after each empty square. Keeps X, Y.
+walk_to_capture:
+        sta capture_step+1
         stx from
 1:      lda #0xFF
-        sbx #(-(\step))&0xFF            ; X = (A and X) + step
+capture_step:
+        sbx #0                          ; X = (A and X) + step
         lda board,x
         beq 1b
         txa
         jmp put_known
-        .endm
-
-        take right, 0x01
-        take left, -0x01
-        take up, 0x10
-        take down, -0x10
-        take up_right, 0x11
-        take up_left, 0x0F
-        take down_right, -0x0F
-        take down_left, -0x11
 
 ; Appends a move. In: A = to byte; X = from square, or, for put_known, the variable from.
 ; Out: X = from square. Keeps Y and the carry.
