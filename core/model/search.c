@@ -817,7 +817,8 @@ static bool deepen(uint8_t depth)
 
 /* With uneven time, after an iteration: is that enough? No sooner than after half the nodes, and then if
  * the best move has stayed for two iterations. When it has changed, or the score fell by over SCORE_DROP,
- * the next iteration may take twice the nodes, as may one that falls out of its window (deepen). */
+ * the search may go on in the next iteration until it has twice the usual nodes in all, as it may when an
+ * iteration falls out of its window (deepen). */
 #define SCORE_DROP 30
 static bool is_enough(uint8_t depth, Move best, int16_t score, uint8_t *same)
 {
@@ -834,6 +835,7 @@ void search(Position *p, const Limits *l, Result *r)
 
     pos = p;
     limits = *l;
+    limits.uneven = limits.uneven && limits.nodes;      /* a share of no limit is no limit */
     usual_nodes = limits.nodes;
     memset(&result, 0, sizeof result);
     memset(node.killer, 0, sizeof node.killer);

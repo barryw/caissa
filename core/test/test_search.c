@@ -31,9 +31,11 @@ static Move read_move(const char *s)
 /* Searches, and checks what holds for every search. */
 static Result run(Position *p, Limits limits)
 {
-    Position before = *p;
+    Position before;
     Result r;
 
+    eval_root(p);           /* as search() does: all else must stay */
+    before = *p;
     search(p, &limits, &r);
     check_same(p, &before);
     CHECK(p->ply == 0);
@@ -443,6 +445,7 @@ static bool clear_table(void *unused)
 static bool check_minimax(Position *p, int depth)
 {
     minimax_left = 100000;
+    eval_root(p);                       /* so that both look at the board alike */
     int want = minimax(p, depth, -INFINITE, INFINITE);
     if (minimax_left == 0) return false;
     Result r = run_fresh(p, (Limits){ .depth = depth, .stop = clear_table });
@@ -515,7 +518,7 @@ static void test_minimax(void)
  * meets bounds that were found with a narrower window. */
 static void test_table_keeps_the_score(void)
 {
-    int positions = 0;
+    int positions = 0, views_changed = 0;
 
     for (int game = 0; positions < 700; game++) {
         Position p = from_fen(PERFT[game % N_PERFT].fen);
@@ -528,13 +531,21 @@ static void test_table_keeps_the_score(void)
             if (plain.depth < 3) continue;
             CHECK(run_fresh(&p, (Limits){ .depth = 3 }).score == plain.score);
 
-            Position next = p;
+            Position next = p, seen_anew;
             pos_commit(&next, moves[rnd(n)]);
+            /* Where an evaluation chooses another view of the board now, the table has scores of the old. */
+            seen_anew = next;
+            eval_root(&seen_anew);
+            if (memcmp(&seen_anew.eval, &next.eval, sizeof next.eval)) {
+                views_changed++;
+                continue;
+            }
             int score = run(&next, (Limits){ .depth = 2 }).score;
             CHECK(score == run_fresh(&next, (Limits){ .depth = 2, .stop = clear_table }).score);
             positions++;
         }
     }
+    CHECK(views_changed < 70);
 }
 
 /* With check_ext a position can come up with more or less depth left, depending on
@@ -811,6 +822,7 @@ static void test_bare_king(void)
             pos_commit(&p, moves[rnd(n)]);
             pos_to_fen(&p, fen);
             int score = evaluate_both(fen);
+            eval_root(&p);                      /* as for a position that is set up */
             if (p.others[WHITE] && p.others[BLACK]) CHECK(score == eval(&p));
         }
     }
@@ -1018,7 +1030,8 @@ static bool passes(const char *fen, uint8_t depth)
 }
 
 /* Follows the last pass. When its node ends before any move was made there, the pass
- * ended it: with beta, not with the score of the pass, which no move has earned. */
+ * ended it: with beta, not with the score of the pass, which no move has earned. An entry of the
+ * position with more depth stays instead: see test_replacement. */
 static struct { uint8_t ply; uint32_t hash; int16_t beta; } last_pass;
 static int ended_by_pass;
 static bool see_pass_score(void *unused)
@@ -1035,7 +1048,8 @@ static bool see_pass_score(void *unused)
         bool found;
         const TableEntry *e = table_entry(last_pass.hash, lock, &found);
         /* A mate is stored with another distance. */
-        if (ply < last_pass.ply && found && abs(last_pass.beta) < MATE_FOUND) {
+        if (ply < last_pass.ply && found && abs(last_pass.beta) < MATE_FOUND
+            && (e->bound_depth & BOUND_DEPTH) <= node.depth[last_pass.ply]) {
             CHECK((e->bound_depth & BOUND_EXACT) == BOUND_LOWER && e->score == last_pass.beta);
             ended_by_pass++;
         }
@@ -1425,6 +1439,10 @@ static void test_uneven(void)
         if (r.nodes < 1000 && r.score < MATE_FOUND && r.score > -MATE_FOUND) CHECK(r.nodes >= 500);
         r = run_fresh(&p, (Limits){ .nodes = 1000 });
         CHECK(r.nodes == 1000 || r.depth == MAX_PLY);
+        /* It is a share of the node limit, so without one it changes nothing. */
+        Result fixed = run_fresh(&p, (Limits){ .depth = 3 });
+        r = run_fresh(&p, (Limits){ .depth = 3, .uneven = true });
+        CHECK(r.best == fixed.best && r.score == fixed.score && r.nodes == fixed.nodes && r.depth == fixed.depth);
     }
     printf("uneven time: of 40 searches %d shorter, %d longer\n", fewer, more);
     CHECK(fewer > 0 && more > 0);

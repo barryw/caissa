@@ -2011,6 +2011,7 @@ the port. Base: 3,537 cycles a node, 3,930 nodes for 13,900,000. New, estimated:
 
 **Confirmation**, once, 2,000 fixed games on `openings_confirm.txt` (new, committed before play), each at its own limit:
 **+1,058 =280 -662, 59.9% (57.7% to 62.0%), about +70 Elo.** This is the figure that counts: a match that SPRT stops overstates its difference.
+Of the 1,000 openings 16 end in a position that is also in the screening set of part 1, 3 of them in the lines on which seed 6 was chosen, though none was to be shared with another set. Without the 16 it is 60.0%.
 
 Against Colossus, 400 openings (`openings_strength.txt` 1000 to 1399), a reading that decided nothing:
 
@@ -2025,9 +2026,9 @@ because Colossus did not accept a move (`ColossusStall`, ply 54). The nodes of t
 ### What was kept
 
 - **A response curve for each unit.** On the 6502 a unit adds the byte that a table has for its sum, whatever the table says. So the
-  limited product of an output weight was one choice of many, and a free curve costs nothing. One curve serves both sides, with opposite signs.
+  limited product of an output weight was one choice of many, and a free curve takes no code and no cycles in the evaluation itself. (The table below charges it 29 cycles a node, for other nodes visited.) One curve serves both sides, with opposite signs.
 - **The king's half.** A side with its king on files a to d when the search begins sees the board with files exchanged. Following the king
-  in the search is better by 11 Elo at equal nodes and dearer by 188 cycles a node. The +35 is not the half alone: this net had 40 epochs
+  in the search is dearer by 188 cycles a node. At equal nodes the two nets, one of each kind, differed by 11 Elo in its favour, which shows little: two seeds of one recipe differed by 31. The +35 is not the half alone: this net had 40 epochs
   on 56 files, the net it beat 10 epochs on fewer. In the screens, 10 epochs each, the half gave +26 when followed and lost 11 of that when not.
 - **A net from games of the first curve net**, the best of six seeds of training (seed 3 was dropped unplayed for its loss as integers). Validation loss does not tell the seeds
   apart: two with 0.47644 and 0.47639 were 31 Elo apart. **An exception to the plan:** it allowed the new net one SPRT, meant for the net after
@@ -2099,7 +2100,7 @@ The first row was meant as one, though on the openings of the SPRT, and came bef
 | **seed 6** | +22 | 0 | 3,771 | 3,794 | 746 | 308 | 638 | 53.2% | 50.8% to 55.6% | +22 | accept | **kept** |
 
 Not played, with the count: evaluation terms beyond the net. By the loss they take off over 600,000 positions, bishop pair, rook on an open file, king with open files and queens on, isolated and doubled pawns and
-passed pawns by rank are worth under 0.0001 each, about 4 Elo, and a walk through the lists costs 100 to 250 cycles a node, 4 to 9 Elo. Output by phase: with the curves it takes a set of tables for each phase, 2,048 bytes
+passed pawns by rank are worth under 0.0001 each. That is a reason not to try them, not a measurement: loss does not tell seeds apart that differ by 31 Elo. And a walk through the lists costs 100 to 250 cycles a node, 4 to 9 Elo. Output by phase: with the curves it takes a set of tables for each phase, 2,048 bytes
 for two where 1,820 are free, and changes the loss by 0.0002 at most (five ways of choosing the phase, 10 epochs); with the old outputs, two phases by queens lowered it by 0.0008, less than the curves alone. Captures by history: 768 bytes of working memory, 261 are free.
 The net was not trained again with each rejected term.
 
@@ -2118,9 +2119,9 @@ The host may give a search more nodes in trouble and fewer when nothing changes:
 |---|---|---|
 | cycles a node | 3,537 | 3,686 |
 | code | 546 bytes free | about 200 more, 346 free; 600 are wanted by later host functions |
-| evaluation data | 8,132 of 8,192 | about 7,908 |
+| evaluation data | 8,132 of 8,192 | about 7,780 |
 | working memory | 3,835 of 4,096 | the same |
-| zero page | 74 of 96 | 80 |
+| zero page | 75 of 96 | 81 |
 
 ### What the port has to do
 
@@ -2131,7 +2132,7 @@ The host may give a search more nodes in trouble and fewer when nothing changes:
 3. Castling: rows of king and rook for exchanged files, 32 bytes more. Promotions go through `set_row` and need the same.
 4. `eval_reset` sets the flags from the two kings, then builds the state; `evaluate_deep` must keep them.
 5. Checks of `gen_tables.c` over all four views: overflows of an update (`port_net.repair` has seen to promotions, not to other moves), `WIDE` and `PROMOTION_UNITS`.
-6. Make `curve` the default evaluation, count the cycles, and set the node limit anew.
+6. Make `curve` the default evaluation, count the cycles, and set the node limit anew. `state.h`, `shadow.c`, `exact.py`, `test_shadow.py`, `test_core.py` and the Makefile name `net8`, and `shadow` has to know the view.
 7. If wanted, uneven time in the host's part: the 6502's limit is one of cycles, so its mean must be set again there.
 
 ### To repeat it
