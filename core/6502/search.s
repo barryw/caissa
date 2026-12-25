@@ -374,8 +374,13 @@ stopped:                                ; but not before there is a move to play
 to_unwind:
         jmp unwind
 stage_known_quiets:                     ; X = ply
-        jsr is_empty
+        lda end
+        cmp losing
+        bne 1f
+        lda end+1
+        cmp losing+1
         beq no_quiets
+1:
         jsr find_best_quiet
         bne 7f
         ldx ply
