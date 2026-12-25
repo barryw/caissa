@@ -2508,7 +2508,7 @@ A measurement without a pass mark. Side A is the frozen engine of the entry "Col
 
 So the scale is that of a list of engines, good to about 100 by its makers' word. The fit was made with the Stockfish of January 2023; nothing was found that says it was checked again for version 19.
 
-**How the level is applied** (`search.cpp`, `Skill`, same version): the Elo becomes a level, 3.35 at 1800, 4.19 at 2000, 5.02 at 2200, 6.11 at 2400. Stockfish searches four best moves and, once depth 1 + int(level) is done, draws one of them, the more freely the lower the level. **That is depth 4 to 7, about 4,000 to 14,000 nodes, reached after 10 to 30 ms; the time after that changes nothing in the move chosen.** It only leaves its hash table and move statistics fuller for the next move, and there the time may matter. The trial measures how much.
+**How the level is applied** (`search.cpp`, `Skill`, same version): the Elo becomes a level, 3.35 at 1800, 4.18 at 2000, 5.02 at 2200, 6.11 at 2400. Stockfish searches four best moves and, once depth 1 + int(level) is done, draws one of them, the more freely the lower the level. **That is depth 4 to 7, about 4,000 to 14,000 nodes, reached after 10 to 30 ms; the time after that changes nothing in the move chosen.** It only leaves its hash table and move statistics fuller for the next move, and there the time may matter. The trial measures how much.
 **Added after the matches: the scale is a staircase.** Only the whole part of the level sets the depth of the choice; its fraction enters through `weakness = 120 - 2 * level` alone, 113.3 at 1800 against 114 at a level of just 3. So from 1729 to 1953 it is nearly the same opponent (depth 4), and again from 1954 to 2196 (depth 5). What that does to the rating is in the entry of the results.
 The draw is seeded by the clock (`PRNG rng(now())`), so **no game can be repeated exactly**. Every game is kept, with the settings of Stockfish in its PGN, and move, time, depth and nodes of its every move in `result.json`.
 
@@ -2637,7 +2637,7 @@ Played as fixed in the entry before, with the changes named there. Step 2 on `be
 | difference | 404 | 348 to 459 | |
 
 **The scale does not fit either engine, so these intervals understate the doubt.** Between its two levels the core's score changes by only 0.4 of what the scale says (95% 0.07 to 0.75), that of Colossus by 2.0 times as much (1.5 to 2.5).
-Without trust in the slope, only asking where the score passes 50%: core 1900 (about 1735 to 2027), Colossus 1498 (1469 to 1524), worked out afterwards from 10,000 resamples of the pairs. In 98 of the core's the score does not fall at all from 1800 to 2000; they count as unbounded, half to each side. This entry first gave 1750 to 2015, without them. On top comes the doubt of the scale itself, +- 100 by its makers' word.
+Without trust in the slope, only asking where the score passes 50%, and going by the nominal numbers: core 1900 (about 1735 to 2027), Colossus 1498 (1469 to 1524), worked out afterwards from 10,000 resamples of the pairs. In 98 of the core's the score does not fall at all from 1800 to 2000; they count as unbounded, half to each side. This entry first gave 1750 to 2015, without them. On top comes the doubt of the scale itself, +- 100 by its makers' word.
 
 **This is no FIDE rating and no rating among people, and it does not show 2000.**
 

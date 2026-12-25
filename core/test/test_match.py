@@ -77,6 +77,23 @@ def test_material_adjudication_needs_ten_half_moves():  # +500cp for 9 half-move
     assert (game["result"], game["reason"], game["plies"]) == ("1-0", "material", 10)
 
 
+def test_without_the_material_rule_a_game_goes_on_to_its_end():
+    script = WALK[:10] + [RuntimeError("still playing")]
+    game = play_game(Fake(script), Fake(script), [], ROOK_UP, by_material=False)
+    assert game["reason"].startswith("crash") and game["plies"] == 10
+    game = play_game(Fake(["a1a8"]), Fake([]), [], "6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1", by_material=False)
+    assert (game["result"], game["reason"]) == ("1-0", "checkmate")
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_match_without_the_material_rule(tmp_path, workers):
+    lines = ["e2e4 e7e5 d1g4 d7d6 g4c8 d8c8".split()]      # a queen for a bishop
+    for rule, ends in ((True, {"material": 2}), (False, {"threefold": 2})):
+        r = run_match.run_match("random", "random", lines, 0, 1, workers=workers, make=make_fake,
+                                out=tmp_path / str(rule), by_material=rule)
+        assert r["end_reasons"] == ends and r["material_rule"] is rule
+
+
 def test_300_half_moves_is_a_draw(monkeypatch):
     for name in ("is_repetition", "is_fifty_moves", "is_fivefold_repetition",
                  "is_seventyfive_moves"):
@@ -478,9 +495,9 @@ def test_unknown_spec():
         engines.make_engine("stockfish")
 
 
-def test_stockfish_is_set_and_timed_as_its_spec_says(tmp_path, monkeypatch):
-    """Without a Stockfish: what it is told, and that only its own thinking runs down its clock."""
-    fake, log, ticks = tmp_path / "fake", tmp_path / "log", iter(range(0, 10**6, 5))
+def fake_stockfish(tmp_path, monkeypatch):
+    """Plays g1f3 at once; what it was told is in the file returned."""
+    fake, log = tmp_path / "fake", tmp_path / "log"
     fake.write_text(f"""#!/bin/sh
 echo 'Stockfish X by them'
 while read -r line; do
@@ -494,6 +511,28 @@ done
 """)
     fake.chmod(0o755)
     monkeypatch.setattr(engines, "STOCKFISH", str(fake))
+    return log
+
+
+def test_stockfish_at_a_whole_level(tmp_path, monkeypatch):
+    log = fake_stockfish(tmp_path, monkeypatch)
+    e = engines.make_engine("stockfish:skill3")
+    e.new_game([])
+    e.go()
+    e.close()
+    assert e.settings == ("Stockfish X, Threads 1, Hash 16, UCI_LimitStrength false, Skill Level 3, "
+                          "no book, 120 s + 1 s a game")
+    assert log.read_text().splitlines() == [
+        "uci", "setoption name Threads value 1", "setoption name Hash value 16",
+        "setoption name UCI_LimitStrength value false", "setoption name Skill Level value 3", "ucinewgame",
+        "isready", "position startpos", "go wtime 120000 btime 120000 winc 1000 binc 1000", "quit"]
+    e = engines.make_engine("stockfish:skill0:12+0.1")
+    assert (e.options["Skill Level"], e.seconds, e.increment) == ("0", 12, .1)
+
+
+def test_stockfish_is_set_and_timed_as_its_spec_says(tmp_path, monkeypatch):
+    """Without a Stockfish: what it is told, and that only its own thinking runs down its clock."""
+    log, ticks = fake_stockfish(tmp_path, monkeypatch), iter(range(0, 10**6, 5))
     monkeypatch.setattr(engines.time, "perf_counter", lambda: next(ticks) / 2)     # 2.5 s a look
     e = engines.make_engine("stockfish:2000")
     e.new_game(["e2e4", "e7e5"])
@@ -541,7 +580,8 @@ def test_a_stockfish_that_says_nothing_is_not_waited_for(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("spec", ["stockfish:1319", "stockfish:3191", "stockfish:", "stockfish:2000:10",
-                                  "stockfish:2000:0+1"])
+                                  "stockfish:2000:0+1", "stockfish:skill", "stockfish:skill20",
+                                  "stockfish:skill-1", "stockfish:skill3.5"])
 def test_stockfish_refuses_what_it_cannot_play(spec):
     with pytest.raises(ValueError):
         engines.make_engine(spec)
@@ -767,6 +807,7 @@ def test_the_result_tells_what_was_played(tmp_path):
     assert result["openings_sha256"] == hashlib.sha256(lines.read_bytes()).hexdigest()
     assert result["a_sha256"] == hashlib.sha256(b"as checked").hexdigest()
     assert result["b_sha256"] is None               # not a file
+    assert result["material_rule"] is True          # unless told otherwise
     assert json.loads((tmp_path / "out" / "result.json").read_text()) == result
 
 

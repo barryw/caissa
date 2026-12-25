@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
-from rating import by_pairs, expected, fit, own_rating, pairs_of, refuse_unlike  # noqa: E402
+from rating import by_pairs, expected, fit, level, own_rating, pairs_of, refuse_unlike  # noqa: E402
 
 
 def test_pairs_are_scored_from_our_side():
@@ -45,14 +45,21 @@ def result(**changed):
             "forfeits": {"a": none, "b": none}, **changed}
 
 
+def test_a_whole_level_counts_as_its_makers_measured_it():
+    assert [level({"b": b}) for b in ("stockfish:1800", "stockfish:2000:12+0.1", "stockfish:skill0",
+                                      "stockfish:skill3", "stockfish:skill4:12+0.1", "stockfish:skill19")] == [
+        1800, 2000, 1320.1, 1742.3, 1922.9, 3191.1]
+
+
 def test_levels_of_one_engine_and_one_stockfish_are_rated_together():
     refuse_unlike([result(), result(b="stockfish:2000")])
+    refuse_unlike([result(), result(b="stockfish:2000", material_rule=True)])      # older results do not say
     refuse_unlike([result(b="stockfish:1800:12+0.1"), result(b="stockfish:2000:12+0.1")])
 
 
 @pytest.mark.parametrize("changed, why", [
     ({"a": "colossus"}, "engine"), ({"a_sha256": "d"}, "engine"), ({"b_sha256": "t"}, "Stockfish"),
-    ({"b": "stockfish:2000:12+0.1"}, "time"), ({"void": True}, "void"),
+    ({"b": "stockfish:2000:12+0.1"}, "time"), ({"void": True}, "void"), ({"material_rule": False}, "material"),
     ({"forfeits": {"a": {"illegal": 0, "crash": 0}, "b": {"illegal": 0, "crash": 1}}}, "forfeit")])
 def test_what_cannot_be_rated_together_is_refused(changed, why):
     with pytest.raises(ValueError, match=why):

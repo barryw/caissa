@@ -2,7 +2,7 @@
 """Paired match: every opening is played twice with colours swapped.
 
     run_match.py A B --openings FILE --offset N --count N [--workers 8]
-                 [--sprt LO HI] [--out DIR]
+                 [--sprt LO HI] [--play-on] [--out DIR]
 
 Scores are from A's side. Engine specs: see engines.py. Writes games.pgn and
 result.json into DIR, which must not hold any yet. A crash (timeouts included) or
@@ -10,6 +10,9 @@ illegal move by either side is scored as a loss but makes the run invalid as
 evidence. If both sides count cycles and A used more than B over the match, the run is not at equal
 time. Exits 2 if the run is void, invalid or not at equal time. On an unexpected error it still
 writes the results so far, marked void, and then fails.
+
+A game ends as won when a side has been 500 centipawns of material ahead for 10 half-moves. With
+--play-on that rule is off: every game goes on to mate or to a draw.
 
 Pairs are scored in opening order, leaving out replaced openings, whatever order
 they finish in: otherwise quick games would decide the SPRT. Scoring stops at the
@@ -69,7 +72,8 @@ def game_end(board: chess.Board, streak: int) -> tuple[str, str] | None:
     return None
 
 
-def play_game(white, black, opening: list[str], fen: str | None = None) -> dict:
+def play_game(white, black, opening: list[str], fen: str | None = None,
+              by_material: bool = True) -> dict:
     """Play one game; raises Void if an engine that cannot lose by failure fails."""
     board = chess.Board(fen) if fen else chess.Board()
     for uci in opening:
@@ -109,7 +113,7 @@ def play_game(white, black, opening: list[str], fen: str | None = None) -> dict:
             if move not in board.legal_moves:
                 return forfeit(colour, "illegal", f"illegal move {move.uci()}")
             board.push(move)
-            balance = material(board)
+            balance = material(board) if by_material else 0
             if balance >= ADJUDICATE_CP:
                 streak = max(streak, 0) + 1
             elif balance <= -ADJUDICATE_CP:
@@ -158,11 +162,12 @@ def sprt(w, d, l, lo, hi, alpha=.05, beta=.05) -> str:
 
 
 _engines: tuple = ()
+_by_material = True
 
 
-def _init(make, a, b):
-    global _engines
-    _engines = (make(a), make(b))
+def _init(make, a, b, by_material):
+    global _engines, _by_material
+    _engines, _by_material = (make(a), make(b)), by_material
 
 
 def _pgn(game: dict, names: list[str], index: int, number: int, settings: list[str]) -> str:
@@ -182,7 +187,7 @@ def _play_pair(index: int, opening: list[str], names: tuple[str, str]) -> dict:
     try:
         for number, a_white in enumerate((True, False), 1):
             order = (0, 1) if a_white else (1, 0)
-            game = play_game(*(_engines[i] for i in order), opening)
+            game = play_game(*(_engines[i] for i in order), opening, by_material=_by_material)
             game["a_white"] = a_white
             if "forfeit" in game:
                 colour = game.pop("forfeit_colour")
@@ -238,7 +243,8 @@ def _sha256(path: str | Path | None) -> str | None:
 
 def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int,
               workers: int = 8, sprt_bounds=None, out: Path | None = None,
-              make=make_engine, openings_file: Path | None = None) -> dict:
+              make=make_engine, openings_file: Path | None = None,
+              by_material: bool = True) -> dict:
     if count < 1 or offset + count > len(openings):
         raise ValueError(f"need openings {offset}..{offset + count - 1}, "
                          f"file has {len(openings)}")
@@ -321,7 +327,7 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     # Nothing from here to the writing of result.json may raise. The first error
     # is kept, and raised at the end.
     try:
-        with pool_type(workers, initializer=_init, initargs=(make, a, b)) as pool:
+        with pool_type(workers, initializer=_init, initargs=(make, a, b, by_material)) as pool:
             try:
                 while True:
                     while queue and len(running) < workers and not (void or verdict or error):
@@ -376,6 +382,7 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
         "a_runner_sha256": runners[0], "b_runner_sha256": runners[1],
         "openings_file": str(openings_file) if openings_file else None,
         "openings_sha256": openings_hash,
+        "material_rule": by_material,
         "w": wdl[0], "d": wdl[1], "l": wdl[2],
         **score_stats(*wdl),
         "sprt": ("invalid" if spoiled else verdict or "continue") if sprt_bounds else None,
@@ -409,11 +416,12 @@ def main() -> None:
     p.add_argument("--count", type=int, required=True)
     p.add_argument("--workers", type=int, default=8, choices=range(1, 19))
     p.add_argument("--sprt", type=float, nargs=2, metavar=("LO", "HI"))
+    p.add_argument("--play-on", action="store_true")
     p.add_argument("--out", type=Path)
     args = p.parse_args()
     r = run_match(args.a, args.b, load_openings(args.openings), args.offset,
                   args.count, args.workers, args.sprt, args.out,
-                  openings_file=args.openings)
+                  openings_file=args.openings, by_material=not args.play_on)
     print(summary(r))
     forfeited = any(n for side in r["forfeits"].values() for n in side.values())
     sys.exit(2 if r["void"] or forfeited or r["equal_time"] is False else 0)

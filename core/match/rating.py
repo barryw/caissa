@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A rating on the scale of Stockfish's UCI_Elo, from matches against `stockfish:ELO`.
+"""A rating on the scale of Stockfish's UCI_Elo, from matches against `stockfish:ELO`
+or `stockfish:skillLEVEL`, which counts as its makers measured that level: MEASURED.
 
     rating.py DIR...        # each with the result.json of a match of the same engine
 
@@ -20,6 +21,10 @@ from pathlib import Path
 
 Z95 = 1.959964
 PER_ELO = math.log(10) / 400
+# "Skill Level" 0 to 19 in the table of https://github.com/vondele/Stockfish/commit/a08b8d4e9711c2, whose
+# error is 25 to 40 for each. UCI_Elo is a curve through these points.
+MEASURED = (1320.1, 1467.6, 1608.4, 1742.3, 1922.9, 2203.7, 2363.2, 2499.5, 2596.2, 2702.8,
+            2788.3, 2855.5, 2923.1, 2972.9, 3024.8, 3069.5, 3111.2, 3141.3, 3170.3, 3191.1)
 
 
 def expected(rating: float, opponent: float) -> float:
@@ -123,7 +128,8 @@ def refuse_unlike(results: list[dict]) -> None:
     """One rating needs one engine and one Stockfish at one time control, and sound matches."""
     for what, key in (("engine", lambda r: (r["a"], r["a_sha256"])),
                       ("Stockfish", lambda r: r["b_sha256"]),
-                      ("time control", lambda r: r["b"].split(":")[2:])):
+                      ("time control", lambda r: r["b"].split(":")[2:]),
+                      ("material rule", lambda r: r.get("material_rule", True))):
         if any(key(r) != key(results[0]) for r in results):
             raise ValueError(f"not matches of one {what}")
     for r in results:
@@ -133,8 +139,9 @@ def refuse_unlike(results: list[dict]) -> None:
             raise ValueError(f"forfeits: {r['a']} against {r['b']}")
 
 
-def level(result: dict) -> int:
-    return int(result["b"].split(":")[1])
+def level(result: dict) -> float:
+    strength = result["b"].split(":")[1]
+    return MEASURED[int(strength[5:])] if strength.startswith("skill") else int(strength)
 
 
 def main() -> None:

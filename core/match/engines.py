@@ -1,7 +1,8 @@
 """Engines the match runner can pit against each other.
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
-model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE] | stockfish:ELO[:SECONDS+INCREMENT]
+model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE] | stockfish:ELO[:SECONDS+INCREMENT] |
+stockfish:skillLEVEL[:SECONDS+INCREMENT]
 """
 from __future__ import annotations
 
@@ -254,7 +255,8 @@ class AsmEngine(ModelEngine):
 
 
 class StockfishEngine(ModelEngine):
-    """Stockfish at a set UCI_Elo, on a clock of its own. Cost is wall-clock ms.
+    """Stockfish at a set UCI_Elo, or at a whole "Skill Level" from 0 to 19 (skillLEVEL), on a clock
+    of its own. Cost is wall-clock ms.
 
     It picks its weaker move once depth 1 + int(level) is done, 4 to 7 plies at 1800 to 2400 and
     a matter of milliseconds; the rest of its time only fills its hash table. The answers have its
@@ -264,13 +266,17 @@ class StockfishEngine(ModelEngine):
 
     unit = "ms"
 
-    def __init__(self, elo: int, seconds: float = 120, increment: float = 1) -> None:
-        if not 1320 <= elo <= 3190:
-            raise ValueError(f"UCI_Elo goes from 1320 to 3190, not {elo}")
+    def __init__(self, strength: str, seconds: float = 120, increment: float = 1) -> None:
+        by_level = strength.startswith("skill")
+        number = int(strength.removeprefix("skill"))
+        lowest, highest = (0, 19) if by_level else (1320, 3190)
+        if not lowest <= number <= highest:
+            raise ValueError(f"{strength} is not from {lowest} to {highest}")
         if not seconds > 0:
             raise ValueError("no time on the clock")
-        super().__init__(STOCKFISH, 0, {"Threads": "1", "Hash": "16", "UCI_LimitStrength": "true",
-                                        "UCI_Elo": str(elo)})
+        super().__init__(STOCKFISH, 0, {"Threads": "1", "Hash": "16",
+                                        "UCI_LimitStrength": "false" if by_level else "true",
+                                        "Skill Level" if by_level else "UCI_Elo": str(number)})
         self.seconds, self.increment = seconds, increment
 
     def _until(self, word: str) -> tuple[str, str]:
@@ -346,7 +352,7 @@ def make_engine(spec: str) -> Engine:
         image, cycles = even.rsplit(":", 1)
         return AsmEngine(image, int(cycles), float(share) if uneven else None)
     if kind == "stockfish":
-        elo, _, control = rest.partition(":")
+        strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
-        return StockfishEngine(int(elo), float(seconds), float(increment))
+        return StockfishEngine(strength, float(seconds), float(increment))
     raise ValueError(f"unknown engine spec {spec!r}")
