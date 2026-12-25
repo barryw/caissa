@@ -76,7 +76,9 @@
 ; the callback and interrupts take comes on top. Until then it goes on, and for that there is no
 ; bound: a position can have many captures that turn out illegal. From the first instruction of a search it
 ; took 88,910 cycles at most in the positions tested first, but 275,000 in a valid one made for this and
-; 314,000 in one that no game reaches: see RESULTS.md.
+; 314,000 in one that no game reaches: see RESULTS.md. These are times without the book. If the host wants it, the
+; look into it comes first and adds up to 20,000 cycles: in other positions the most was 91,735 without and
+; 105,767 with it.
 ;
 ; The callback, if its address has a high byte, is called by JSR by search and take_back: when a search begins,
 ; and from the first instruction of either to its return at least every 50,000 cycles. It may change A, X, Y and

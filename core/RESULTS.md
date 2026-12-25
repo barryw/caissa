@@ -2693,3 +2693,61 @@ So the match is played with SHARE 0.897, U = 12,558,000 cycles. From the trials 
 **The test**: `core_sim --reports` now also has hosts that look every 1,009, 16,421 and 100,003 cycles, so many of each that one looks every 100 cycles; what each reads at a changed depth has to be what was there when that was written. The image of the match fails it, at 16,421 and at 100,003 cycles. Now 16,824,336 changed depths in `test-exact` are right. The suite has two positions more, in which a fall of the score by 31 to 40 decides: with 40 for 30 in the rule it fails now.
 
 **The match was played with `caed91651cd6...`, before this fix, and was not repeated.** 100 of its games, every 20th, were played again by the new image and rule, beside the model: of 5,880 searches of the uneven side 5,821 have the same move, score, nodes and depth, and only other cycles. 59 differ, none in move or depth, by 6 nodes at most: the core is some dozens of cycles later, and a stop by the clock falls on another step. No decision to stop or to go on came out differently, so the fault does not explain the result.
+
+## 2026-12-25: a header, two example hosts, and the core in VICE
+
+`6502/EMBEDDING.md` says how to put the core into a program; `6502/include/caissa_core.h`, `6502/host/example.c` and `example.bas` show it; `make hosts` puts them on a disk. No byte of the core changes: `core.bin` is still sha256 `42ea0bdf592d...`.
+
+**`test/vice_check.py`** starts both hosts from that disk in VICE 3.9 (x64sc), PAL and NTSC, and reads their results from memory; 15 to 17 seconds. **This is VICE only. Nothing was run on a real C64.**
+
+| | PAL | NTSC |
+|---|---|---|
+| `example.c`: 10 searches of 100 nodes, and one after three moves taken back | as the model | as the model |
+| search of 300 jiffies with a callback, from the position after 10 half-moves | 300 jiffies, 1,225 to 1,227 nodes | 300 jiffies, 1,250 nodes |
+| ... in the simulator, ended by the same call of the callback | the same move, score, nodes and depth | the same |
+| frames that the host's raster interrupt counted in it | 250 or 251 | 299 |
+| search ended by a key: a legal move, after the key | 0 or 1 jiffies | 0 jiffies |
+| `example.bas`: a search of 100 nodes | as the model | as the model |
+
+The host's zero page is the same after a search as before it, BASIC calculates after both programs, and the screen, its colours and the interrupt vector are as they were. The key is put into the KERNAL's buffer by VICE, not pressed on its keyboard.
+
+**Cycles of one search**, 100 nodes from the usual position, from the host's JSR to the RTS:
+
+| | PAL | NTSC |
+|---|---|---|
+| simulator | 323,918 | 323,918 |
+| VICE, screen and interrupts off, the table filled before `init` as in the simulator | **323,918** | **323,918** |
+| VICE, `example.bas`: screen on, the KERNAL's interrupt | 347,275 to 347,622, 7.3% more | 350,196 to 350,718, 8.2% more |
+| VICE, `example.c`: and an interrupt of its own | 349,305 to 349,651, 7.9% more | 352,432 to 352,709, 8.8% more |
+
+So the simulator counts as VICE does, and **with the screen on the same nodes take 7 to 9% more time than the simulator says**. The matches here count no cycles of the screen. The ranges are those of four to six runs: one search differs by some hundred cycles from run to run, for the interrupts fall elsewhere.
+A second game that begins with the same search took 340,182 cycles in place of 323,918, screen off: `init` marks the table as empty but leaves the old bytes, and they are the same positions. The answer is the same.
+
+**Faults planted** in copies, 12, all noticed: two changed bytes of the image, a byte of zero page not given back, 99 nodes for 100, a clock that stands still, frames not counted, a key that calls nothing, an interrupt that uses the core's zero page, two moves taken back for three, colours not restored, 50 nodes in BASIC, and a wrong place in the header, which does not compile. The lost colours were missed at first, because the whole screen had one colour; the check now gives it several.
+
+**Saving a game**: with `core.bin` copied afresh over the image before every call, and only working memory, table, log, the host's own fields and the four bytes from PARAMETERS+32 on kept, 180 searches in `--compare` and 20 games of `--games` came out the same to the cycle (21,820 calls). So the image need not be saved. Done once, by hand, in a copy.
+
+**What the core writes in its image**, as seen by the simulator over 120 searches, the host tests and 10 games: the parameter block, operands of its own instructions, 60 bytes, and the 128 bytes of ROW_LOW at BASE + `$3800`. It cannot run from ROM.
+
+**The rule for uneven time** is in `EMBEDDING.md` as C for a host. That text, put in the place of `says_stop` in a copy of the simulator, decided as the model in 180 positions of `--reports`, with the same counts as the original.
+
+### Depth at the usual times
+
+Image `110c19c6539c...`, 200 positions of games, simulator, a second being 985,248 cycles, the cycles of the screen not counted:
+
+| Time | Nodes | Depth | 5% to 95% |
+|---|---|---|---|
+| 5 s | 1,453 | 4 | 2 to 6 |
+| 30 s | 8,338 | 5 | 4 to 8 |
+| 60 s | 16,542 | 6 | 5 to 8 |
+| 120 s | 32,620 | 7 | 5 to 9 |
+
+And the time that a search to a small depth takes, for beginners' levels, 1,000 positions of games, each from an empty table, image `42ea0bdf592d...`, otherwise as above. How strong such levels are was not measured.
+
+| Depth | Nodes, median and most | Seconds, median | 95% | Most |
+|---|---|---|---|---|
+| 1 | 44, 574 | 0.17 | 0.76 | 2.98 |
+| 2 | 233, 2,086 | 0.82 | 2.74 | 9.51 |
+| 3 | 611, 8,479 | 2.09 | 6.42 | 35.45 |
+| 4 | 1,590, 19,193 | 5.38 | 19.08 | 69.95 |
+| 5 | 4,032, 85,265 | 13.67 | 53.47 | 238.83 |
