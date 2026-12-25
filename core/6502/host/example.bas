@@ -5,7 +5,9 @@
 50 for i=1 to 18:poke p+i,0:next:rem no limits, no callback, no log
 60 sys b:rem init
 70 poke p+8,100:rem at most 100 nodes
+75 poke 792,193:rem run/stop+restore must not leave the core half-way
 80 sys b+21:rem search
+85 poke 792,71:rem as it was
 90 if peek(p)<>0 then print"status"peek(p):end
 100 f=peek(p+19):t=peek(p+20):rem from and to: 16*rank+file
 110 m$=chr$(65+(f and 7))+chr$(49+int(f/16))

@@ -75,7 +75,7 @@ struct caissa_params {
     uint16_t best;                  /* 0 if there is no legal move */
     int16_t score;                  /* for the side to move */
     uint32_t nodes_done;
-    uint8_t depth_done;             /* 0 while the three before it are being written */
+    uint8_t depth_done;             /* while a search runs, 0: leave the three before it alone */
     uint8_t game_state;
     uint8_t count;                  /* of the legal moves, */
     const uint16_t *list;           /*   which are there until the next call */

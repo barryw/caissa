@@ -76,7 +76,7 @@ A game is: `init`; then for each half-move `make` with the move of the player, o
 | 19 | `best` | 2 | core | the move; 0 if there is no legal one |
 | 21 | `score` | 2 | core | signed, about hundredths of a pawn, for the side to move |
 | 23 | `nodes_done` | 4 | core | positions searched |
-| 27 | `depth_done` | 1 | core | depth completed; 0 while the three before it are being written |
+| 27 | `depth_done` | 1 | core | depth completed. While a search runs, 0 means: leave the three before it alone |
 | 28 | `game_state` | 1 | core | by `legal` and `state` |
 | 29 | `count` | 1 | core | number of legal moves |
 | 30 | `list` | 2 | core | their address; there until the next call |
@@ -115,7 +115,7 @@ In a draw from 4 on the core plays on if you ask it to.
 
 ## Positions
 
-`set_fen` takes a FEN in **ASCII** that ends with a 0 byte, 255 characters at most. White's pieces are the codes `$41` to `$5A`, which the C64's keyboard gives without SHIFT. Black's are `$61` to `$7A`; the letters typed with SHIFT are `$C1` to `$DA`, so subtract `$60`.
+`set_fen` takes a FEN in **ASCII** that ends with a 0 byte, 255 characters at most. White's pieces are the codes `$41` to `$5A`, which the C64's keyboard gives without SHIFT. Black's are `$61` to `$7A`; the letters typed with SHIFT are `$C1` to `$DA`, so subtract `$60`. The side to move, `w` or `b`, and the file of an en passant square are small letters too. All six fields must be there, the two numbers at the end as well: `... w KQkq - 0 1`.
 
 `set_board` takes 70 bytes: 64 pieces from a8 to h8, then the ranks below, down to h1. Each is 0 or 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king, and 8 more for Black. Then come the side to move (0 White); the castling rights (bit 0 White short, 1 White long, 2 and 3 the same for Black); the square an en passant capture goes to, or `$FF`; the half-moves since a capture or pawn move; the number of the move, 2 bytes.
 
@@ -146,6 +146,7 @@ What your interrupts, the callback and the screen take comes on top of all these
 
 While a call runs, `$02` to `$5A` belong to the core. **An interrupt and the callback must use nothing there.** Everything else in the zero page stays yours.
 
+- **RUN/STOP with RESTORE** makes the KERNAL go to BASIC at once, also in the middle of a call. The core's bytes are then in `$02` to `$5A`, and those of BASIC or of your program are lost. RESTORE comes by the vector at `$0318`, and `SEI` does not hold it off. Point that to an `RTI` while calls run, and put the old address back at the end, as `example.c` does. In BASIC `POKE 792,193` does it, for there is an `RTI` at `$FEC1` of the KERNAL, and `POKE 792,71` undoes it (KERNAL 901227-03). If RUN/STOP is down when the call returns, BASIC breaks off before that second POKE, and RESTORE stays off until you type it. During a call RESTORE alone and RUN/STOP alone do no harm.
 - **The KERNAL's interrupt** may go on: its variables begin at `$90`. If you move the zero page, keep it below that: ZP from `$02` to `$37`.
 - **A C compiler works in the zero page too.** Compiled code is fine before and after a call, but not during one. So write the callback and interrupts in assembly, as `example.c` does, or build an image with a ZP that your compiler leaves alone. The second was not tried here.
 - **Compilers may put variables there.** llvm-mos does, unless you give it `-mlto-zp=0`. A log, a FEN or a counter of your interrupt that lands in the core's bytes is lost.
@@ -194,7 +195,10 @@ At such a level the core always answers the same game with the same moves. `node
 
 After each iteration, that is each depth completed, `best`, `score`, `nodes_done` and `depth_done` hold what the search would answer if it ended there. An interrupt may read them, for example to show the move it thinks of.
 
-- **If `depth_done` is 0, leave the others alone**: there is none yet, or they are being written. If it is not 0, all four belong together.
+- **While the search runs, if `depth_done` is 0, leave the others alone**: there is none yet, or they are being written. If it is not 0, all four belong together.
+- **After it has returned with status 0 all four are the final answer, whatever `depth_done` is.** It is 0 if the search ended before its first iteration did: with 10 nodes from the usual position the answer is g1f3, score 27, depth 0. `best` is 0 only if there is no legal move.
+- The final answer may have a better move than the last report, with the same depth. So play `best` as it is after the return, not what you saw before.
+- A move from the opening book comes with score, nodes and depth 0. That score is no evaluation, so do not show it as one; `nodes_done` = 0 with a move in `best` is how to tell.
 - **Write 0 to `depth_done` before you call `search`** if an interrupt goes by it. In the first 2,100 cycles the depth of the search before is still there.
 - `trouble` is not 0 while the score is falling: at that depth no move has yet reached the score expected. It is 0 when no search runs.
 
@@ -268,7 +272,23 @@ makes `core.bin` and `core.sym` in `core/build/mine`. It needs llvm-mos (`MOS=` 
 | `BOOK` | 0 | 1 adds an opening book, 2,047 bytes. It has one answer for each position, so it brings no variety, and in the match played for it it brought no strength |
 | `STORAGE_MOVES` | 448 | leave it |
 
-The image counts with room to grow, 22,528 bytes, or 24,576 with the book, and must end below `$A000`. WORK and TT may also lie at `$C000` to `$CFFF`. From BASE `0x4000` on you have to give WORK. The linker refuses whatever overlaps or lies under ROM or I/O.
+The image counts with room to grow, 22,528 bytes, or 24,576 with the book, and must end below `$A000`. WORK and TT may also lie at `$C000` to `$CFFF`. The linker refuses whatever overlaps or lies under ROM or I/O.
+
+**With the defaults of WORK and TT only a low BASE fits**, for all three lie one after the other below `$A000`. With the book it is the same, but for the last line:
+
+| `BASE` up to | |
+|---|---|
+| `0x2000` | nothing to give |
+| `0x2800` | with `TT_KB=2` |
+| `0x3000` | with `TT_KB=0`, or if you give TT, for example `TT=0xC000` |
+| `0x4800`, with the book `0x4000` | if you give WORK and TT; WORK alone is enough with `TT_KB=0` |
+
+There is room for only one of WORK and a table of 4 KB at `$C000`. These work:
+
+    make -C core core-image IMAGE=build/mine BASE=0x3000 TT=0xC000 BOOK=1
+    make -C core core-image IMAGE=build/mine BASE=0x4000 WORK=0x3000 TT=0xC000 BOOK=1
+
+The second is image `$4000` to `$9FFF`, working memory `$3000` to `$3FFF`, table `$C000` to `$CFFF`, so `$0801` to `$2FFF` is your program's.
 
 In C define `CAISSA_BASE` as your BASE before you include the header. The example hosts are for the default addresses.
 

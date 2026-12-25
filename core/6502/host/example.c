@@ -29,12 +29,14 @@
 #define CURSOR_ROW    (*(volatile uint8_t *)0xD6)
 #define CURSOR_COLUMN (*(volatile uint8_t *)0xD3)
 #define IRQ      (*(volatile uint16_t *)0x0314)
+#define NMI      (*(volatile uint16_t *)0x0318)
 
 /* What runs while the core does: in assembly, and without the zero page that the core uses. Its variables are here,
  * so that the compiler does not place them. The clock of the KERNAL, $A0 to $A2, is not the core's. */
 extern volatile uint16_t frames, calls, old_irq;
 extern volatile uint8_t stop_on_key, stopped_at;
 void frame(void);
+void nothing(void);
 void tell_time(void);
 
 #define TEXT_OF(x) #x
@@ -50,7 +52,7 @@ __asm__(
 
     /* The interrupt, by way of $0314: the KERNAL has saved A, X and Y. */
     "        .section .text.interrupt,\"ax\"\n"
-    "        .globl frame, tell_time\n"
+    "        .globl frame, nothing, tell_time\n"
     "frame:  lda 0xD019\n"
     "        and #1\n"
     "        beq 2f\n"                          /* not the screen's */
@@ -69,6 +71,10 @@ __asm__(
     "        jsr " TEXT(CAISSA_BASE) "+" TEXT(CAISSA_STOP) "\n"
     "3:      jmp 0xEA81\n"                      /* registers back, and RTI */
     "2:      jmp (old_irq)\n"
+
+    /* RESTORE, by way of $0318, with nothing saved yet. The KERNAL would go to BASIC if RUN/STOP is held too, in
+     * the middle of a call, with the core's bytes in the zero page. */
+    "nothing: rti\n"
 
     /* The callback: the time in X and Y, and A = 0, go on. The clock may go on between two reads. */
     "tell_time:\n"
@@ -93,9 +99,12 @@ __attribute__((used)) volatile struct {
 
 static uint16_t game[HALF_MOVES];               /* the log */
 static uint8_t old_screen[1000], old_colours[1000];
+static uint16_t old_nmi;
 
-static void start_counting_frames(void)
+static void take_interrupts(void)
 {
+    old_nmi = NMI;
+    NMI = (uint16_t)nothing;
     old_irq = IRQ;
     __asm__ volatile("sei");
     IRQ = (uint16_t)frame;
@@ -106,13 +115,14 @@ static void start_counting_frames(void)
     __asm__ volatile("cli");
 }
 
-static void stop_counting_frames(void)
+static void give_interrupts_back(void)
 {
     __asm__ volatile("sei");
     VIC.imr = 0;
     VIC.irr = 1;
     IRQ = old_irq;
     __asm__ volatile("cli");
+    NMI = old_nmi;
 }
 
 /* Neither the interrupt nor the clock may change it half-way. */
@@ -190,6 +200,16 @@ static uint16_t show(void)
     return r->move;
 }
 
+/* Every call may refuse. Then nothing after it makes sense: run ends, and main leaves as always. */
+static uint8_t refused(uint8_t status)
+{
+    if (status == CAISSA_DONE) return 0;
+    print("the core refuses: status ");
+    print_number(status);
+    putchar('\n');
+    return 1;
+}
+
 static void set_limits(uint16_t time, uint32_t nodes, uint8_t depth)
 {
     CAISSA->jiffies = time;
@@ -201,25 +221,26 @@ static void set_limits(uint16_t time, uint32_t nodes, uint8_t depth)
 static void run(void)
 {
     uint16_t began, first;
+    uint8_t status;
 
     CAISSA->flags = 0;
     CAISSA->log = game;
     CAISSA->log_max = HALF_MOVES;
-    caissa_init();
+    if (refused(caissa_init())) return;
 
     puts("move, score, nodes, depth");
     set_limits(0, NODES, 0);
     for (uint8_t i = 0; i < HALF_MOVES; i++) {
-        caissa_search();
+        if (refused(caissa_search())) return;
         print_number(i + 1);
         print(". ");
-        caissa_make(show());
+        if (refused(caissa_make(show()))) return;
     }
 
     set_limits(TIME, 0, 0);
     began = jiffies();
     first = read_word(&frames);
-    caissa_search();
+    if (refused(caissa_search())) return;
     report.jiffies = jiffies() - began;
     report.frames = read_word(&frames) - first;
     report.calls = read_word(&calls);
@@ -234,19 +255,21 @@ static void run(void)
     CAISSA->depth_done = 0;                     /* so that who looks at it never sees that of the search before */
     KEYS = 0;
     stop_on_key = 1;
-    caissa_search();
+    status = caissa_search();
     report.late = (uint8_t)(JIFFY - stopped_at);
     /* A key that comes now must not end the next search. */
     stop_on_key = 0;
     CAISSA->stopped = 0;
     KEYS = 0;
+    if (refused(status)) return;
     show();
 
-    for (uint8_t i = 0; i < TAKEN_BACK; i++) caissa_take_back();
+    for (uint8_t i = 0; i < TAKEN_BACK; i++)
+        if (refused(caissa_take_back())) return;
     print_number(TAKEN_BACK);
     print(" taken back: ");
     set_limits(0, NODES, 0);
-    caissa_search();
+    if (refused(caissa_search())) return;
     show();
 }
 
@@ -269,9 +292,9 @@ int main(void)
     row = CURSOR_ROW;
     column = CURSOR_COLUMN;
     putchar(147);                               /* clears the screen */
-    start_counting_frames();
+    take_interrupts();
     run();
-    stop_counting_frames();
+    give_interrupts_back();
     puts("press a key to leave");
     wait_for_key();
     memcpy(SCREEN, old_screen, sizeof old_screen);

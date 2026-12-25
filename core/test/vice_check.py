@@ -71,7 +71,7 @@ class Vice:
         for end in (signal.SIGTERM, signal.SIGKILL):
             try:
                 os.killpg(self.process.pid, end)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):       # macOS says this of a group that has ended
                 break
             time.sleep(1)
         self.process.wait(20)
@@ -116,7 +116,8 @@ class Vice:
         end = time.monotonic() + LIMIT
         while not true():
             assert self.process.poll() is None, "VICE is gone"
-            assert time.monotonic() < end, f"{what} does not come:\n" + "\n".join(self.screen())
+            shown = "\n".join(self.screen())
+            assert time.monotonic() < end and "THE CORE REFUSES" not in shown, f"{what} does not come:\n{shown}"
             self.monitor.resume()
             time.sleep(0.05)
             self.monitor.sync_prompt()
@@ -181,7 +182,7 @@ def check_c(x64sc, model, directory):
         vice.monitor.cmd(f"> {COLOURS + 40:04x} 02 05 07")          # or all of it has one colour
         text, colours = vice.screen(), vice.colours()
         assert colours[40:43] == b"\2\5\7"
-        interrupt = vice.word(0x0314)
+        vectors = vice.read(0x0314, 6)              # IRQ, BRK, NMI
         cycles = vice.time_search()
         vice.wait_for_text("PRESS A KEY TO END THE SEARCH")
         # In the middle of it, as the reports show.
@@ -198,7 +199,7 @@ def check_c(x64sc, model, directory):
         vice.type("x")
         vice.wait_for("the end", lambda: vice.screen().count("READY.") > text.count("READY."))
         left, left_colours = vice.screen(), vice.colours()
-        assert vice.word(0x0314) == interrupt, "the interrupt is still the host's"
+        assert vice.read(0x0314, 6) == vectors, "a vector is still the host's"
         vice.basic_works()
     finally:
         vice.close()
@@ -246,6 +247,7 @@ def check_basic(x64sc, model, directory):
         vice.wait_for("the end", lambda: vice.screen().count("READY.") == 3)     # of LOAD too
         found = RESULT.unpack(vice.read(BEST, RESULT.size))
         shown = vice.screen()
+        assert vice.word(0x0318) == 0xFE47, "RESTORE is still off"
         vice.basic_works()
         # The same search with no screen and no interrupt: nothing but the core takes cycles. Before init the table is
         # filled as the simulator's is, for init leaves old bytes there, and the time depends on them.
