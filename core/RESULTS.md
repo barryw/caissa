@@ -2636,7 +2636,7 @@ Corrected by the review: this entry named only the second read, and `core_sim` l
 | the same with a callback | 3,680.3 | 3,680.4 |
 | cycles added to one of these searches | | mean 583, most 1,305 |
 
-No routine takes a cycle more in a node: the code from `count_node` to `search_end` is at the same addresses as before. The 0.1 is the reports, about 150 cycles each. `core.bin` as built by default is now sha256 `caed91651cd6...`.
+No routine takes a cycle more in a node: the code from `count_node` to `search_end` is at the same addresses as before. The 0.1 is the reports, about 140 cycles each: that is over 1,500 cycles in a search of more than ten iterations, as in bare endings. `core.bin` as built by default is now sha256 `caed91651cd6...`.
 A first version in one piece moved the search by 35 bytes and cost 2 cycles a node, by branches that then crossed a page; so most of `report` lies behind the search.
 
 **The rule** is `says_stop` in `6502/sim/core_sim.c`, the model's with time for nodes: usual time U, stop after an iteration from U/2 on if the best move has stayed for two iterations; up to 2U when it has changed, the score fell by over 30, or TROUBLE is set. It is off by default; `go uneven U` turns it on. It is asked at every interrupt of the host, one each 16,421 cycles, which takes 150 cycles more for it, and these count. As with even time, stop is called 100,000 cycles before a limit, and one interrupt more, so that no move is over 2U. The runner's spec is `asm:IMAGE:14000000:uneven:SHARE`, U = SHARE x 14,000,000. The runner takes up to 18 workers now.
@@ -2659,3 +2659,19 @@ A first version in one piece moved the search by 35 bytes and cost 2 cycles a no
 | 0.897 | 13,686,558 | 13,896,562 | 0.9849, stands | +242 =127 -231, 50.9% (47.4% to 54.4%) |
 
 So the match is played with SHARE 0.897, U = 12,558,000 cycles. From the trials it takes about 40 minutes.
+
+**The match**, played once, 2026-12-25, 39 minutes, openings 300 to 1,299, `core.bin` `caed91651cd6...` on both sides, 2,000 games: **+862 =414 -724, 53.45% (51.51% to 55.39% by pairs; Wilson 51.3% to 55.6%), +24 Elo (+10 to +38).** No opening replaced, no crash, no illegal move.
+
+| | Uneven, SHARE 0.897 | Even |
+|---|---|---|
+| cycles in all | 1,564,148,326,420 | 1,591,540,125,249 |
+| cycles a move: mean | 13,658,179 | 13,896,151 |
+| median, 5% and 95% | 12,451,262; 6,785,428 and 25,014,252 | 13,904,199; 13,902,993 and 13,906,316 |
+| most | 25,031,966 of 25,116,000 | 13,922,103 of 14,000,000 |
+| nodes a move, depth, means | 3,850, 4.90 | 3,963, 4.87 |
+| as White | +440 =207 -353 | +371 =207 -422 |
+
+- The uneven side used 1.7% less time in all, so the match is at equal time by the rule, and a little to its disadvantage.
+- It agrees with the +19 of the model, whose interval of 50.5% to 54.8% holds it. The trials, on other openings, had 52.3% and 50.9%, which is less but within their intervals. They are not added in: SHARE was chosen after them.
+- 100 of the games, every 20th, were played again by `core_sim --beside`: 5,880 searches of the uneven side with the recorded answers to the cycle, each of them the model's search left at that point.
+- It is measured against itself only. Against other engines the gain may differ. And a move may take up to 25 million cycles, 25 s, where the even side takes 14.
