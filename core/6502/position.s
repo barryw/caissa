@@ -185,12 +185,10 @@ shift:
         sta to_row+1
         sta to_row_2+1
         lda ROW_LOW,x
-        eor own_view
         sta from_row
         eor views_differ
         sta from_row_2
         lda ROW_LOW,y
-        eor own_view
         sta to_row
         eor views_differ
         sta to_row_2
@@ -304,7 +302,7 @@ castle_rook:
         asl
         adc #<CASTLE_ROWS               ; they begin at a multiple of 64
         sta to_row
-        ldx views_differ                ; own_view is 0: a king that castles stood on e1 before
+        ldx views_differ                ; the king's own side sees the files as they are
         beq 2f
         ora #0x20
 2:      sta to_row_2
@@ -393,12 +391,12 @@ captured:
         adc ROW_PAGE,y
         sta cap_row+1
         lda ROW_LOW,y
-        ora #8
-        eor own_view
-        sta cap_row
-        eor views_differ
-        sbc #15                         ; 16, for the carry is clear
+        sbc #7                          ; 8, for the carry is clear
         sta cap_row_2
+        lda ROW_LOW,y
+        ora #8
+        eor views_differ
+        sta cap_row
         lda cap_row+1
         sbc #0
         sta cap_row_2+1
@@ -599,19 +597,17 @@ key_piece:
         tay
         rts
 
-; The same as set_row for to_row or from_row in X, as the side to move sees the files, and for the
-; one of to_row_2 and from_row_2 that belongs to it, as the other side does.
+; The same as set_row for to_row or from_row in X, and as the other side sees the files for the one
+; of to_row_2 and from_row_2 that belongs to it.
 set_rows:
         jsr set_row
-        eor own_view
-        sta 0,x
         eor views_differ
         sta to_row_2-to_row,x
         lda 1,x
         sta to_row_2-to_row+1,x
         rts
 
-; Writes the address of a row to the zero-page word X, with the files as they are. In: A = type,
+; Writes the address of a row to the zero-page word X, as its own side sees the files. In: A = type,
 ; Y = square, plus 8 for Black. Out: A = its low byte. Keeps X, Y.
 set_row:
         asl
@@ -754,9 +750,6 @@ unmake:
         lda side
         eor #BLACK
         sta side
-        lda own_view                    ; the other side's
-        eor views_differ
-        sta own_view
         lda undo_castle,x
         sta castle
         lda undo_ep,x
@@ -915,9 +908,6 @@ unmake_null:
         lda side
         eor #BLACK
         sta side
-        lda own_view                    ; the other side's
-        eor views_differ
-        sta own_view
         lda undo_ep,x
         sta ep
         lda log_top

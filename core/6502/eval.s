@@ -21,8 +21,9 @@
 ; LOG_START that is before acc_log, up to undo_ep, which make reads later.
 ;
 ; A side sees the files of the board exchanged if its king was on a to d when eval_reset last ran.
-; A king that moves later changes nothing. own_view is for the side to move, so each move, pass
-; and undo exchanges it with views_differ.
+; A king that moves later changes nothing. For a piece's own side the view is in ROW_LOW, the low
+; bytes of the rows' addresses, a table that eval_reset writes over the one of the image; views_differ, to be
+; exchanged with that byte, gives the view of the other side.
 ;
 ; Low bytes are kept for plies below DEEP_PLY, and the log has an end. A move or pass that would
 ; go beyond either makes the position deep: log_top is DEEP until that move is taken back, and
@@ -77,9 +78,6 @@
 
         .macro next_ply
         inc ply
-        lda own_view                    ; the other side's
-        eor views_differ
-        sta own_view
         lda side
         eor #BLACK
         sta side
@@ -328,6 +326,7 @@ pass_views:
         .set colour, scratch+2
         .set view, scratch+4            ; the side whose units are added to
         .set score, scratch+4           ; 2 bytes
+        .set views, scratch             ; White's, and at BLACK his
 
 ; Adds half a row, from Y on, to one page of low bytes. The carry is clear.
         .macro half page
@@ -345,7 +344,7 @@ kept_\@:
         bpl half_\@                       ; 8 rows, up to 0x80
         .endm
 
-; 0 if the king on square A is on e to h, else 0x70. Out: the carry is clear in the first case.
+; 0 if the king on square A is on e to h, else 0x70.
         .macro view_of_king
         and #4
         clc
@@ -369,18 +368,36 @@ eval_reset:
         bpl 1b
         lda #LOG_START
         sta log_top
-        lda list_sq+BLACK_LIST          ; the king is the first in a list
+        lda list_sq                     ; the king is the first in a list
         view_of_king
-        tax
-        lda list_sq
+        sta views
+        lda list_sq+BLACK_LIST
         view_of_king
-        sta own_view
-        stx views_differ
-        eor views_differ
-        ldy side
-        beq 2f
-        stx own_view
-2:      sta views_differ
+        sta views+BLACK
+        eor views
+        sta views_differ
+        ldx #0x1F
+2:      txa                             ; ROW_LOW: the file in bits 4 to 6, and in bit 7 the lowest of the
+        and #BLACK                      ;   rank as the piece's side sees it
+        tay
+        txa
+        asl
+        asl
+        asl
+        and #0x80
+        sta kept
+        txa
+        asl
+        asl
+        asl
+        asl
+        eor kept
+        eor views,y
+        .irp ranks, 0,0x20,0x40,0x60
+        sta ROW_LOW+\ranks,x
+        .endr
+        dex
+        bpl 2b
         jsr evaluate_known
         ldx #0
 
@@ -415,13 +432,15 @@ rebuild:
         and #7
         ldx #pointer
         jsr set_row                     ; clears the carry, which SBX does too
-        lda pointer
-        eor own_view
-        sta pointer
         lda side
         sta view
         eor colour                      ; the row's first half is for its own side
         tay
+        beq 7f
+        lda pointer                     ; and the piece is of the other
+        eor views_differ
+        sta pointer
+7:      clc
         half acc_own
         lda pointer
         eor views_differ

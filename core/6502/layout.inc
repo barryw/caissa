@@ -65,9 +65,7 @@
         .set zp_next, ZP
         zp acc_high, 16         ; high bytes of the accumulators of the position on the board:
                                 ;   8 units as White sees it, 8 as Black. See eval.s
-; How the sides see the files, as eval_reset found their kings: 0x70, to be exchanged with ROW_LOW, or 0.
-        zp own_view, 1          ; the side to move
-        zp views_differ, 1      ; and the other one, exchanged with own_view
+        zp views_differ, 1      ; 0x70 if one side sees the files exchanged and the other does not, else 0
         zp log_top, 1           ; next entry of acc_log; bit 7 set: see eval.s
         zp side, 1              ; to move: 0 White, 8 Black
         zp castle, 1

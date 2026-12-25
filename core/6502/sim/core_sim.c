@@ -152,6 +152,7 @@ static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
         if (!is_answer(address - image_start)) fail("a write to %s from %s", place(address), place(c->pc));
     }
     else if (address >= image_start && address < image_end) patched[address] = !put_back(address);
+    else if (address >= at.ROW_LOW && address < at.ROW_LOW + 128) patched[address] = true;
     else if (address >> 8 != 1) fail("a write to %s from %s", place(address), place(c->pc));
     c->mem[address] = value;
 }
@@ -443,7 +444,7 @@ static void spoil(const Position *p)
 
     memcpy(kept, &cpu.mem[at.history], sizeof kept);
     memset(&cpu.mem[at.work], fill, at.work_end - at.work);
-    for (int i = image_start; i < image_end; i++) if (patched[i]) cpu.mem[i] = fill;
+    for (int i = 0; i < 65536; i++) if (patched[i]) cpu.mem[i] = fill;
     memcpy(&cpu.mem[at.history], kept, sizeof kept);
     cpu.mem[at.other_search] = other;
     exchange();
@@ -839,7 +840,7 @@ static void spoil_evaluation(uint8_t log_top)
     for (int i = 0; i < symbol("LOG_SIZE"); i++) cpu.mem[symbol("acc_log") + i] = chance(256);
     for (int i = 0; i < plies; i++) cpu.mem[symbol("log_base") + i] = chance(256);
     cpu.mem[at.deep_from] = chance(256);
-    for (int i = image_start; i < image_end; i++) if (patched[i]) cpu.mem[i] = chance(256);
+    for (int i = 0; i < 65536; i++) if (patched[i]) cpu.mem[i] = chance(256);
 }
 
 /* The first move after a position is set up, with an en passant capture that is not played: the state is

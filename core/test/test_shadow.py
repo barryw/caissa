@@ -419,18 +419,17 @@ STATE_FAULTS = [
      "in nodes+0"),
     # How the sides see the files. The view stays that of the root when a king crosses the middle.
     ("position.s", "        lda #KING_QUIET\n", "        lda mv_to\n        and #4\n        eor #4\n        beq 9f\n"
-     "        lda #0x70\n9:      sta own_view\n        lda #KING_QUIET\n", "make is wrong"),
+     "        lda #0x70\n9:      sta views_differ\n        lda #KING_QUIET\n", "make is wrong"),
     ("position.s", "        ora #0x20\n", "", "1[gc]1: unit+|8[gc]8: unit+"),       # castling
     ("position.s", "        eor views_differ\n        sta to_row_2-to_row,x\n", "        sta to_row_2-to_row,x\n",
      "[a-h][18][qrbn]: unit+"),             # promotions
     ("position.s", "        eor #0x10+BLACK\n", "        eor #0x10+BLACK\n        ldx to_row\n        stx to_row_2\n",
      "[ce]5d6: unit+|[ce]4d3: unit+"),      # en passant
-    ("position.s", "        eor views_differ\n        sbc #15 ", "        sbc #15 ", "unit+"),       # the piece taken
-    ("position.s", "        lda own_view                    ; the other side's\n        eor views_differ\n"
-     "        sta own_view\n        lda undo_ep,x\n", "        lda undo_ep,x\n", "unmake_null is wrong"),
-    ("eval.s", "        jmp next_position\n", "        jsr next_position\n        eor views_differ\n"
-     "        lda own_view\n        eor views_differ\n        sta own_view\n        rts\n", "make_null is wrong"),
-    ("eval.s", "        beq 2f\n        stx own_view\n", "        jmp 2f\n", "eval_reset is wrong"),
+    ("position.s", "        eor views_differ\n        sta cap_row\n", "        sta cap_row\n", "unit+"),       # the piece taken
+    ("eval.s", "        lda pointer                     ; and the piece is of the other\n        eor views_differ\n",
+     "        lda pointer\n", "eval_reset is wrong"),
+    ("eval.s", "        lda list_sq+BLACK_LIST\n        view_of_king\n", "        lda list_sq\n        view_of_king\n",
+     "eval_reset is wrong"),
 ]
 GAME_FAULTS = [                             # noticed in random games
     ("position.s", "        inc fullmove\n", "", "fullmove+0"),
