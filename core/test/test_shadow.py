@@ -337,20 +337,21 @@ FAULTS = [
 
 
 def with_faults(image, where, positions, nodes, file, changes, *arguments):
-    """What shadow says of the core with each of these changes, old and new text, to a file. It searches
+    """What shadow says of the core with each of these changes, old and new text once or more, to a file. It searches
     the positions, or without them plays as many games as nodes says, or does what arguments say."""
     (where / "positions").write_text("\n".join(positions or ()) + "\n")
 
     def run(i):
-        old, new = changes[i]
         source, built = where / f"source{i}", where / f"built{i}"
         shutil.copytree(CORE / "6502", source)
         built.mkdir()
         for name in ("gen_tables", "tables.s", "constants.inc"):
             shutil.copy2(image.parent / name, built)
         text = (source / file).read_text()
-        assert text.count(old) == 1, old
-        (source / file).write_text(text.replace(old, new))
+        for old, new in zip(changes[i][::2], changes[i][1::2]):
+            assert text.count(old) == 1, old
+            text = text.replace(old, new)
+        (source / file).write_text(text)
         link = (source / "link.ld").read_text()     # a fault may move what must not cross a page
         (source / "link.ld").write_text(re.sub(r'ASSERT\(.*"\w+ crosses a page: slower, move it"\)', "", link))
         made = make("core-image", f"ASM={source}", f"IMAGE={built}")
@@ -416,8 +417,6 @@ STATE_FAULTS = [
      "        lda log_top\n        bmi", "unmake is wrong"),
     ("position.s", "        bpl make_ep\n", "        bpl make_ep\n        stx nodes\n",
      "in nodes+0"),
-    ("eval.s", "        bpl 2f\n1:      jmp update_deep\n", "        bne 2f\n1:      jmp update_deep\n",
-     "unit+"),                              # goes on with a full log
     # How the sides see the files. The view stays that of the root when a king crosses the middle.
     ("position.s", "        lda #KING_QUIET\n", "        lda mv_to\n        and #4\n        eor #4\n        beq 9f\n"
      "        lda #0x70\n9:      sta own_view\n        lda #KING_QUIET\n", "make is wrong"),
@@ -454,14 +453,14 @@ GAME_FAULTS = [                             # noticed in random games
     ("eval.s", "        jsr patch_all\n        lda score\n", "        lda score\n",
      "evaluate_net is wrong"),
     ("eval.s", "4:      pla\n        sta acc_high,x\n", "4:      pla\n", "evaluate_net is wrong"),
-    ("eval.s", "        sec\n        terms black, 1, 1\n", "        clc\n        terms black, 1, 1\n",
+    ("eval.s", "        sec\n        terms black, 1\n", "        clc\n        terms black, 1\n",
      "score "),
 ]
 
 
 def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
     for i, (file, all_faults, positions, number) in enumerate((
-            ("position.s", STATE_FAULTS, RARE_LINES, 50), ("eval.s", STATE_FAULTS, RARE_LINES, 200),
+            ("position.s", STATE_FAULTS, RARE_LINES, 50), ("eval.s", STATE_FAULTS, RARE_LINES, 50),
             ("position.s", GAME_FAULTS, None, 20), ("eval.s", GAME_FAULTS, None, 20))):
         faults = [fault for fault in all_faults if fault[0] == file]
         (tmp_path / str(i)).mkdir()
@@ -472,6 +471,18 @@ def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
             assert " is wrong in " in result.stderr and any(
                 re.search(text.replace("+", r"\+"), result.stderr) for text in what.split("|")), \
                 (fault, result.stderr)
+
+
+def test_a_full_log(image, tmp_path):
+    """No search of the tests fills the log. One that is full after 4 events does, and nothing goes wrong; nor
+    with one that is full from the start, unless the update goes on and log_top comes to DEEP."""
+    line = "        .set LAST, PLIES-1 "
+    short, full = ((line, f"        .set LOG_START, {start}\n" + line) for start in (0x7C, 0xF8))
+    guard = "        bpl 2f\n1:      jmp update_deep\n"
+    *right, wrong = with_faults(image, tmp_path, RARE_LINES, 200, "eval.s",
+                                [short, full, (*full, guard, guard.replace("bpl", "bne"))])
+    assert [result.returncode for result in right] == [0, 0], right
+    assert wrong.returncode == 1 and "is wrong in" in wrong.stderr, wrong.stderr
 
 
 # The same for what puts moves in order, in crowded positions.
@@ -599,11 +610,12 @@ def test_weights_that_break_an_assumption_are_refused(tmp_path):
     rows = [[int(n) for n in re.findall(r"-?\d+", row)] for row in re.findall(r"\{(.*?)\}", rows)]
     assert len(rows) == 768 and all(len(row) == 8 for row in rows)
 
-    def refusal(name, changes, bias=0):
+    def refusal(name, changes, bias=0, curve=0):
         changed = [list(row) for row in rows]
         for index, value in changes:
             changed[index] = [value] * 8
         end = tail.replace("OUTPUT_BIAS = ", f"OUTPUT_BIAS = {bias} + ")
+        end = end.replace("254, 254, 254", f"{254 - curve}, 254, 254", 1)     # unit 0 at -128
         (tmp_path / name).mkdir()
         (tmp_path / name / "curve_weights.h").write_text(
             head + "WEIGHT[768][8] = {\n" + "".join(f"{{{','.join(map(str, row))}}},\n" for row in changed)
@@ -623,6 +635,8 @@ def test_weights_that_break_an_assumption_are_refused(tmp_path):
     assert refusal("same", []) == (0, "")
     status, said = refusal("limit", [], -9000)
     assert status == 1 and "against a bare king" in said
+    status, said = refusal("response", [], curve=1)
+    assert status == 1 and "a response still changes below" in said
     for name, changes, what in (
             ("range", both(knight, 0, -128), "a weight is -128"),
             ("capture", both(knight, 20, 127) + both(knight, 30, -127), "in a capture"),

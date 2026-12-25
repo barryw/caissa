@@ -13,7 +13,7 @@ SECTIONS
 {
     . = BASE;
     image_start = .;
-    .text : { *(.text.front) *attack.o(.text) *(.text.gap) *(.text) *(SORT_BY_ALIGNMENT(.rodata) SORT_BY_ALIGNMENT(.rodata.*)) *(.host) }
+    .text : { *(.text.front) *attack.o(.text) *(.text.gap) *moves.o(.text) *(.text.still) *(.text) *(SORT_BY_ALIGNMENT(.rodata) SORT_BY_ALIGNMENT(.rodata.*)) *(.host) }
     code_end = .;
     .eval BASE + CODE_LIMIT : { *(.eval) }
     eval_end = .;

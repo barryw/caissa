@@ -111,6 +111,16 @@ static void print_history_rows(const char *name, const char *half)
  * bit 0 is for the side whose piece it is, bit 1 for the other. */
 enum { VIEWS = 4 };
 
+/* How the core has a unit, so that little happens on the way: found by trial over positions of searches.
+ * The low byte of a sum is that of the sum less centre, so that the high byte seldom changes. The table
+ * is by that byte, and with turned it has what is missing from the most: the unit then counts with the
+ * other sign, and what that adds for one side it takes off for the other. whole: 256 entries, else those
+ * from 0 up, and evaluate_net leaves out a byte below 0. */
+static const struct { bool whole, turned; int centre; } FORM[8] = {
+    { true, false, 7 }, { true, true, 64 }, { true, false, 20 }, { true, false, 0 },
+    { false, false, 0 }, { true, true, 73 }, { true, true, 72 }, { false, false, 0 },
+};
+
 static void fail(const char *why)
 {
     fprintf(stderr, "gen_tables: %s\n", why);
@@ -235,15 +245,33 @@ static void check_score(void)
     if (abs(OUTPUT_BIAS) + range > MOST) fail("a score may be too great to add to against a bare king");
 }
 
+static int response(int u, int sum)
+{
+    if (sum > 127) sum = 127;
+    if (u >= 4) return sum < 0 ? 0 : HALF[u - 4][sum];
+    return WHOLE[u][(sum < -128 ? -128 : sum) & 0xFF];
+}
+
+/* The whole tables first, for each begins a page. */
 static void print_responses(void)
 {
     puts("        .p2align 8");
-    for (int u = 0; u < 8; u++) {
-        printf("        .globl RESPONSE_%d\nRESPONSE_%d:\n", u, u);
-        for (int i = 0; i < (u < 4 ? 256 : 128); i++)
-            printf("%s%d%s", i % 16 ? "," : "        .byte ", u < 4 ? WHOLE[u][i] : HALF[u - 4][i],
-                   i % 16 == 15 ? "\n" : "");
-    }
+    for (int whole = 1; whole >= 0; whole--)
+        for (int u = 0; u < 8; u++) {
+            int centre = FORM[u].centre, most = 0;
+            if (FORM[u].whole != whole) continue;
+            for (int sum = -128; sum < -128 + centre; sum++)
+                if (response(u, sum) != response(u, -128 + centre))
+                    fail("a response still changes below the sums that have a place in its table: see FORM");
+            for (int sum = -128; sum < 128; sum++)
+                if (FORM[u].turned && response(u, sum) > most) most = response(u, sum);
+            printf("        .globl RESPONSE_%d\nRESPONSE_%d:\n", u, u);
+            for (int i = 0; i < (whole ? 256 : 128); i++) {
+                int value = response(u, (int8_t)i + centre);
+                printf("%s%d%s", i % 16 ? "," : "        .byte ", FORM[u].turned ? most - value : value,
+                       i % 16 == 15 ? "\n" : "");
+            }
+        }
 }
 
 /* Rows on which no pawn can stand; two tables of 128 bytes fit there. */
@@ -273,8 +301,9 @@ static void print_network(void)
     print_responses();
 
     for (int u = 0; u < 8; u++) {
-        low[u] = BIAS[u];
-        high[u] = (BIAS[u] - (int8_t)BIAS[u]) / 256;
+        int bias = BIAS[u] - FORM[u].centre;
+        low[u] = bias;
+        high[u] = (bias - (int8_t)bias) / 256;
     }
     /* What castling adds to the units, king and rook in one row: short and long, then the same with
      * exchanged files for the other side. The side that castles has its king on e1, so it never has them. */
@@ -325,8 +354,9 @@ static void print_constants(void)
     for (int k = 0; k < 4; k++) printf("        .set HASH_BLACK_%d, %u\n", k, HASH_BLACK >> 8 * k & 0xFF);
     printf("        .set OUTPUT_BIAS, %d\n", OUTPUT_BIAS + 0x8000);
     for (int u = 0; u < 8; u++) {
-        printf("        .set NEGATIVE_%d, %d\n", u, SIGN[u] < 0);
-        printf("        .set WHOLE_%d, %d\n", u, u < 4);
+        printf("        .set NEGATIVE_%d, %d\n", u, (SIGN[u] < 0) != FORM[u].turned);
+        printf("        .set WHOLE_%d, %d\n", u, FORM[u].whole);
+        printf("        .set CENTRE_%d, %d\n", u, FORM[u].centre);
     }
     for (int i = 0; i < 16; i++) printf("        .set WIDE_%d, %d\n", i, is_wide(i));
 }

@@ -626,6 +626,8 @@ DELTA_HIGH:
 
 ; ---- quiet moves ----
 
+        .section .text.still,"ax"       ; its loop fits in the page there, whatever else grows
+
 ; Takes the quiet move with the most history, of equals the last; if none has any, the last.
 ; In:  losing < end, board, history, the list: under 256 moves that gen_quiets made.
 ; Out: mv_from, mv_to, mv_code; end; Z set = none has any. Changes A, X, Y, C, V, 8 bytes of
@@ -693,6 +695,7 @@ quiet_better:                           ; the carry is set
         bne quiet_next
         beq quiet_end                   ; it was 255: nothing is better
 
+        .text
 ; ---- history ----
 
         .set bonus, scratch

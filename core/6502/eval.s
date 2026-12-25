@@ -7,6 +7,9 @@
 ; places with every move, so one update does for both sides: the first 8 bytes of a row belong
 ; to the side whose piece it is.
 ;
+; Here a sum is the model's less CENTRE_, a number for each unit; the tables RESPONSE_ take that
+; into account, and so does the bias that eval_reset begins with.
+;
 ; high exists once, by unit as White (0 to 7) and Black (8 to 15) see the board. It changes
 ; about once in a move. Each change is an event, noted in acc_log for unmake.
 ; evaluate_net never reads it: the event patches the address from which evaluate_net takes the
@@ -481,7 +484,10 @@ evaluate:
 ; A unit counts for its own side with one sign and for the other side with the opposite one
 ; (gen_tables.c looks). So the code exists twice, for each side to move, with the units in the
 ; same order and additions where the other has subtractions; an event then patches the same
-; place in both. The carry stays clear while terms are added and set while they are subtracted.
+; place in both. The order is the one, found by trial, where score_high changes least.
+;
+; A + C is the sum so far: an addition leaves the carry clear and a subtraction leaves it set, so
+; the next one, whichever it is, is right without CLC or SEC. Only the ends have to allow for it.
 ;
 ; In a deep position evaluate_deep does the work. It takes up to 22,600 cycles, not 250, all of
 ; scratch and 22 bytes of the stack.
@@ -533,7 +539,7 @@ evaluate_deep:
         .if WHOLE_\u == 0
         bmi 1f                          ; a sum below 0 counts as 0
         .endif
-        .if \own != NEGATIVE_\u
+        .if \own != NEGATIVE_\u         ; NEGATIVE_: counts against its own side
         adc RESPONSE_\u,y
         bcc 1f
         inc score_high
@@ -547,37 +553,45 @@ evaluate_deep:
 1:
         .endm
 
-; The units that are added if White is to move, or the others.
-        .macro terms copy, added, own_view
-        .irp u, 0,1,2,3,4,5,6,7
-        .if NEGATIVE_\u != \added
-        term \copy, 0, \u, 1-\own_view
-        .else
-        term \copy, 1, \u, \own_view
-        .endif
-        .endr
+; Units as White sees the board (0) and as Black does, whose own are those of view black.
+        .macro terms copy, black
+        term \copy, 1, 5, \black
+        term \copy, 0, 3, 1-\black
+        term \copy, 0, 7, 1-\black
+        term \copy, 1, 6, \black
+        term \copy, 0, 2, 1-\black
+        term \copy, 0, 6, 1-\black
+        term \copy, 0, 0, 1-\black
+        term \copy, 1, 2, \black
+        term \copy, 1, 4, \black
+        term \copy, 1, 3, \black
+        term \copy, 1, 1, \black
+        term \copy, 0, 4, 1-\black
+        term \copy, 1, 0, \black
+        term \copy, 1, 7, \black
+        term \copy, 0, 5, 1-\black
+        term \copy, 0, 1, 1-\black
         .endm
 
-evaluate_white:
-        lda #>OUTPUT_BIAS
+        .if NEGATIVE_5 != 1 || NEGATIVE_1 != 1
+        .error "the first and the last term have other signs: the carry at the ends is wrong"
+        .endif
+evaluate_white:                         ; begins with an addition, ends with a subtraction
+        lda #>(OUTPUT_BIAS+1)
         sta score_high
-        lda #<OUTPUT_BIAS
+        lda #<(OUTPUT_BIAS+1)
         clc
-        terms white, 1, 0
-        sec
-        terms white, 0, 0
+        terms white, 0
         ldx score_high
         rts
 white_end:
 
-evaluate_black:
-        lda #>OUTPUT_BIAS
+evaluate_black:                         ; the other way round
+        lda #>(OUTPUT_BIAS-1)
         sta score_high
-        lda #<OUTPUT_BIAS
+        lda #<(OUTPUT_BIAS-1)
         sec
-        terms black, 1, 1
-        clc
-        terms black, 0, 1
+        terms black, 1
         ldx score_high
         rts
 black_end:

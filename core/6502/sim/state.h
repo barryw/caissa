@@ -97,7 +97,7 @@ static struct {
     uint16_t history, losing, victim, node_arrays, node_alpha_low, node_alpha_high, node_best_low, node_best_high;
     uint16_t node_move_from, node_move_to, node_depth, other_search, found_score;
     uint16_t table_ptr, table_first, table_second;
-    uint16_t PATCH, evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, own_view, views_differ;
+    uint16_t PATCH, centre[8], evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, own_view, views_differ;
 } at;
 static int plies, past_size;        /* that have accumulators; bytes of a plane of hashes */
 static int storage_size;            /* moves that the image has room for */
@@ -124,6 +124,11 @@ static void find_layout(void)
     at.found_score = symbol("value");
     FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from); FIND(own_view); FIND(views_differ);
 #undef FIND
+    for (int u = 0; u < 8; u++) {
+        char name[] = "CENTRE_0";
+        name[7] += u;
+        at.centre[u] = symbol(name);
+    }
     plies = symbol("PLIES");
     past_size = symbol("PAST");
     storage_size = at.storage_to - at.storage_from;
@@ -198,7 +203,7 @@ static void check_sums(const Position *p)
         int view = i >> 3, u = i & 7, high = (int8_t)cpu.mem[at.acc_high + i];
         uint8_t row = plies * (high == 0 ? u : high > 0 ? 8 : 9), place = cpu.mem[at.PATCH + i];
         int low = (int8_t)cpu.mem[(view == side ? at.acc_own : at.acc_other) + plies * u + ply];
-        note("unit", i, 256 * high + low, sums[ply][view][u]);
+        note("unit", i, 256 * high + low + at.centre[u], sums[ply][view][u]);
         note("evaluate_white", place, cpu.mem[at.evaluate_white + place], row);
         note("evaluate_black", place, cpu.mem[at.evaluate_black + place], row);
     }
