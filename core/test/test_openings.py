@@ -7,6 +7,7 @@ import pytest
 
 MATCH = Path(__file__).resolve().parents[1] / "match"
 sys.path.insert(0, str(MATCH))
+import make_endings  # noqa: E402
 import make_openings  # noqa: E402
 from make_openings import load_openings  # noqa: E402
 
@@ -82,3 +83,15 @@ def test_another_seed_is_another_stream():
         make_openings.candidates(set()), make_openings.candidates(set(), make_openings.SEED),
         make_openings.candidates(set(), 1))]
     assert first[0] == first[1] and not set(first[0]) & set(first[2])
+
+
+def test_endings_have_something_to_convert():
+    lines = load_openings(MATCH / "endings_selfplay.txt")
+    assert len(lines) == len(set(map(tuple, lines))) == 2000
+    for line in lines[::20]:
+        board = chess.Board()
+        for uci in line:
+            assert not make_endings.fits(board)     # it is the first in its game
+            board.push_uci(uci)
+        assert make_endings.fits(board)
+    assert not make_endings.fits(chess.Board())
