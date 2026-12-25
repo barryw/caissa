@@ -2650,3 +2650,12 @@ A first version in one piece moved the search by 35 bytes and cost 2 cycles a no
 3. **The match**: once, the same two sides with that SHARE, 1,000 openings, both colours, 2,000 games, no SPRT, no early end. Equal time counts by total cycles, as the runner does: if A has used more than B in all, the result is given as not at equal time, with both numbers, and not played again.
 4. Given are score, 95% interval by pairs (`by_pairs` in `rating.py`), Elo, and the cycles of both, whatever comes out. It is no gate. A crash or an illegal move makes the match void as evidence; the cause is found first.
 5. On `sob` (Ryzen 3900X), 18 workers, `nice` 19. Cycles are counted, not timed, so the load of the machine changes nothing.
+
+**The trials**, 300 openings, 600 games each, no crash or illegal move, the longest move under 2U; the scores decide nothing:
+
+| SHARE | Mean cycles a move, uneven | Even | Q | Score of the uneven side, 95% by pairs |
+|---|---|---|---|---|
+| 0.907 | 13,868,310 | 13,896,236 | 0.9980, next is 0.897 | +248 =132 -220, 52.3% (48.9% to 55.8%) |
+| 0.897 | 13,686,558 | 13,896,562 | 0.9849, stands | +242 =127 -231, 50.9% (47.4% to 54.4%) |
+
+So the match is played with SHARE 0.897, U = 12,558,000 cycles. From the trials it takes about 40 minutes.
