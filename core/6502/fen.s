@@ -1,12 +1,13 @@
-; A new game: a position from a text in Forsyth-Edwards notation.
+; A new game: a position from a text in Forsyth-Edwards notation, or from its bytes.
+;
+; Both ways lead over start_position, 70 bytes as set_board takes them, and load_start, which looks whether
+; a game can come to that and sets it up. take_back begins there too. So the lists, which are made from
+; a8 to h8 first, and all else are the same whatever way a position came.
 ;
 ; set_fen takes and refuses what pos_from_fen of the model does, and corrects the same things. The text is
 ; not to be trusted: it is ASCII and ends with a 0, but a character is read only when all before it
-; were right, and 255 characters are the most. Nothing it says can put a write outside the
-; core's memory. A refused text leaves no position.
-;
-; The pieces go to the board as they are read. The lists are made from the board afterwards, a8 to h8
-; first, which is the order of the text: so they do not depend on how the board was filled.
+; were right, and 255 characters are the most. Nothing it says, nor any 70 bytes, can put a write outside the
+; core's memory. What is refused leaves no position.
 ;
 ; No routine changes I or D, and D must be clear. Registers and flags hold anything on entry
 ; unless named under In, and on return unless named under Out.
@@ -15,12 +16,13 @@
         .include "constants.inc"
 
         .section .host,"ax"
-        .globl init, set_fen, read_board, position_from_board
+        .globl init, set_fen, set_board, load_start
 
-; The search's part of the zero page is free here. What scratch is for: key_piece, attack_scan, set_ep.
-        .set text, alpha                ; address
+; The search's part of the zero page is free here, but nodes, where take_back counts. What scratch is for:
+; key_piece, attack_scan, set_ep.
+        .set text, alpha                ; address of what the host gave
+        .set index, alpha               ; in start_position
         .set square, beta
-        .set given_ep, beta+1
         .set number, window             ; 2 bytes
         .set sum, window+2              ; 2 bytes
         .set empties, depth
@@ -31,40 +33,56 @@
                                         ;   pawn; at 0 and BLACK, how many pawns it has for them
         .set last, spare+7              ; and with BLACK: the last entry in the side's list
 
+; What follows the board in start_position.
+        .set start_side, start_position+64      ; 0: White, anything else: Black
+        .set start_castle, start_position+65    ; bit 0 White short, 1 long, 2 and 3 Black; no other bit counts
+        .set start_ep, start_position+66        ; the square passed; off the board: none
+        .set start_clock, start_position+67
+        .set start_move, start_position+68      ; 2 bytes
+
 START:  .ascii "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w "
 RIGHTS: .ascii "KQkq - 0 1"
         .byte 0
 
+; set_board and set_fen differ by the carry, which enter keeps.
 init:
         php
+        clc
         jsr enter
         lda #<START
         ldx #>START
-        bne 1f                          ; always
+        bne 2f                          ; always
+set_board:
+        php
+        sec
+        bcs 1f                          ; always
 set_fen:
         php
-        jsr enter
+        clc
+1:      jsr enter
         lda IN
         ldx IN+1
-1:      jsr new_game
+2:      jsr new_game
         jmp leave
 
-; Out: A = the status.
+; In: A, X = address, carry set: of 70 bytes. Out: A = the status.
 new_game:
         sta text
         stx text+1
         ldy #0                          ; place in the text
         sty VALID
-
-        ldx #work_page_end-edge_below
-        lda #EDGE                       ; which is NO_SLOT too
-1:      sta edge_below-1,x
-        dex
-        bne 1b
+        bcc read_text
+        ldy #BOARD_SIZE-1
+1:      lda (text),y
+        sta start_position,y
+        dey
+        bpl 1b
+        jmp load_start
 
 ; ---- the text ----
 
-        ldx #0x70                       ; a8
+read_text:
+        ldx #0                          ; place in start_position
 read_board:
         lda (text),y
         sec
@@ -72,16 +90,20 @@ read_board:
         cmp #8
         bcs read_piece
         sta empties                     ; less one
-        lda board-1,x                   ; two numbers in a row? Beside the board nothing is 0
+        txa
+        and #7
+        beq 1f
+        lda start_position-1,x          ; two numbers in a row?
         beq bad
-1:      txa
-        and #8
-        bne bad                         ; too many
-        sta board,x
+1:      lda #0
+        sta start_position,x
         inx
         dec empties
-        bpl 1b
-        bmi next_place                  ; always
+        bmi next_place
+        txa
+        and #7
+        bne 1b
+        beq bad                         ; always: too many
 read_piece:
         stx square
         lda (text),y
@@ -91,8 +113,7 @@ read_piece:
         beq 2f
         dex
         bne 1b
-bad:    lda #BAD_POSITION
-        rts
+        beq bad                         ; always
 2:      stx empties
         lda (text),y
         and #0x20                       ; small: BLACK
@@ -100,23 +121,21 @@ bad:    lda #BAD_POSITION
         lsr
         ora empties
         ldx square
-        sta board,x
+        sta start_position,x
         inx
 next_place:
         iny
         txa
-        and #8
-        beq read_board
+        and #7
+        bne read_board
         lda (text),y                    ; the rank is full
         iny
-        cpx #8
+        cpx #64
         beq 1f
         cmp #'/'
-        bne bad
-        txa
-        sbc #0x18
-        tax
-        bpl read_board                  ; always
+        beq read_board
+bad:    lda #BAD_POSITION
+        rts
 1:      cmp #' '
         bne bad
 
@@ -124,14 +143,13 @@ next_place:
         iny
         eor #'w'
         beq 1f
-        eor #'w'^'b'
+        cmp #'w'^'b'
         bne bad
-        lda #BLACK
-1:      sta side
+1:      sta start_side
         jsr read_space
 
         ldx #0
-        stx castle
+        stx start_castle
         lda (text),y
         cmp #'-'
         beq 5f
@@ -148,10 +166,10 @@ bad_field:
 4:      rol
         dex
         bpl 4b
-        bit castle
+        bit start_castle
         bne bad_field                   ; twice
-        ora castle
-        sta castle
+        ora start_castle
+        sta start_castle
         iny
         lda (text),y
         cmp #' '
@@ -163,7 +181,7 @@ bad_field:
         lda (text),y
         iny
         cmp #'-'
-        beq 1f                          ; as a square it is off the board: no capture there
+        beq 1f                          ; as a square it is off the board
         sec
         sbc #'a'
         cmp #8
@@ -180,7 +198,7 @@ bad_field:
         asl
         asl
         ora square
-1:      sta given_ep
+1:      sta start_ep
         jsr read_space
 
         jsr read_number
@@ -191,23 +209,25 @@ bad_field:
         ldx number+1
         beq 1f
         lda #255
-1:      sta halfmoves
+1:      sta start_clock
         jsr read_number
         cmp #'0'
         bne bad_field
-        ldx number+1
-        stx fullmove+1
         lda number
-        bne 1f
-        cpx #0
-        bne 1f
-        lda #1
-1:      sta fullmove
+        sta start_move
+        lda number+1
+        sta start_move+1
 
-; ---- what the board says ----
+; ---- the position ----
 
-; In: board, side, castle, given_ep, halfmoves, fullmove.
-position_from_board:
+; Sets up the position in start_position, whatever that holds. The game is a new one: log, history and table
+; are empty. Out: A = the status. Keeps nodes.
+load_start:
+        ldx #work_page_end-edge_below
+        lda #EDGE                       ; which is NO_SLOT too
+1:      sta edge_below-1,x
+        dex
+        bne 1b
         ldx #16
         lda #LIST_END
 1:      sta list_sq,x
@@ -222,8 +242,9 @@ position_from_board:
         jsr clear_key                   ; A = 0
         sta ply
         sta reversibles
+        sta index
 
-; The pieces go into the lists and their hash keys into key. If no game can give a side these, the
+; The pieces go to the board and into the lists, their hash keys into key. If no game can give a side these, the
 ; position is bad; so there are never more than the 15 a list has room for, and one king.
         ldx #7
 1:      lda SPARE,x
@@ -235,8 +256,13 @@ position_from_board:
         sta last+BLACK
         ldy #0x70
 collect:                                ; Y = square
-        lda board,y
+        ldx index
+        inc index
+        lda start_position,x
+        sta board,y
         beq 7f
+        cmp #16
+        bcs bad_board                   ; no code of a piece, as 7, 8 and 15 below
         tax
         and #BLACK
         sta colour
@@ -245,7 +271,9 @@ collect:                                ; Y = square
         sta type
         cmp #KING
         beq 5f
+        bcs bad_board
         cmp #PAWN
+        bcc bad_board
         bne 3f
         tya
         adc #0x0F                       ; and the carry
@@ -312,8 +340,11 @@ bad_board:
         sta king_w+1
         sta king_b+1
 
+        lda start_side
+        beq 1f
+        lda #BLACK
+1:      sta side
         ldy list_sq                     ; the other king must not be attacked
-        lda side
         eor #BLACK
         beq 1f
         ldy list_sq+BLACK_LIST
@@ -321,6 +352,9 @@ bad_board:
         jsr attack_scan
         bcs bad_board
 
+        lda start_castle
+        and #0x0F
+        sta castle
         ldx #5                          ; rights need king and rook at home
 1:      ldy HOME,x
         lda board,y
@@ -348,15 +382,15 @@ bad_board:
 1:
 
 ; En passant: after two squares by a pawn, and if a capture is legal.
-        lda given_ep
+        lda start_ep
         tay
-        and #0x70
+        and #0xF8                       ; off the board it is not the rank
         ldx side
         beq 1f
         eor #0x70                       ; the third rank to the sixth
 1:      cmp #0x50
         bne 2f
-        lda board,y                     ; empty? Off the board it is a slot, never 0
+        lda board,y                     ; empty?
         bne 2f
         tya
         eor #0x10
@@ -373,10 +407,22 @@ bad_board:
         bne 2f
         jsr set_ep
 2:
-        jsr search_clear
-        inc VALID
-        lda #DONE
-        rts
+        lda start_clock
+        sta halfmoves
+        lda start_move
+        sta fullmove
+        lda start_move+1
+        sta fullmove+1
+        ora start_move
+        bne 1f
+        inc fullmove                    ; there is no move 0
+1:
+        jsr search_clear                ; A = X = 0
+        sta LOG_COUNT
+        sta LOG_COUNT+1
+        inx
+        stx VALID
+        rts                             ; A = DONE
 
 give_up:                                ; of a part of new_game, for all of it
         pla

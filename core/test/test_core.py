@@ -78,14 +78,16 @@ def test_a_game_with_what_the_searches_before_left(image):
 ELSEWHERE = ("BASE=0x4000", "WORK=0xC000", "TT=0x1000", "ZP=0x90")
 
 
-@pytest.mark.parametrize("variables", [(), ELSEWHERE])
-def test_the_host_interface(tmp_path, variables):
-    """All that core_sim.c checks of it: see check_host."""
-    made = make("core-image", "build/6502/core_sim", f"IMAGE={tmp_path}", *variables)
-    assert made.returncode == 0, made.stdout + made.stderr
-    result = subprocess.run([BUILD / "core_sim", tmp_path / "core", "--host"], capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.count("stops") == 2
+def test_the_host_interface(image, tmp_path):
+    """All that core_sim.c checks of it, see check_host: in the usual place and elsewhere, side by side."""
+    def run(where, variables):
+        made = make("core-image", f"IMAGE={where}", *variables)
+        assert made.returncode == 0, made.stdout + made.stderr
+        return subprocess.run([BUILD / "core_sim", where / "core", "--host"], capture_output=True, text=True)
+    with ThreadPoolExecutor() as pool:
+        for result in pool.map(run, (tmp_path / "usual", tmp_path / "elsewhere"), ((), ELSEWHERE)):
+            assert result.returncode == 0, result.stderr
+            assert result.stdout.count("stops") == 2
 
 
 def test_texts_of_positions(image, tmp_path):

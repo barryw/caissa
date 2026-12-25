@@ -23,29 +23,30 @@
 ; What host and core tell each other: see api.s. Words have their low byte first. Written by the host:
         .set PARAMETERS, BASE+0x40
         .set FLAGS, PARAMETERS+1        ; bit 0: use the book
-        .set IN, PARAMETERS+2           ; address of what set_fen reads
+        .set IN, PARAMETERS+2           ; address of what set_fen or set_board reads
         .set MOVE, PARAMETERS+4         ; for make: from, then to with the promotion bits
         .set JIFFIES, PARAMETERS+6      ; the limits of a search, 0 = none: time,
         .set NODES, PARAMETERS+8        ;   nodes, 4 bytes,
         .set DEPTH, PARAMETERS+12       ;   and depth; over 32 is 32
         .set CALLBACK, PARAMETERS+13    ; its address; none if the high byte is 0
-        .set LOG, PARAMETERS+15
-        .set LOG_MAX, PARAMETERS+17
+        .set LOG, PARAMETERS+15         ; where make writes the moves of the game; none if the high byte is 0
+        .set LOG_MAX, PARAMETERS+17     ; how many moves, of 2 bytes, have room there
 ; Written by the core:
         .set STATUS, PARAMETERS
         .set BEST, PARAMETERS+19        ; as MOVE; 0 if there is no legal move
         .set SCORE, PARAMETERS+21       ; signed, for the side to move
         .set NODES_DONE, PARAMETERS+23  ; 4 bytes
         .set DEPTH_DONE, PARAMETERS+27
-        .set GAME_STATE, PARAMETERS+28
-        .set COUNT, PARAMETERS+29
-        .set LIST, PARAMETERS+30
-        .set LOG_COUNT, PARAMETERS+32
-; Its own, but part of what a host saves with a game:
+        .set GAME_STATE, PARAMETERS+28  ; see IN_PLAY and the others below
+        .set COUNT, PARAMETERS+29       ; of the legal moves
+        .set LIST, PARAMETERS+30        ; where they are, each as MOVE
+; Its own, but part of what a host saves with a game, LOG_COUNT too:
+        .set LOG_COUNT, PARAMETERS+32   ; moves in LOG
         .set STOPPED, PARAMETERS+34     ; not 0: the search has to end, or the next one if none runs. Cleared
                                         ;   by search on return and by a call refused with status 4, not
-                                        ;   by init or set_fen; a host may write 0 when no call runs
-        .set VALID, PARAMETERS+35       ; not 0: there is a position
+                                        ;   by init, set_fen or set_board; a host may write 0 when no call runs
+        .set VALID, PARAMETERS+35       ; 0: there is no position; 1: there is one, and LOG has all moves that
+                                        ;   led to it; bit 7 set: there is one, but LOG has not
 
         .set DONE, 0
         .set BAD_POSITION, 1
@@ -53,7 +54,15 @@
         .set NO_TAKE_BACK, 3
         .set NO_POSITION, 4
         .set NO_LIMIT, 5
-        .set NOT_YET, 0xFF
+
+; GAME_STATE.
+        .set IN_PLAY, 0
+        .set CHECKED, 1
+        .set CHECKMATE, 2
+        .set STALEMATE, 3
+        .set REPEATED, 4                ; for the third time or more
+        .set FIFTY_MOVES, 5
+        .set INSUFFICIENT, 6            ; material: nobody can mate
 
 ; ---- zero page ----
 
@@ -148,9 +157,12 @@
 
         .set history, WORK              ; 6 types x 128, as the model's refuted
 
-; Between calls.
-        .set between_calls, WORK+0x300  ; 24 bytes for the host calls
-        .set start_position, WORK+0x318 ; 38 bytes: the position a take-back starts from
+; Between calls; 59 bytes are free after these.
+        .set fullmove, WORK+0x300       ; 2 bytes
+; Lasts from one search to the next: 0x20 or 0, in turn, what the entries of the search before
+; have in bit 5 of their bound. It is the model's search_bit with that bit changed, so a new
+; game begins with 0x20.
+        .set other_search, WORK+0x302
 
 ; The board lies in its page so that neither board+d,x nor slots+d,x crosses a page for a step
 ; d of a king or knight, whatever the square in X, nor board+d,x for the d of up to 5 king's
@@ -177,15 +189,10 @@
 ; slots of a side needs no count: LIST_END looks like the square of a living piece, but its
 ; piece is 0 in the list, and on the board, where it is the slot of a8, it has bit 7 set.
         .set LIST_END, 0x78
-        .set list_sq, WORK+0xFB4
+        .set list_sq, WORK+0xFBC
         .set list_piece, list_sq+17
         .set BLACK_LIST, 34
-        .set fullmove, WORK+0xFF8
-; Lasts from one search to the next: 0x20 or 0, in turn, what the entries of the search before
-; have in bit 5 of their bound. It is the model's search_bit with that bit changed, so a new
-; game begins with 0x20.
-        .set other_search, WORK+0xFFA
-        .set work_end, WORK+0xFFB       ; 5 bytes are free
+        .set work_end, WORK+0x1000      ; the last byte is that of Black's list
 
         .macro work name, size
         .set \name, work_next
@@ -195,14 +202,15 @@
         .set work_next, WORK+0x400
         work storage_from, STORAGE_MOVES
         work storage_to, STORAGE_MOVES
-        .if work_next > WORK+0x780
+        .if work_next > WORK+0x780      ; moves_end
         .error "working memory exceeds 4096 bytes: STORAGE_MOVES is over 448"
         .endif
 
 ; By ply. undo_from and undo_to are the bytes of the move, both 0 for a pass. What an undo
 ; array has from ply on is old data; the arrays with 33 bytes hold the state itself, that of
 ; the position on the board at ply.
-        .set work_next, WORK+0x780
+        .set moves_end, WORK+0x780      ; of the moves, or of what is free after them
+        .set work_next, moves_end
         work undo_from, 32
         work undo_to, 32
         work undo_cap_slot, 32          ; what tells unmake the kind of move: see position.s
@@ -268,6 +276,9 @@
         .set PAST, GAME_PLIES+33
         work past_hash, 4*PAST
         .set now_hash, past_hash+GAME_PLIES
+; The position the game began with, as set_board reads one: take_back goes on from here.
+        .set BOARD_SIZE, 70
+        work start_position, BOARD_SIZE
 
         .if (storage_from - WORK) & 0xFF
         .error "the generators need storage_from at the start of a page"

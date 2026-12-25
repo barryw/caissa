@@ -54,6 +54,7 @@
         .endr
         .globl update_late
         .globl clear_key, key_piece, key_state, rights_lost, set_ep      ; for fen.s
+        .globl repeats_again                     ; for api.s
         .globl make_jump, position_end, set_row, unmake_board, CASTLE_LOST
 
 ; The piece that moves takes its slot along. In: X = from, Y = to. Out: A = piece; X, Y as before.
@@ -926,7 +927,7 @@ unmake_null:
 
 ; ---- between searches ----
 
-; Plays a legal move of the game, which cannot be taken back. Positions since the last capture
+; Plays a legal move of the game, which unmake cannot take back. Positions since the last capture
 ; or pawn move stay for is_repetition, up to GAME_PLIES.
 ; In:  as make, with ply 0.
 ; Out: as make, but the position is that of ply 0 and has no evaluation; fullmove is counted.
@@ -965,11 +966,14 @@ commit:
         rts
 
 ; Has the position on the board been there since the last capture, pawn move or pass?
-; In: X = ply, A = its reversibles, 4 or more, for with less the answer is no; past_hash. Out: carry
-; set = yes. Changes A, X, Y, V, 1 byte of scratch.
+; In: X = ply, A = its reversibles; past_hash. Out: carry set = yes. Changes A, Y, V, 1 byte of
+; scratch. With less than 4 reversibles the answer is always no, and the search does not ask.
 ;
 ; Only every second position has the same side to move, and two plies cannot return. Four are
 ; compared in a pass; those too old are found out only when one seems to match.
+;
+; repeats_again goes on after a yes: was it there still earlier? In: X, Y and scratch as is_repetition
+; left them. Out: as is_repetition.
 is_repetition:
         eor #0xFF                       ; oldest = GAME_PLIES + ply - reversibles
         clc
@@ -1015,7 +1019,9 @@ is_repetition:
         .endr
         sec
 5:      rts
-6:      dey                             ; on, two plies earlier
+6:
+repeats_again:                          ; on, two plies earlier
+        dey
         dey
         cpy #0xFE
         bcc 3b

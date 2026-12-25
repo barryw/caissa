@@ -14,6 +14,8 @@
  *   core_sim IMAGE --fen FILE COUNT         each line of FILE as a FEN, and COUNT texts made from each by
  *                                           chance: taken or refused as by the model, and the same position
  *   core_sim IMAGE --host                   what the interface promises, but for the play
+ *   core_sim IMAGE --games FILE             games with what legal and state must say, and every move taken back:
+ *                                           see play_games
  *
  * IMAGE.bin and IMAGE.sym are the linked core and its symbols. An answer has the cycles of the
  * search, from the host's JSR to the RTS. A position line that goes on from the last one plays only its new
@@ -69,15 +71,21 @@ static void at_step(void);
  * places of the parameter block, both from the image's start. */
 enum { INIT = 0x00, SET_FEN = 0x03, SET_BOARD = 0x06, MAKE_MOVE = 0x09, TAKE_BACK = 0x0C, LEGAL = 0x0F,
        STATE = 0x12, SEARCH = 0x15, STOP = 0x18, NAME = 0x20, STATUS = 0x40, IN = 0x42, MOVE = 0x44,
-       JIFFIES = 0x46, NODES = 0x48, DEPTH = 0x4C, CALLBACK = 0x4D, LOG = 0x4F, BEST = 0x53, SCORE = 0x55,
-       NODES_DONE = 0x57, DEPTH_DONE = 0x5B, STOPPED = 0x62, VALID = 0x63, PARAMETERS_END = 0x80 };
-enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT, NOT_YET = 0xFF };
+       JIFFIES = 0x46, NODES = 0x48, DEPTH = 0x4C, CALLBACK = 0x4D, LOG = 0x4F, LOG_MAX = 0x51, BEST = 0x53,
+       SCORE = 0x55, NODES_DONE = 0x57, DEPTH_DONE = 0x5B, GAME_STATE = 0x5C, COUNT = 0x5D, LIST = 0x5E,
+       LOG_COUNT = 0x60, STOPPED = 0x62, VALID = 0x63, PARAMETERS_END = 0x80 };
+enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT };
+enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIENT };
 
-/* What the host has in memory besides: an interrupt handler, the callback, which is played here in C, and
- * the text of a position, whose 0 is the last byte before TEXT_END. */
+/* What the host has in memory besides: an interrupt handler, the callback, which is played here in C, the
+ * text of a position, whose 0 is the last byte before TEXT_END, or its 70 bytes, that end there too, and the log
+ * of the moves, which begins anywhere. */
 #define HANDLER   0x0320
 #define HOST_CALL 0x0340
 #define TEXT_END  0x0800
+#define LOG_AT    0x0A33
+#define LOG_ROOM  600               /* moves */
+#define BOARD     70
 
 #define JIFFY   16421               /* cycles */
 #define IRQ     219                 /* what the KERNAL's interrupt takes, entry and RTI included: measured with
@@ -85,7 +93,7 @@ enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT, NO
 #define RESERVE 100000              /* cycles from the order to end to the end of the time of a move */
 
 static struct {
-    uint16_t make, run, end, exchange, cleared, table;
+    uint16_t make, run, end, exchange, cleared, start_position, board;
     uint16_t killer_from, killer_to, best_from;
     uint16_t last_rank[2];
     uint8_t last[2];
@@ -104,6 +112,10 @@ static uint64_t longest;            /* cycles without a look at the stop flag, f
 static uint64_t looked;
 static uint64_t all_nodes, all_cycles;
 static uint8_t highest;             /* ply of a node */
+static uint64_t longest_replay;     /* the same in take_back, with a callback */
+static uint64_t longest_make, longest_state;        /* cycles of a call */
+static uint16_t log_start, log_end, log_written;    /* what the host's log is, and how far it is filled */
+static int entry_now;               /* of the call under way */
 static uint8_t host_zp[256], host_flags = FLAG_I | FLAG_C | FLAG_V;
 
 /* What happens during a call. */
@@ -137,7 +149,7 @@ static bool put_back(uint16_t address) { return address == the.last_rank[0] || a
 
 static bool is_answer(int place)
 {
-    return place == STATUS || (place >= BEST && place <= DEPTH_DONE) || place == STOPPED || place == VALID;
+    return place == STATUS || (place >= BEST && place <= VALID);
 }
 
 static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
@@ -153,6 +165,7 @@ static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
     }
     else if (address >= image_start && address < image_end) patched[address] = !put_back(address);
     else if (address >= at.ROW_LOW && address < at.ROW_LOW + 128) patched[address] = true;
+    else if (entry_now == MAKE_MOVE && address >= log_start && address < log_end) ;
     else if (address >> 8 != 1) fail("a write to %s from %s", place(address), place(c->pc));
     c->mem[address] = value;
 }
@@ -162,6 +175,8 @@ static uint8_t read_byte(cpu6502_t *c, uint16_t address)
 {
     if (address >= 0xD000 || (address >= TEXT_END && address < TEXT_END + 256))
         fail("a read of %04x from %s", address, place(c->pc));
+    if (address >= LOG_AT && address < LOG_AT + 2 * LOG_ROOM + 256 && (entry_now != TAKE_BACK || address >= log_written))
+        fail("a read of %d bytes into the log from %s", address - LOG_AT, place(c->pc));
     if (address == image_start + STOPPED && c->mem[at_pc] == 0xAD) {
         last_look = steps;
         if (during.told && during.known && c->mem[address]) during.seen = true;
@@ -185,6 +200,7 @@ static void find_search(void)
     the.end = symbol("search_end");
     the.exchange = symbol("zp_exchange");
     the.cleared = symbol("stop_cleared");
+    the.start_position = symbol("start_position"); the.board = symbol("board");
     the.killer_from = symbol("killer_from");
     the.killer_to = symbol("killer_to");
     the.best_from = symbol("best_from");
@@ -211,7 +227,9 @@ static void host_call(void)
     uint16_t now = during.clock + cpu.cycles / JIFFY;
     bool timed = cpu.mem[image_start + JIFFIES] || cpu.mem[image_start + JIFFIES + 1];
 
-    if (cpu.cycles - looked > longest) longest = cpu.cycles - looked;
+    uint64_t *most = entry_now == SEARCH ? &longest : &longest_replay;
+
+    if (cpu.cycles - looked > *most) *most = cpu.cycles - looked;
     if (!(cpu.status & FLAG_I) != !(host_flags & FLAG_I) || cpu.status & FLAG_D)
         fail("the callback gets a wrong I or D");
     cpu.a = ++during.calls == during.cancel ? 0x40 : 0;
@@ -241,6 +259,10 @@ static int call(int entry, Answer *answer)
     push((CALLER + 2) & 0xFF);
     cpu.pc = image_start + entry;
     cpu.cycles = 6;
+    entry_now = entry;
+    log_start = cpu.mem[image_start + LOG] | cpu.mem[image_start + LOG + 1] << 8;
+    log_end = log_start + 2 * (cpu.mem[image_start + LOG_MAX] | cpu.mem[image_start + LOG_MAX + 1] << 8);
+    log_written = log_start + 2 * (cpu.mem[image_start + LOG_COUNT] | cpu.mem[image_start + LOG_COUNT + 1] << 8);
     looked = steps = during.calls = during.known = during.seen = 0;
     during.told = entry == SEARCH && cpu.mem[image_start + STOPPED];
     answer->before_first = 0;
@@ -295,6 +317,9 @@ static int call(int entry, Answer *answer)
         if (cpu.cycles > 20000000000u) fail("the core does not come back: %s", place(cpu.pc));
     }
     if (entry == SEARCH && cpu.cycles - looked > longest) longest = cpu.cycles - looked;
+    if (entry == TAKE_BACK && during.call_cycles && cpu.cycles - looked > longest_replay) longest_replay = cpu.cycles - looked;
+    if (entry == MAKE_MOVE && cpu.cycles > longest_make) longest_make = cpu.cycles;
+    if ((entry == STATE || entry == LEGAL) && cpu.cycles > longest_state) longest_state = cpu.cycles;
     if (0xFFu - lowest > deepest) deepest = 0xFF - lowest;
     answer->cycles = cpu.cycles;
     answer->after_order = during.told ? cpu.cycles - during.told : 0;
@@ -366,6 +391,20 @@ static void check_position(const Position *p)
     exchange();
 }
 
+#define CHECK(condition) do { if (!(condition)) fail("line %d: %s", __LINE__, #condition); } while (0)
+
+/* Between calls: the core has this position. */
+static void must_be(const Position *p, const char *when)
+{
+    char fen[96];
+
+    wrong_name = NULL;
+    check_position(p);
+    if (!wrong_name) return;
+    pos_to_fen(p, fen);
+    fail("%s, %s: %s+%d is %04x, not %04x", when, fen, wrong_name, wrong_index, wrong_value, right_value);
+}
+
 static int set_text(const char *text)
 {
     size_t size = strlen(text) + 1;
@@ -376,6 +415,50 @@ static int set_text(const char *text)
     memcpy(&cpu.mem[address], text, size);
     put(image_start + IN, address, 2);
     return call(SET_FEN, &ignored);
+}
+
+/* The 70 bytes of a position as set_board reads them. */
+static void to_board(const Position *p, uint8_t *bytes)
+{
+    for (int i = 0; i < 64; i++) bytes[i] = p->board[(7 - i / 8) << 4 | (i & 7)];
+    bytes[64] = p->side << 3;
+    bytes[65] = p->castle;
+    bytes[66] = p->ep;
+    bytes[67] = p->halfmove;
+    bytes[68] = p->fullmove;
+    bytes[69] = p->fullmove >> 8;
+}
+
+static int set_board(const uint8_t *bytes)
+{
+    Answer ignored;
+
+    memcpy(&cpu.mem[TEXT_END - BOARD], bytes, BOARD);
+    put(image_start + IN, TEXT_END - BOARD, 2);
+    return call(SET_BOARD, &ignored);
+}
+
+static void set_log(uint16_t address, int moves)
+{
+    put(image_start + LOG, address, 2);
+    put(image_start + LOG_MAX, moves, 2);
+}
+
+static int log_count(void) { return get(image_start + LOG_COUNT, 2); }
+
+/* It asks the callback, if there is one, once for each move that it plays again, and does not mind the answer. */
+static int take_back(Answer *answer)
+{
+    int status, count = log_count();
+    uint8_t stopped = cpu.mem[image_start + STOPPED];
+
+    put(image_start + CALLBACK, during.call_cycles ? HOST_CALL : 0, 2);
+    status = call(TAKE_BACK, answer);
+    if (cpu.mem[image_start + STOPPED] != stopped) fail("take_back changes the stop flag");
+    if (log_count() != count - (status == DONE)) fail("take_back leaves %d moves of %d", log_count(), count);
+    if (during.calls != (status == DONE && during.call_cycles ? count - 1u : 0))
+        fail("take_back calls the callback %u times for %d moves", during.calls, count);
+    return status;
 }
 
 static int make_in_core(Move m)
@@ -437,15 +520,18 @@ static void set_position(Position *p, char *args)
     if (begins) match.making = 0;
 }
 
-/* Junk everywhere but in the game p, in history and what the table needs, and in the parameter block. */
+/* Junk everywhere but in the game p and where it began, in history and what the table needs, and in the parameter
+ * block. */
 static void spoil(const Position *p)
 {
-    uint8_t kept[768], other = cpu.mem[at.other_search];
+    uint8_t kept[768], start[BOARD], other = cpu.mem[at.other_search];
 
     memcpy(kept, &cpu.mem[at.history], sizeof kept);
+    memcpy(start, &cpu.mem[the.start_position], sizeof start);
     memset(&cpu.mem[at.work], fill, at.work_end - at.work);
     for (int i = 0; i < 65536; i++) if (patched[i]) cpu.mem[i] = fill;
     memcpy(&cpu.mem[at.history], kept, sizeof kept);
+    memcpy(&cpu.mem[the.start_position], start, sizeof start);
     cpu.mem[at.other_search] = other;
     exchange();
     load_state(p);
@@ -726,6 +812,18 @@ static bool try_text(const char *text)
     if (right) check_position(&p);
     else must(MAKE_MOVE, NO_POSITION);
     if (wrong_name) fail("%s+%d is %04x, not %04x, for: %s", wrong_name, wrong_index, wrong_value, right_value, text);
+    if (right) {
+        static uint8_t work[4096];
+        uint8_t bytes[BOARD];
+        int zp = the.exchange - at.work, size = at.zp_end - at.zp;
+        memcpy(work, &cpu.mem[at.work], sizeof work);
+        to_board(&p, bytes);
+        CHECK(!set_board(bytes));
+        must_be(&p, "after set_board");
+        /* and all else of working memory, but the zero page and where the game began, which has the text's words */
+        CHECK(!memcmp(work, &cpu.mem[at.work], zp) && the.start_position > the.exchange);
+        CHECK(!memcmp(work + zp + size, &cpu.mem[the.exchange + size], the.start_position - the.exchange - size));
+    }
     return right;
 }
 
@@ -757,8 +855,6 @@ static void try_texts(const char *path, int count)
 /* ---- the interface ---- */
 
 #define MIDDLE "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 6 5"
-
-#define CHECK(condition) do { if (!(condition)) fail("line %d: %s", __LINE__, #condition); } while (0)
 
 static bool same(const Result *a, const Result *b)
 {
@@ -794,25 +890,333 @@ static void check_identity(void)
 static void check_no_position(void)
 {
     static uint8_t before[65536];
-    const int CALLS[] = { SET_BOARD, MAKE_MOVE, TAKE_BACK, LEGAL, STATE, SEARCH };
+    const int CALLS[] = { MAKE_MOVE, TAKE_BACK, LEGAL, STATE, SEARCH };
 
     memcpy(before, cpu.mem, sizeof before);
-    for (int i = 0; i < 6; i++) must(CALLS[i], NO_POSITION);
+    for (int i = 0; i < 5; i++) must(CALLS[i], NO_POSITION);
     before[image_start + STATUS] = NO_POSITION;
     for (int i = 0x200; i < 65536; i++)
         if (cpu.mem[i] != before[i]) fail("without a position %s changes", place(i));
 }
 
-static void check_calls_to_come(void)
+/* Bytes for set_board, some right and some not: taken or refused as the model does with a text that says the
+ * same, and the same position. The text cannot say codes that are no piece, which are refused, and of the other
+ * bytes: any side but 0 is Black, castling has 4 bits, a square off the board is none. */
+static bool try_board(uint8_t *bytes)
 {
-    const int CALLS[] = { SET_BOARD, TAKE_BACK, LEGAL, STATE };
+    static const char PIECES[] = " PNBRQK  pnbrqk ";
+    char text[128], *t = text;
+    uint8_t ep = bytes[66];
+    bool right = true;
     Position p;
 
-    begin(&p, MIDDLE);
-    for (int i = 0; i < 4; i++) must(CALLS[i], NOT_YET);
-    wrong_name = NULL;
-    check_position(&p);
-    CHECK(!wrong_name);
+    for (int i = 0; i < 64; i++) {
+        uint8_t piece = bytes[i];
+        if (i && !(i & 7)) *t++ = '/';
+        if (!piece) {
+            if ((i & 7) && t[-1] >= '1' && t[-1] <= '7') t[-1]++;
+            else *t++ = '1';
+        }
+        else if (piece > 15 || PIECES[piece] == ' ') right = false;
+        else *t++ = PIECES[piece];
+    }
+    t += sprintf(t, " %c ", bytes[64] ? 'b' : 'w');
+    for (int i = 0; i < 4; i++) if (bytes[65] >> i & 1) *t++ = "KQkq"[i];
+    if (!(bytes[65] & 15)) *t++ = '-';
+    if (ep & 0x88) t += sprintf(t, " -");
+    else t += sprintf(t, " %c%c", 'a' + (ep & 7), '1' + (ep >> 4));
+    sprintf(t, " %d %d", bytes[67], bytes[68] | bytes[69] << 8);
+
+    right = right && pos_from_fen(&p, text);
+    if (set_board(bytes) != (right ? DONE : BAD_POSITION)) fail("status %d for %s", cpu.mem[image_start + STATUS], text);
+    if (right) must_be(&p, "after set_board");
+    else must(LEGAL, NO_POSITION);
+    CHECK(!right || !log_count());
+    return right;
+}
+
+/* The position p, and some made from it by chance. */
+static int try_boards(const Position *p, int count)
+{
+    uint8_t bytes[BOARD], changed[BOARD];
+    int taken = 0;
+
+    to_board(p, bytes);
+    CHECK(try_board(bytes));
+    while (count--) {
+        memcpy(changed, bytes, sizeof bytes);
+        for (int n = chance(3); n--; ) changed[chance(64)] = chance(12) ? chance(15) : chance(256);
+        for (int n = chance(3); n--; ) changed[64 + chance(6)] = chance(3) ? chance(256) : 0;
+        if (!chance(4)) {                       /* a pawn has just gone two squares, perhaps */
+            int file = chance(8), black = chance(2);
+            changed[64] = black ? 8 : 0;
+            changed[66] = (black ? 0x20 : 0x50) + file;
+            changed[(black ? 32 : 24) + file] = black ? 1 : 9;
+            changed[(black ? 40 : 16) + file] = changed[(black ? 48 : 8) + file] = 0;
+            if (file) changed[(black ? 32 : 24) + file - 1] = black ? 9 : 1;
+        }
+        taken += try_board(changed);
+    }
+    return taken;
+}
+
+/* All that set_board promises but the play, which is that after the same position as a text. */
+static void check_boards(void)
+{
+    static const char *const FENS[] = { START_FEN, MIDDLE, "r3k2r/1P5p/8/3pP3/8/8/8/R3K2R w KQkq d6 0 1",
+        "r3k2r/8/8/8/3pP3/8/1p5P/R3K2R b KQkq e3 99 65535", "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 255 1",
+        "4k3/8/8/8/8/8/8/4K3 w - - 0 1" };
+    uint8_t bytes[BOARD];
+    Position p;
+    int taken = 0;
+
+    for (int i = 0; i < 6; i++) {
+        pos_from_fen(&p, FENS[i]);
+        taken += try_boards(&p, 400);
+    }
+    CHECK(taken > 300 && taken < 2100);
+    pos_from_fen(&p, FENS[2]);
+    for (int code = 0; code < 256; code++) {    /* on f4, which is empty */
+        to_board(&p, bytes);
+        bytes[4 * 8 + 5] = code;
+        CHECK(try_board(bytes) == (code < 15 && (code & 7) != 7 && code != 8 && code != 6 && code != 14));
+    }
+    for (int place = 64; place < BOARD; place++)
+        for (int value = 0; value < 256; value++) {
+            to_board(&p, bytes);
+            bytes[place] = value;
+            /* What lies behind the board array looks like pawns that could take en passant, if a square from
+             * there on is not refused. The moves are there, and it may hold anything. */
+            for (int i = 0xA1; i < 0x100; i++)
+                cpu.mem[the.board + i] = i >> 4 != 0xC ? 0 : i & 1 ? 9 : 1;
+            try_board(bytes);
+        }
+}
+
+/* The core has nothing left over from p but what the host saves, wherever it is asked to go on. */
+static void spoil_rest(void)
+{
+    uint8_t start[BOARD];
+
+    memcpy(start, &cpu.mem[the.start_position], sizeof start);
+    for (int i = at.work; i < at.work_end; i++) cpu.mem[i] = chance(256);
+    memcpy(&cpu.mem[the.start_position], start, sizeof start);
+    for (int i = 0; i < 65536; i++) if (patched[i]) cpu.mem[i] = chance(256);
+}
+
+/* The log: what is written, when it is full, when there is none, and when a new position comes. */
+static void check_log(void)
+{
+    static char *const MOVES[] = { "e2e4", "g8f6", "e4e5", "d7d5", "e5d6", "e7d6", "g1f3", "f8e7", "f1e2", "e8g8", "e1g1" };
+    enum { N = sizeof MOVES / sizeof *MOVES };
+    static Position p[N + 1];
+    static uint8_t before[2 * LOG_ROOM];
+    uint8_t *log = &cpu.mem[LOG_AT];
+    Answer a;
+    Move played[N];
+
+    /* no room for `max` moves, no log at all, one in the zero page, which is none */
+    for (int max = 0; max <= N + 2; max++) {
+        int room = max <= N ? max : 0;
+        set_log(max <= N ? LOG_AT : max == N + 1 ? 0 : 0xF0, max <= N ? max : LOG_ROOM);
+        for (int i = 0; i < 2 * LOG_ROOM; i++) before[i] = log[i] = chance(256);
+        begin(&p[0], START_FEN);
+        CHECK(!log_count() && take_back(&a) == NO_TAKE_BACK);
+        must_be(&p[0], "at the start");
+        for (int i = 0; i < N; i++) {
+            p[i + 1] = p[i];
+            played[i] = find_legal_move(&p[i], MOVES[i]);
+            CHECK(make_in_core(0x0202) == ILLEGAL_MOVE && log_count() == (i < room ? i : room));
+            play_move(&p[i + 1], played[i]);
+            if (i < room) before[2 * i] = played[i], before[2 * i + 1] = played[i] >> 8;
+            CHECK(log_count() == (i < room ? i + 1 : room));
+            CHECK(!memcmp(log, before, sizeof before));
+        }
+        if (room < N) {
+            CHECK(take_back(&a) == NO_TAKE_BACK);
+            must_be(&p[N], "after a take-back that is refused");
+            set_log(LOG_AT, LOG_ROOM);          /* too late, also for the next move */
+            CHECK(take_back(&a) == NO_TAKE_BACK);
+            play_move(&p[N], find_legal_move(&p[N], "h7h6"));
+            CHECK(take_back(&a) == NO_TAKE_BACK);
+            begin(&p[0], START_FEN);
+            CHECK(!log_count());
+            p[1] = p[0];
+            play_move(&p[1], played[0]);
+        }
+        CHECK(log_count() == (room < N ? 1 : N));
+        for (int i = log_count(); i--; ) {
+            spoil_rest();
+            CHECK(!take_back(&a));
+            must_be(&p[i], "after a take-back");
+            CHECK(!memcmp(log, before, 2 * i));
+        }
+        CHECK(take_back(&a) == NO_TAKE_BACK);
+    }
+    /* Any position empties it, and one that is refused leaves none. */
+    uint8_t bytes[BOARD];
+    for (int how = 0; how < 3; how++) {
+        begin(&p[0], START_FEN);
+        p[1] = p[0];
+        play_move(&p[1], played[0]);
+        CHECK(log_count() == 1);
+        to_board(&p[0], bytes);
+        if (how == 0) must(INIT, DONE);
+        else if (how == 1) CHECK(!set_board(bytes));
+        else CHECK(!set_text(START_FEN));
+        CHECK(!log_count() && take_back(&a) == NO_TAKE_BACK);
+    }
+    /* A stop is not invented by the callback's answer, and one that is there waits for the next search. */
+    begin(&p[0], START_FEN);
+    for (int i = 0; i < N; i++) {
+        p[i + 1] = p[i];
+        play_move(&p[i + 1], played[i]);
+    }
+    during.call_cycles = 16;
+    during.cancel = 3;
+    CHECK(!take_back(&a) && !cpu.mem[image_start + STOPPED]);
+    must_be(&p[N - 1], "after a take-back");
+    during.cancel = 0;
+    must_stop();
+    CHECK(!take_back(&a) && cpu.mem[image_start + STOPPED]);
+    must_be(&p[N - 2], "after a take-back");
+    during.call_cycles = 0;
+    CHECK(!search_with(12, 0, 0, &a) && a.result.nodes == 1);
+    CHECK(!search_with(12, 0, 0, &a) && a.result.nodes == 12);
+}
+
+/* What legal and state say, which are one, in turn. */
+static void check_state(const Position *p, int state)
+{
+    static int turn;
+    static const int CALLS[] = { LEGAL, STATE };
+    Move moves[MAX_MOVES];
+    int n = legal_moves(p, moves);
+
+    put(image_start + GAME_STATE, 0xEEEEEEEE, 4);
+    must(CALLS[turn ^= 1], DONE);
+    if (cpu.mem[image_start + GAME_STATE] != state || cpu.mem[image_start + COUNT] != n) {
+        char fen[96];
+        pos_to_fen(p, fen);
+        fail("state %d with %d moves, not %d with %d: %s", cpu.mem[image_start + GAME_STATE],
+             cpu.mem[image_start + COUNT], state, n, fen);
+    }
+    uint16_t list = get(image_start + LIST, 2);
+    for (int k = 0; k < n; k++) CHECK(get(list + 2 * k, 2) == moves[k]);
+    must_be(p, "after state");
+}
+
+static void check_states(void)
+{
+    static const struct { const char *fen; int state; } CASES[] = {
+        { START_FEN, IN_PLAY }, { "4k3/8/8/8/8/8/4r3/4K3 w - - 0 1", CHECKED },
+        { "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", STALEMATE }, { "7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", CHECKMATE },
+        { "7k/6Q1/6K1/8/8/8/8/8 b - - 120 90", CHECKMATE }, { "7k/5Q2/6K1/8/8/8/8/8 b - - 120 90", STALEMATE },
+        { "4k3/8/8/8/8/8/4P3/4K3 w - - 99 90", IN_PLAY }, { "4k3/8/8/8/8/8/4P3/4K3 w - - 100 90", FIFTY_MOVES },
+        { "4k3/8/8/8/8/8/4P3/4K3 w - - 255 90", FIFTY_MOVES }, { "4k3/8/8/8/8/8/8/4K3 w - - 100 90", INSUFFICIENT },
+        { "4k3/8/8/8/8/8/4r3/4K3 w - - 100 90", FIFTY_MOVES }, { "4k3/8/8/8/8/8/4n3/4K3 w - - 0 90", INSUFFICIENT },
+        { "4k3/8/8/8/8/8/6n1/4K3 w - - 0 90", INSUFFICIENT },           /* also in check */
+        { "4k3/8/8/8/8/8/8/2B1K3 b - - 0 90", INSUFFICIENT }, { "4k3/8/8/8/8/8/8/1NB1K3 b - - 0 90", IN_PLAY },
+        { "4k3/8/8/8/8/8/8/1N2K1N1 b - - 0 90", IN_PLAY }, { "1n2k3/8/8/8/8/8/8/1N2K3 b - - 0 90", IN_PLAY },
+        { "2b1k3/8/8/8/8/8/8/4KB2 b - - 0 90", INSUFFICIENT }, { "4kb2/8/8/8/8/8/8/4KB2 b - - 0 90", IN_PLAY },
+        { "2b1k3/3b4/8/8/8/8/5B2/4K3 w - - 0 90", IN_PLAY }, { "1n2k3/8/8/8/8/8/8/4KB2 b - - 0 90", IN_PLAY },
+        { "b1b1k3/8/4b3/8/8/8/6B1/4KB2 w - - 0 90", INSUFFICIENT },
+        { "4k3/8/8/8/8/8/8/4K2R b - - 0 90", IN_PLAY }, { "3qk3/8/8/8/8/8/8/4K3 b - - 0 90", IN_PLAY },
+        /* 16 knights, 6 and 10 */
+        { "nnnnnnnn/3nk2n/8/8/8/8/8/1NNNNNNK w - - 0 90", IN_PLAY },
+        { "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1", IN_PLAY } };  /* 218 moves */
+
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        Position p;
+        begin(&p, CASES[i].fen);
+        check_state(&p, CASES[i].state);
+        check_state(&p, CASES[i].state);
+    }
+}
+
+/* Games as test_embed.py writes them: a line "game FEN", then one for each position with its state, the move
+ * played, 0 at the end, and the legal moves. After every move the core must have the model's position, and state
+ * must say the same; every ninth is taken back and played again. In the end all are taken back one by one, with a
+ * search now and then, which has to be the model's in that position with the same history. */
+static void play_games(const char *path)
+{
+    static Position stack[LOG_ROOM];
+    char *line = NULL;
+    size_t size = 0;
+    int games = 0, moves = 0, searches = 0, states[7] = { 0 }, ply = 0;
+    uint64_t longest_take_back = 0;
+    int from = 0;
+    FILE *in = fopen(path, "r");
+
+    if (!in) fail("cannot read %s", path);
+    set_log(LOG_AT, LOG_ROOM);
+    while (getline(&line, &size, in) >= 0) {
+        Position *p = &stack[ply];
+        Move given[MAX_MOVES], own[MAX_MOVES], m;
+        int n = 0, state;
+        Answer a;
+
+        line[strcspn(line, "\n")] = '\0';
+        if (!strncmp(line, "game ", 5)) {
+            ply = 0;
+            begin(&stack[0], line + 5);
+            if (games++ & 1) {
+                uint8_t bytes[BOARD];
+                to_board(&stack[0], bytes);
+                CHECK(!set_board(bytes));
+                must_be(&stack[0], "after set_board");
+            }
+            during.call_cycles = games & 2 ? 0 : 16;
+            continue;
+        }
+        state = strtol(strtok(line, " "), NULL, 10);
+        m = strtol(strtok(NULL, " "), NULL, 16);
+        for (char *word; (word = strtok(NULL, " ")); ) given[n++] = strtol(word, NULL, 16);
+        CHECK(n == legal_moves(p, own));
+        for (int i = 0; i < n; i++) CHECK(is_legal(p, given[i]));
+        check_state(p, state);
+        states[state]++;
+        if (m) {
+            CHECK(ply + 1 < LOG_ROOM);
+            stack[ply + 1] = *p;
+            play_move(&stack[++ply], m);
+            CHECK(log_count() == ply && get(LOG_AT + 2 * ply - 2, 2) == m);
+            if (ply % 9 == 0) {
+                spoil_rest();
+                CHECK(!take_back(&a));
+                must_be(p, "after a take-back");
+                stack[ply] = *p;
+                play_move(&stack[ply], m);
+            }
+            moves++;
+            continue;
+        }
+        while (ply--) {
+            spoil_rest();
+            CHECK(!take_back(&a));
+            if (a.cycles > longest_take_back) longest_take_back = a.cycles, from = ply + 1;
+            must_be(&stack[ply], "after a take-back");
+            if (ply % 40 == 7) {
+                int call_cycles = during.call_cycles;
+                during.call_cycles = 0;
+                Position q = stack[ply];
+                search_clear();
+                search_here(&q, 60, false);
+                during.call_cycles = call_cycles;
+                searches++;
+            }
+        }
+        CHECK(take_back(&a) == NO_TAKE_BACK);
+        must_be(&stack[0], "at the start");
+        ply = 0;
+    }
+    free(line);
+    fclose(in);
+    printf("%d games, %d moves, %d searches, states", games, moves, searches);
+    for (int i = 0; i < 7; i++) printf(" %d", states[i]);
+    printf("\ntake-back of %d moves %llu cycles, %llu without a call, make %llu, state %llu\nstack %u\n", from,
+           (unsigned long long)longest_take_back, (unsigned long long)longest_replay,
+           (unsigned long long)longest_make, (unsigned long long)longest_state, deepest);
 }
 
 /* What the host sets is not touched: write_byte sees to that. Here, that init needs none of it. */
@@ -982,7 +1386,15 @@ static void check_flags(void)
         begin(&p, MIDDLE);
         CHECK(make_in_core(0x3414) == ILLEGAL_MOVE);
         play_move(&p, find_legal_move(&p, "e1g1"));
-        must(STATE, NOT_YET);
+        CHECK(log_count() == 1);
+        check_state(&p, IN_PLAY);
+        uint8_t bytes[BOARD];
+        char fen[96];
+        to_board(&p, bytes);
+        pos_to_fen(&p, fen);
+        CHECK(!set_board(bytes) && pos_from_fen(&p, fen));
+        play_move(&p, find_legal_move(&p, "e8g8"));
+        CHECK(log_count() == 1 && !take_back(&a) && take_back(&a) == NO_TAKE_BACK);
         CHECK(!search_with(60, 0, 0, &a));
         if (!i) first = a;
         CHECK(same(&a.result, &first.result));
@@ -1001,7 +1413,7 @@ static void check_late_stop(const Position *p, const Result *plain)
 
     must_stop();
     must(INIT, DONE);
-    must(STATE, NOT_YET);
+    must(STATE, DONE);
     CHECK(make_in_core(0) == ILLEGAL_MOVE);
     CHECK(!set_text(MIDDLE));
     CHECK(!search_with(12, 0, 0, &a) && is_legal(p, a.result.best) && a.result.nodes == 1);
@@ -1027,25 +1439,31 @@ static void check_late_stop(const Position *p, const Result *plain)
 static void check_saving(void)
 {
     static uint8_t kept[4096];
-    uint8_t flags[2];
-    Position p;
+    uint8_t flags[4], log[2];
+    Position p, start;
     Answer a;
 
     begin(&p, MIDDLE);
+    start = p;
     play_move(&p, find_legal_move(&p, "e1g1"));
     CHECK(!search_with(60, 0, 0, &a));
     memcpy(kept, &cpu.mem[at.work], sizeof kept);
-    memcpy(flags, &cpu.mem[image_start + STATUS + 34], 2);
+    memcpy(flags, &cpu.mem[image_start + STATUS + 32], 4);
+    memcpy(log, &cpu.mem[LOG_AT], 2);
     must(INIT, DONE);
+    CHECK(!make_in_core(0x2414));               /* e2e3 takes the place in the log */
     CHECK(!search_with(60, 0, 0, &a));
     CHECK(set_text("") == BAD_POSITION);
     memcpy(&cpu.mem[at.work], kept, sizeof kept);
-    memcpy(&cpu.mem[image_start + STATUS + 34], flags, 2);
+    memcpy(&cpu.mem[image_start + STATUS + 32], flags, 4);
+    memcpy(&cpu.mem[LOG_AT], log, 2);
     if (TT_ENTRIES) memset(&cpu.mem[at.table_first], 0, 8 * TT_ENTRIES);
     wrong_name = NULL;
     check_position(&p);
     CHECK(!wrong_name);
     CHECK(!search_with(60, 0, 0, &a) && is_legal(&p, a.result.best) && a.result.nodes == 60);
+    CHECK(log_count() == 1 && !take_back(&a));
+    must_be(&start, "after a take-back in a saved game");
 }
 
 /* Stop, from an interrupt before each instruction on the way into the search and out of it, and before some
@@ -1118,7 +1536,10 @@ static void check_host(void)
     check_init();
     CHECK(set_text("4k3/8/8/8/8/8/8/4K3 w - - 0") == BAD_POSITION);     /* the old position is gone */
     check_no_position();
-    check_calls_to_come();
+    set_log(LOG_AT, LOG_ROOM);
+    check_boards();
+    check_log();
+    check_states();
     check_first_move();
     check_moves();
     check_limits();
@@ -1136,8 +1557,8 @@ int main(int argc, char **argv)
     const char *mode = argc > 2 ? argv[2] : "";
 
     if (argc != 2 && !(argc == 3 && (!strcmp(mode, "--host") || !strcmp(mode, "--beside")))
-        && !(argc == 5 && (!strcmp(mode, "--compare") || !strcmp(mode, "--fen")))) {
-        fprintf(stderr, "usage: core_sim IMAGE [--beside | --host | --fen FILE COUNT | --compare FILE NODES[,NODES...]]\n");
+        && !(argc == 4 && !strcmp(mode, "--games")) && !(argc == 5 && (!strcmp(mode, "--compare") || !strcmp(mode, "--fen")))) {
+        fprintf(stderr, "usage: core_sim IMAGE [--beside | --host | --games FILE | --fen FILE COUNT | --compare FILE NODES[,NODES...]]\n");
         return 2;
     }
     fill = text ? strtol(text, NULL, 0) : 0xAA;
@@ -1153,6 +1574,7 @@ int main(int argc, char **argv)
     beside = !strcmp(mode, "--beside");
     if (argc == 2 || beside) run_core_protocol();
     else if (!strcmp(mode, "--host")) check_host();
+    else if (!strcmp(mode, "--games")) play_games(argv[3]);
     else if (!strcmp(mode, "--fen")) try_texts(argv[3], read_integer(argv[4], 0, 1000000));
     else compare(argv[3], argv[4]);
     return 0;

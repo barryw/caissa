@@ -10,11 +10,39 @@
 ; Only stop may be called while another call runs, and the parameter block is to be left alone until then.
 ; A search that is not made (status 4 or 5) leaves the other answers as they were.
 ;
-; The text at IN must not lie in the core's zero page: it is read when that is the core's.
+; IN is the address of a text for set_fen, or of 70 bytes for set_board: 64 pieces from a8 to h8, then the ranks
+; below down to h1, each 0 or 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king, and 8 more for Black;
+; the side to move, 0 for White, anything else for Black; castling, bit 0 White short, 1 White long, 2 and 3 the
+; same for Black; the square an en passant capture goes to, or $FF; half-moves since a capture or pawn move;
+; the number of the move, 2 bytes. A square is 16 * rank + file, both from 0. What set_fen corrects, set_board
+; does too: rights without king and rook at home, an en passant square where no such capture is legal, move 0.
+; Neither may lie in the core's zero page: it is read when that is the core's. Nor may the log.
 ;
-; To save a game between calls, a host saves WORK, 4,096 bytes, and the two flags STOPPED and VALID at
-; PARAMETERS+34 and +35; without VALID there is no position. The table it may save too, or else fill with 0
-; before it goes on: then the next moves may differ, for the core has forgotten what it searched.
+; legal and state are the same call. It writes COUNT, and LIST, the address of so many moves of 2 bytes as MOVE has
+; them; they are there until the next call. And it writes GAME_STATE, the first of these that is so:
+;   2 checkmate, 3 stalemate, 6 nobody can mate, 5 fifty moves without a capture or pawn move, 4 the position is
+;   there for the third time, 1 check, 0 none of them.
+; From 4 on it is a draw, but the core plays on if it is asked to. 4 counts positions since the last one set up.
+;
+; The log: make writes every move it plays to LOG, 2 bytes as MOVE, if fewer than LOG_MAX are there. LOG_COUNT
+; says how many are; init, set_fen and set_board begin with none. take_back sets up the position the game began with
+; and plays all of them again but the last. If there is none it gives status 3 and changes nothing; so too once make
+; has played a move for which there was no room, or no log (the high byte of LOG is 0): then no move can be taken
+; back until the next position is set up, whatever LOG_MAX is by then.
+;  - The log may lie anywhere in RAM that the processor sees while a call runs, but not in the core's memory nor
+;    from $D000 on. The host may move it between calls, moves and all, and change LOG_MAX. It must not change
+;    LOG_COUNT or the moves written so far: they are played again without a test whether they are legal.
+;  - take_back leaves history and table empty, as after a new position. So the next search depends only on the
+;    game, not on what was searched in the line taken back. It is safe because neither holds anything of the
+;    game: they only save time, and an empty table is one in which nothing is found.
+;  - A take-back takes longer the longer the game: 300 half-moves took 1.27 million cycles. The callback is called
+;    before each move played again. Its answer is ignored, A and the time: a half-finished game would be no
+;    position. It does not set the stop flag either. If the host calls stop meanwhile, that counts for the
+;    next search, as after any other call.
+;
+; To save a game between calls, a host saves WORK, 4,096 bytes, the 4 bytes from PARAMETERS+32 on, LOG_COUNT, STOPPED
+; and VALID, and the 2 * LOG_COUNT bytes of the log; without VALID there is no position. The table it may save too, or
+; else fill with 0 before it goes on: then the next moves may differ, for the core has forgotten what it searched.
 ;
 ; A search that is told to end returns at most 100,000 cycles after that, once it knows a legal move; what
 ; the callback and interrupts take comes on top. Until then it goes on, and for that there is no
@@ -23,14 +51,15 @@
 ; 314,000 in one that no game reaches: see RESULTS.md.
 ;
 ; The callback, if its address has a high byte, is called by JSR when a search begins and then at least
-; every 50,000 cycles. It may change A, X, Y and all flags but I. D is clear when it is called. It returns
-;   A = 0, or anything else to end the search;
+; every 50,000 cycles, and during take_back. It may change A, X, Y and all flags but I. D is clear when it is called. It returns
+;   A = 0, or anything else to end the search (take_back goes on);
 ;   X, Y = the time in jiffies, low and high byte, wherever that began: wanted only if JIFFIES is set.
 ;
 ; Patched operand, written by each search before it is used: the low byte of the address at look, in
 ; search.s.
 ;
-; The file has two parts: what fills the page of the header, and the rest, behind the tables.
+; The file has three parts: what fills the page of the header, the calls that play and show the game, last but
+; fen.s before the tables, and behind the tables the search and what else has room there.
 
         .include "layout.inc"
 
@@ -43,20 +72,20 @@
 header:
         jmp init
         jmp set_fen
-        jmp not_yet                     ; set_board
+        jmp set_board
         jmp make_move
-        jmp not_yet                     ; take_back
-        jmp not_yet                     ; legal
-        jmp not_yet                     ; state
+        jmp replay                      ; take_back
+        jmp state                       ; legal
+        jmp state
         jmp search
         jmp stop
 
 ; Ends the search that runs, or the next one if none does. For an interrupt or the callback, at any moment:
 ; one instruction sets the flag. Changes C, N and Z.
 ;
-; The flag is cleared by search when it returns, whatever its status, and by any call but init and set_fen
-; that is refused with status 4. Nothing else clears it: a stop that comes when no search runs ends the
-; next one as soon as that knows a legal move, also after init and set_fen. So a host that stops by a
+; The flag is cleared by search when it returns, whatever its status, and by any call that is refused with
+; status 4, which init, set_fen and set_board never are. Nothing else clears it: a stop that comes when no
+; search runs ends the next one as soon as that knows a legal move, also in a new game. So a host that stops by a
 ; timer's interrupt has to disarm the timer when search has returned, and then may write 0 to
 ; PARAMETERS+34, to drop a stop that came too late.
 stop:
@@ -139,19 +168,20 @@ poll:
         rts
 
 ; Out: X, Y = the time. Changes A and the flags.
-ask:    jsr 1f
+ask:    jsr call_host
         cld
         cmp #1
         bcc 2f
         sta STOPPED
 2:      rts
-1:      jmp (CALLBACK)
+call_host:
+        jmp (CALLBACK)
 
 ; ---- the calls ----
 
-        .section .host,"ax"
+        .text
 
-; Plays MOVE in the game, if it is legal.
+; Plays MOVE in the game, if it is legal, and writes it to the log.
 make_move:
         php
         jsr enter_game
@@ -161,24 +191,186 @@ make_move:
         lda MOVE+1
         sta mv_code
         jsr move_pseudo_legal
-        bcc 1f
+        bcc 3f
         jsr in_check
         sta checker
         jsr move_legal
-        bcc 1f
-        jsr commit
+        bcc 3f
+        lda LOG_COUNT
+        cmp LOG_MAX
+        lda LOG_COUNT+1
+        sbc LOG_MAX+1
+        lda LOG+1
+        beq 1f
+        bcc 2f
+1:      sec                             ; no room, or no log: one that misses a move is of no use any more
+        ror VALID
+        bmi 4f                          ; always
+2:      jsr log_next
+        jsr put_move
+4:      jsr commit
+done:
         lda #DONE
         .byte 0x2C                      ; BIT, to skip the next
-1:      lda #BAD_MOVE
+3:      lda #BAD_MOVE
+        .byte 0x2C
+no_take_back:
+        lda #NO_TAKE_BACK
 leave_far:
         jmp leave
 
-; set_board, take_back, legal and state are still to be written. They do nothing.
-not_yet:
+; take_back: sets up the position that the game began with and plays the moves of the log again, but the last.
+; One eval_reset does for all of them: a commit after another leaves log_top where an update may write.
+        .set to_play, nodes             ; 2 bytes: 0 less the moves left, and one
+replay:
         php
         jsr enter_game
-        lda #NOT_YET
-        bne leave_far                   ; always
+        lda VALID
+        lsr                             ; 0 and the carry if the log has every move
+        bne no_take_back
+        sbc LOG_COUNT
+        sta to_play
+        lda #0
+        sbc LOG_COUNT+1
+        sta to_play+1
+        bcs no_take_back                ; no move
+        jsr load_start
+        jsr eval_reset
+2:      inc to_play
+        bne 3f
+        inc to_play+1
+        beq done
+3:      lda CALLBACK+1                  ; first of all, for load_start and eval_reset take long
+        beq 1f
+        jsr call_host                   ; what it says does not matter: this has to come to its end
+        cld
+1:      jsr log_next
+        ldy #0
+        lda (end),y
+        sta mv_from
+        iny
+        lda (end),y
+        sta mv_code
+        and #0x77
+        sta mv_to
+        jsr commit
+        jmp 2b
+
+; legal and state are one: the legal moves, in the order in which they are made, and how the game stands.
+; The moves are written from moves_end down, the last first. They do not reach those not yet looked at, for there
+; are fewer than 225: see MAX_MOVES in moves.h of the model.
+        .set untried, losing
+state:
+        php
+        jsr enter_game
+        jsr in_check
+        sta checker
+        ldx #0                          ; storage_from begins a page
+        stx end
+        stx COUNT
+        lda #>storage_from
+        sta end+1
+        jsr gen_captures
+        jsr gen_quiets
+        lda end                         ; under 256 moves
+        sta untried
+        lda #<moves_end
+        sta end
+        lda #>moves_end
+        sta end+1
+1:      ldx untried
+        beq 3f
+        dec untried
+        lda storage_to-1,x
+        sta mv_code
+        and #0x77
+        sta mv_to
+        lda storage_from-1,x
+        sta mv_from
+        jsr move_legal
+        bcc 1b
+        inc COUNT
+        lda end
+        sbc #2
+        sta end
+        bcs 2f
+        dec end+1
+2:      jsr put_move
+        bne 1b                          ; always
+3:      lda end
+        sta LIST
+        lda end+1
+        sta LIST+1
+
+; X = the answer. What comes first here wins.
+        ldx #STALEMATE
+        lda COUNT
+        bne 1f
+        lda checker
+        bmi state_known
+        dex                             ; CHECKMATE
+        bne state_known                 ; always
+1:      ldx #0                          ; as in evaluate_bare, but for both sides together
+        stx pieces
+2:      jsr count_pieces
+        bcs 4f
+        lda pieces
+        cmp #2
+        bcc 3f                          ; one knight or nothing
+        and #0x0F
+        bne 4f                          ; not only bishops
+3:      cpx #BLACK_LIST
+        ldx #BLACK_LIST
+        bcc 2b
+        ldx #INSUFFICIENT
+        bne state_known                 ; always
+4:      ldx #FIFTY_MOVES
+        lda halfmoves
+        cmp #100
+        bcs state_known
+        ldx ply
+        lda reversibles
+        jsr is_repetition
+        bcc 5f
+        jsr repeats_again
+5:      ldx #REPEATED
+        bcs state_known
+        ldx #CHECKED
+        lda checker
+        bpl state_known
+        dex                             ; IN_PLAY
+state_known:
+        stx GAME_STATE
+        jmp done
+
+        .section .host,"ax"
+
+; Out: end = where the next move of the log is, which counts from now on. Changes A, C, V.
+log_next:
+        lda LOG_COUNT+1
+        sta end+1
+        lda LOG_COUNT
+        asl
+        rol end+1                       ; clears the carry: under 32,768 moves
+        adc LOG
+        sta end
+        lda end+1
+        adc LOG+1
+        sta end+1
+        inc LOG_COUNT
+        bne 1f
+        inc LOG_COUNT+1
+1:      rts
+
+; Writes the move in hand to end as a host has it. Out: Z clear. Changes A, Y.
+put_move:
+        ldy #0
+        lda mv_from
+        sta (end),y
+        lda mv_code
+        iny
+        sta (end),y
+        rts
 
 ; Searches the position. The stop flag is cleared as late as can be: what sets it before then
 ; meant this search, and must not end the next one.

@@ -1,7 +1,8 @@
 """The finished 6502 core against the model in whole searches, and what a search costs.
 
     python3 test/exact.py           1,200 positions, with both memory fills, the second time with a
-                                    callback, and texts for set_fen; make test-exact
+                                    callback, texts for set_fen, and 200 games of up to 300
+                                    half-moves with every move taken back; make test-exact
     python3 test/exact.py measure   nodes in the time of a move in the 1,000 positions of games
 
 1,000 positions are from games that the model plays against itself from openings_selfplay.txt,
@@ -21,6 +22,7 @@ from random import Random
 
 import chess
 
+import test_embed
 from test_shadow import BUILD, CORE, EQUALS, MOST_MOVES, PERFT, POSITIONS, RARE_LINES, bare_kings, make
 
 NODES = 4100            # about what 13,900,000 cycles allow in core-speed; in a match, with interrupts
@@ -143,6 +145,8 @@ def fens():
             texts += [fen, fen.split(" ")[0].swapcase() + fen[fen.index(" "):]]
     texts += [line[4:].split(" moves")[0] for line in [MOST_MOVES, *RARE_LINES] if line.startswith("fen ")]
     texts += [fen for fen, _ in PERFT]
+    texts.append("4k3/8/8/8/4pP2/8/8/4K3 b - - 0 1")        # "-" is ASCII $2D, which looks like a square by f3
+    texts.append("4k3/8/8/8/8/p8ppppppp/4K3 w - - 0 1")     # 16 squares between two strokes
     return list(dict.fromkeys(texts))
 
 
@@ -194,6 +198,8 @@ def main():
         return compare(BUILD / "core", lines, nodes, f"{part}-{fill:02x}", fill, call=CALL * (fill == 0x55))
     with ThreadPoolExecutor(WORKERS) as pool:
         tried = pool.submit(try_fens, BUILD / "core", texts, 1000)
+        embedded = [pool.submit(test_embed.play, BUILD / "core", FILES / f"games{i}", test_embed.games(i, 10))
+                    for i in range(100, 120)]
         results = list(pool.map(run, jobs))
     for result in [tried.result(), *results]:
         if result.returncode:
@@ -229,6 +235,13 @@ def main():
     nodes, cycles, _ = (sum(column) for column in zip(*of_games(0x55)[1]))
     print(f"with a callback of {CALL} cycles and a time: {cycles / nodes:.1f} cycles a node")
     print(tried.result().stdout.strip())
+    played = [future.result() for future in embedded]
+    states = [sum(p[3][i] for p in played) for i in range(7)]
+    print(f"{sum(p[0] for p in played)} games with take-back, {sum(p[1] for p in played)} moves, "
+          f"{sum(p[2] for p in played)} searches, positions by state {states}")
+    print(f"take-back {max(p[4] for p in played)} cycles, {max(p[5] for p in played)} between two calls; "
+          f"make {max(p[6] for p in played)}, state {max(p[7] for p in played)}; stack {max(p[8] for p in played)}")
+    assert sum(p[0] for p in played) == 200 and all(states)
     print(f"stack {stack} bytes, {polls} cycles without a look at the stop flag, highest ply {ply}")
     assert stack <= 48 and polls <= 50000 and ply == 32
     print("1200 positions with fills 0xAA and 0x55: no difference")

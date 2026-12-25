@@ -352,7 +352,9 @@ def with_faults(image, where, positions, nodes, file, changes, *arguments):
             assert text.count(old) == 1, old
             text = text.replace(old, new)
         (source / file).write_text(text)
-        link = (source / "link.ld").read_text()     # a fault may move what must not cross a page
+        link = (source / "link.ld").read_text()     # a fault may move what must not cross a page, and need one more
+        assert "CODE_LIMIT = 14336;" in link
+        link = link.replace("CODE_LIMIT = 14336;", "CODE_LIMIT = 15360;")
         (source / "link.ld").write_text(re.sub(r'ASSERT\(.*"\w+ crosses a page: slower, move it"\)', "", link))
         made = make("core-image", f"ASM={source}", f"IMAGE={built}")
         assert made.returncode == 0, made.stdout + made.stderr
@@ -671,7 +673,7 @@ def test_a_region_over_its_limit_does_not_link(image, tmp_path):
     cases = [
         ("attack.s", ".space 14336", "code and fixed tables exceed 14336 bytes"),
         ("attack.s", '.section .eval,"a"\n.space 8193', "evaluation data exceeds 8192 bytes"),
-        ("attack.s", "beq move_legal", "R_MOS_PCREL_8 out of range"),
+        ("fen.s", "beq move_legal", "R_MOS_PCREL_8 out of range"),
         ("layout.inc", "zp one_more, 33", "zero page exceeds 96 bytes"),
     ]
     variables = []

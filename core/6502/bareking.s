@@ -10,6 +10,7 @@
         .include "layout.inc"
 
         .text
+        .globl count_pieces, pieces                     ; for api.s
         .globl evaluate_bare, has_room, has_piece, fifty_out_of_reach
 
 ; ---- a bare king ----
@@ -58,9 +59,8 @@ evaluate_bare:
 ; stand on one colour.
         lda #0
         sta pieces
-        beq mate_next                   ; always
-
-mate_end:
+        jsr count_pieces
+        bcs can_mate
         lda pieces
         cmp #0x10                       ; is there a bishop?
         and #0x0F
@@ -71,28 +71,6 @@ mate_end:
         lda #0
         ldx #0x80
         rts
-mate_knight:
-        inc pieces
-mate_next:
-        inx
-        lda list_sq,x
-        bmi mate_next
-        lda list_piece,x
-        and #7
-        beq mate_end
-        cmp #KNIGHT
-        beq mate_knight
-        cmp #BISHOP
-        bne can_mate
-        lda list_sq,x                   ; the carry is set
-        and #0x11
-        adc #0x0E
-        and #0x10                       ; the colour: bits 0 and 4 differ
-        adc #0x10
-        ora pieces
-        sta pieces
-        cmp #0x30                       ; both
-        bcc mate_next
 
 ; How far the bare king is from the centre, two for each step, and how near the other king is: 0
 ; to 24. Files first, then ranks.
@@ -150,6 +128,35 @@ axis:
         eor #0xFF                       ; and one, by the carry
 2:      adc steps
         sta steps
+        rts
+
+; Adds the knights and bishops of a list to pieces, unless something else alone can mate.
+; In:  X = place of the king in the lists. Out: carry set = a pawn, rook or queen, or bishops on both
+;      colours in pieces. Then pieces is not complete; else X = the end of the list. Changes A.
+count_knight:
+        inc pieces
+count_pieces:
+        inx
+        lda list_sq,x
+        bmi count_pieces
+        lda list_piece,x
+        and #7
+        cmp #KNIGHT
+        beq count_knight
+        bcc 2f                          ; a pawn, or 0 at the end
+        cmp #BISHOP
+        bne 1f                          ; the carry is set
+        lda list_sq,x
+        and #0x11
+        adc #0x0E
+        and #0x10                       ; the colour: bits 0 and 4 differ
+        adc #0x10
+        ora pieces
+        sta pieces
+        cmp #0x30                       ; both
+        bcc count_pieces
+1:      rts
+2:      cmp #PAWN                       ; clears the carry for 0
         rts
 
 ; ---- limits of a node ----
