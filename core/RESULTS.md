@@ -2386,7 +2386,7 @@ After every reply its own board, `$B327` on, is compared with ours; a difference
 | | Openings | Games | Our cycles a move |
 |---|---|---|---|
 | 1 | `openings_asm.txt` 0 to 99, not used before | 200 | the limit from the trial |
-| 2, its book in use | `common_openings.txt`, all 50 lines of 2 to 4 plies | 100 | the same |
+| 2, its book in use | `common_openings.txt` 0 to 49, of 2 to 4 plies; 3 more lines in case one stalls | 100 | the same |
 | 3, time odds, for the record | `openings_asm.txt` 100 to 149 | 100 | 14,000,000 |
 
 Match 2 does not start from the initial position: Colossus draws its book moves by its clock, which runs the same in every game here, so there would be two games, one with each colour, 50 times over. Of games that are the same only one counts. For the 2 to 4 plies common openings were written down by hand, before play.
