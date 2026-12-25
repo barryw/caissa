@@ -165,11 +165,13 @@ def _init(make, a, b):
     _engines = (make(a), make(b))
 
 
-def _pgn(game: dict, names: list[str], index: int, number: int) -> str:
+def _pgn(game: dict, names: list[str], index: int, number: int, settings: list[str]) -> str:
     pgn = chess.pgn.Game.from_board(game.pop("board"))
     pgn.headers.update({"Event": "match", "Round": f"{index}.{number}",
                         "White": names[0], "Black": names[1],
                         "Result": game["result"], "Termination": game["reason"]})
+    pgn.headers.update({f"{side}Settings": text for side, text in zip(("White", "Black"), settings)
+                        if text})
     return f"{pgn}\n\n"
 
 
@@ -185,7 +187,8 @@ def _play_pair(index: int, opening: list[str], names: tuple[str, str]) -> dict:
             if "forfeit" in game:
                 colour = game.pop("forfeit_colour")
                 game["forfeit_by"] = "a" if (colour == chess.WHITE) == a_white else "b"
-            game["pgn"] = _pgn(game, [names[i] for i in order], index, number)
+            game["pgn"] = _pgn(game, [names[i] for i in order], index, number,
+                               [_engines[i].settings for i in order])
             games.append(game)
     except Void as e:
         stall = str(e)

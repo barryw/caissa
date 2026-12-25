@@ -14,7 +14,8 @@
 #   - optional: the C64 character ROM, chargen-901225-01.bin of VICE, looked for in
 #     ~/Git/vice-macos/vice/data/C64/ or at FC_CHARGEN=/path/to/file. It only draws the
 #     pieces: moves and cycle counts were the same without it.
-# - Stockfish, only to make openings (match/make_openings.py).
+# - Stockfish, to make openings (match/make_openings.py) and for matches against `stockfish:ELO`;
+#   without it one test is skipped.
 PY ?= python3
 FC := ../tools/fastcolossus/fastcolossus
 CFLAGS ?= -O2

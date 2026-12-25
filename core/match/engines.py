@@ -1,7 +1,7 @@
 """Engines the match runner can pit against each other.
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
-model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES
+model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES | stockfish:ELO[:SECONDS+INCREMENT]
 """
 from __future__ import annotations
 
@@ -9,11 +9,13 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import chess
 
 from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
+from make_openings import STOCKFISH
 from match_fast import FASTCOLOSSUS     # colossus.py puts its folder on the path
 
 CORE = Path(__file__).resolve().parents[1]
@@ -46,6 +48,7 @@ class Engine:
     runner: str | Path | None = None    # the program that runs it and counts, if that is another
     predicts = False    # thinks on the opponent's time: has to be told how long that was
     answers: list[str] = []     # what it said to each go of this game, if that is worth keeping
+    settings = ""       # for the PGN, if the spec does not say it all
 
     def new_game(self, opening: list[str], fen: str | None = None) -> None:
         self.fen = fen
@@ -245,6 +248,75 @@ class AsmEngine(ModelEngine):
         self.answers.append(" ".join(reply))
 
 
+class StockfishEngine(ModelEngine):
+    """Stockfish at a set UCI_Elo, on a clock of its own. Cost is wall-clock ms.
+
+    It picks its weaker move once depth 1 + int(level) is done, 4 to 7 plies at 1800 to 2400 and
+    a matter of milliseconds; the rest of its time only fills its hash table. So a busy machine
+    costs it nothing but some of that. The answers have its depth and nodes, to show how much."""
+
+    unit = "ms"
+
+    def __init__(self, elo: int, seconds: float = 120, increment: float = 1) -> None:
+        if not 1320 <= elo <= 3190:
+            raise ValueError(f"UCI_Elo goes from 1320 to 3190, not {elo}")
+        if not seconds > 0:
+            raise ValueError("no time on the clock")
+        super().__init__(STOCKFISH, 0, {"Threads": "1", "Hash": "16", "UCI_LimitStrength": "true",
+                                        "UCI_Elo": str(elo)})
+        self.seconds, self.increment = seconds, increment
+
+    def _until(self, word: str) -> tuple[str, str]:
+        """The line that begins with word, and the one before it."""
+        last = ""
+        timer = threading.Timer(self.timeout, self.proc.kill)
+        timer.start()
+        try:
+            while line := self.proc.stdout.readline():
+                if line.split()[:1] == [word]:
+                    return line, last
+                last = line
+        finally:
+            timer.cancel()
+        self.proc.kill()                        # restart next game
+        self.proc.wait()
+        raise RuntimeError(f"no {word} from {self.binary}")
+
+    def new_game(self, opening, fen=None):
+        Engine.new_game(self, opening, fen)
+        if self.proc is None or self.proc.poll() is not None:
+            self.close()                        # reap a dead one
+            self.proc = subprocess.Popen(self.command, stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, text=True)
+            name = self.proc.stdout.readline().split(" by ")[0].strip()     # its greeting
+            self._send("uci")
+            self._until("uciok")
+            for option in self.options.items():
+                self._send("setoption name {} value {}".format(*option))
+            self.settings = (f"{name}, {', '.join(map(' '.join, self.options.items()))}, no book, "
+                             f"{self.seconds:g} s + {self.increment:g} s a game")
+        self._send("ucinewgame")
+        self._send("isready")
+        self._until("readyok")
+        self.clock, self.answers = self.seconds, []
+
+    def _search(self):
+        self._position()
+        clock, increment = round(self.clock * 1000), round(self.increment * 1000)
+        started = time.perf_counter()
+        self._send(f"go wtime {clock} btime {clock} winc {increment} binc {increment}")
+        reply, info = (line.split() for line in self._until("bestmove"))
+        spent = time.perf_counter() - started
+        self.clock -= spent
+        if self.clock < 0:
+            raise RuntimeError(f"Stockfish is out of time by {-self.clock:.3f} s")
+        self.clock += self.increment
+        ms = round(spent * 1000)
+        depth, nodes = (info[info.index(word) + 1] for word in ("depth", "nodes"))
+        self.answers.append(f"move {reply[1]} ms {ms} depth {depth} nodes {nodes}")
+        return reply[1], ms
+
+
 def make_engine(spec: str) -> Engine:
     kind, _, rest = spec.partition(":")
     if spec == "colossus":
@@ -265,4 +337,8 @@ def make_engine(spec: str) -> Engine:
     if kind == "asm":
         image, cycles = rest.rsplit(":", 1)
         return AsmEngine(image, int(cycles))
+    if kind == "stockfish":
+        elo, _, control = rest.partition(":")
+        seconds, increment = control.split("+") if control else (120, 1)
+        return StockfishEngine(int(elo), float(seconds), float(increment))
     raise ValueError(f"unknown engine spec {spec!r}")

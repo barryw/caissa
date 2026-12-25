@@ -452,6 +452,76 @@ def test_unknown_spec():
         engines.make_engine("stockfish")
 
 
+def test_stockfish_is_set_and_timed_as_its_spec_says(tmp_path, monkeypatch):
+    """Without a Stockfish: what it is told, and that only its own thinking runs down its clock."""
+    fake, log, ticks = tmp_path / "fake", tmp_path / "log", iter(range(0, 10**6, 5))
+    fake.write_text(f"""#!/bin/sh
+echo 'Stockfish X by them'
+while read -r line; do
+    echo "$line" >> {log}
+    case $line in
+        uci) echo uciok;; isready) echo readyok;; quit) exit;;
+        go*) echo 'info depth 9 seldepth 9 nodes 800 pv g1f3'; echo 'bestmove g1f3 ponder g8f6';;
+    esac
+done
+""")
+    fake.chmod(0o755)
+    monkeypatch.setattr(engines, "STOCKFISH", str(fake))
+    monkeypatch.setattr(engines.time, "perf_counter", lambda: next(ticks) / 2)     # 2.5 s a look
+    e = engines.make_engine("stockfish:2000")
+    e.new_game(["e2e4", "e7e5"])
+    assert e.go() == (chess.Move.from_uci("g1f3"), 2500) and e.unit == "ms"
+    for _ in range(9):
+        next(ticks)             # ours
+    e.push("b8c6")
+    e.fen, e.board = None, chess.Board()        # where g1f3 is legal again
+    e.go()
+    assert e.answers == ["move g1f3 ms 2500 depth 9 nodes 800"] * 2
+    assert e.settings == ("Stockfish X, Threads 1, Hash 16, UCI_LimitStrength true, UCI_Elo 2000, "
+                          "no book, 120 s + 1 s a game")
+    e.new_game([])              # the same process, another game: its hash is cleared and its clock full
+    e.go()
+    e.close()
+    start = ["ucinewgame", "isready"]
+    assert log.read_text().splitlines() == [
+        "uci", "setoption name Threads value 1", "setoption name Hash value 16",
+        "setoption name UCI_LimitStrength value true", "setoption name UCI_Elo value 2000", *start,
+        "position startpos moves e2e4 e7e5", "go wtime 120000 btime 120000 winc 1000 binc 1000",
+        "position startpos", "go wtime 118500 btime 118500 winc 1000 binc 1000", *start,
+        "position startpos", "go wtime 120000 btime 120000 winc 1000 binc 1000", "quit"]
+    e = engines.make_engine("stockfish:1320:2+0.1")
+    e.new_game([])              # a clock that has run out is a fault of the match, not a slow move
+    with pytest.raises(RuntimeError, match="out of time"):
+        e.go()
+    e.close()
+    assert "go wtime 2000 btime 2000 winc 100 binc 100" in log.read_text()
+
+
+@pytest.mark.parametrize("spec", ["stockfish:1319", "stockfish:3191", "stockfish:", "stockfish:2000:10",
+                                  "stockfish:2000:0+1"])
+def test_stockfish_refuses_what_it_cannot_play(spec):
+    with pytest.raises(ValueError):
+        engines.make_engine(spec)
+
+
+def test_a_missing_stockfish_stops_a_match_before_play(tmp_path, monkeypatch):
+    monkeypatch.setattr(engines, "STOCKFISH", "/no/such/engine")
+    with pytest.raises(ValueError, match="/no/such/engine"):
+        run_match.run_match("old:1", "stockfish:2000", OPENINGS, 0, 1, workers=1, out=tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.skipif(not Path(engines.STOCKFISH).is_file(), reason=f"no Stockfish at {engines.STOCKFISH}")
+def test_stockfish_plays_and_its_games_tell_its_settings(tmp_path):
+    make = {"a": lambda: engines.make_engine("stockfish:1320:0.2+0.001"), "b": Random}
+    result = run_match.run_match("a", "b", OPENINGS, 0, 1, workers=1, out=tmp_path, make=lambda s: make[s]())
+    assert not any(result["forfeits"]["a"].values()) and result["a_cost"]["moves"] > 4
+    assert result["a_cost"]["max"] < 2000
+    assert result["a_sha256"] == hashlib.sha256(Path(engines.STOCKFISH).read_bytes()).hexdigest()
+    pgn = (tmp_path / "games.pgn").read_text()
+    assert pgn.count("Settings \"Stockfish ") == 2 and "UCI_Elo 1320" in pgn
+
+
 def test_missing_model_binary_is_an_error_not_a_run_of_losses():
     with pytest.raises(ValueError):
         engines.make_engine("model:/no/such/binary:100")
