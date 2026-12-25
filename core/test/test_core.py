@@ -12,6 +12,9 @@ from test_shadow import BUILD, CORE, MOST_MOVES, POSITIONS, RARE_LINES, altered,
 MODEL = CORE / "build/curve/model"
 # Nf7 mates at 100 half-moves; with 330 moves of storage Black's queens have no room, and it is a draw.
 MATE_AT_100 = "fen 2qqQ1qk/q1R3nr/rqb5/1qn1N3/1q1qb1q1/8/8/2K5 w - - 99 1"
+# A node in check at 100 half-moves has made its moves when the first that is legal shows that it is a draw.
+NEAR_100 = ["fen 4R3/p2r1p2/1pk3p1/2p5/2P2p2/1P6/P4PP1/6K1 b - - 97 100",
+            "fen 1k6/1p6/2nr4/p1R3R1/P2pP3/8/2P3PP/6K1 w - - 97 100", "fen 8/8/8/2K5/8/8/8/R3rk2 w - - 96 100"]
 # Many captures and promotions at the root: 81,000 and 80,000 cycles to its first legal move.
 PAWNS = ["fen 1BQ1b3/PPPPPPPP/6K1/8/3n3r/r1n2RNB/pppppppp/1q1R1bNk b - - 0 1",
          "fen 1Q1r1BnK/PPPPPPPP/R1N2rnb/3N3R/8/6k1/pppppppp/1bq1B3 w - - 0 1"]
@@ -36,7 +39,7 @@ def test_it_searches_as_the_model_does(image):
     registers changes nothing."""
     jobs = [(POSITIONS[:180:6], "200", 0xAA, 0), (POSITIONS[3:180:6], "200", 0x55, CALL),
             (RARE_LINES[::3] + bare_kings(8, 3) + [MOST_MOVES], "1,2,3,60", 0xAA, 0),
-            (RARE_LINES[1::3] + bare_kings(8, 4) + [MOST_MOVES], "1,2,3,60", 0xAA, CALL)]
+            (RARE_LINES[1::3] + bare_kings(8, 4) + [MOST_MOVES], "1,2,3,60", 0xAA, CALL), (NEAR_100, "2000", 0xAA, 0)]
     with ThreadPoolExecutor() as pool:
         results = list(pool.map(lambda i: compare(image, *jobs[i][:2], f"test{i}", jobs[i][2],
                                                   call=jobs[i][3]), range(len(jobs))))

@@ -259,11 +259,8 @@
         work node_checker, 32
         work node_losing_low, 32
         work node_losing_high, 32
-; Where a node's list ends and that of the next ply starts; so the first byte is for ply 0's start.
-        work start_low, 33
-        work start_high, 33
-        .set node_end_low, start_low+1
-        .set node_end_high, start_high+1
+        work start_low, 32              ; where the node's list starts and that of the ply before ends
+        work start_high, 32
         work zp_exchange, 96
 ; Hashes of earlier positions and, at GAME_PLIES+ply, of the one on the board: a plane for
 ; each byte. Those of the game end at GAME_PLIES-1, whatever their number.

@@ -69,7 +69,6 @@ search_run:
         sta reached
         sta best_from
         sta best_to
-        sta start_low                   ; storage_from begins a page
         ldx #127
 1:      sta killer_from,x               ; and killer_to
         dex
@@ -80,8 +79,6 @@ search_run:
         sta nodes,x
         dex
         bpl 2b
-        lda #>storage_from
-        sta start_high
         lda other_search
         eor #0x20
         sta other_search
@@ -447,7 +444,7 @@ try_first:
         bne try_after
         beq try_as                      ; always: nothing to compare with yet
 to_draw:
-        jmp draw
+        jmp leave_draw
 
 ; ---- searching a move ----
 
@@ -502,10 +499,6 @@ try_as:                                 ; A = node_try, X = ply
         bne 2f
         jsr count_high
 2:      inc node_tried,x
-        lda end
-        sta node_end_low,x
-        lda end+1
-        sta node_end_high,x
         jsr make
         bcs 3f
         jsr in_check_after
@@ -726,9 +719,11 @@ open_moves:                             ; Y = stage, A = node_flags = 0
         sta node_move_to,x
         lda end
         sta losing
+        sta start_low,x
         sta node_losing_low,x
         lda end+1
         sta losing+1
+        sta start_high,x
         sta node_losing_high,x
         tya
         sta node_stage,x
@@ -851,10 +846,6 @@ pass:
         sta node_try,x
         sta seen                        ; nothing is known of the position after it
         jsr count_node
-        lda end
-        sta node_end_low,x
-        lda end+1
-        sta node_end_high,x
         jsr make_null
         ldx ply
         lda node_depth-1,x
@@ -924,9 +915,17 @@ no_move:
         txa                             ; mated: ply - 30000
         clc
         adc #0xD0
-        ldx #0x0A
-        jmp known
-1:      jmp draw
+        ldy #0x0A
+        bne 2f                          ; always
+leave_draw:
+1:      lda #0
+        ldy #0x80
+2:      sta value                       ; for the root
+        sta node_best_low,x
+        tya
+        sta value+1
+        sta node_best_high,x
+        bne leave_node                  ; always
 
 ; The node has no more moves.
 close_node:
@@ -938,8 +937,19 @@ close_node:
         ora #0x60                       ; exact, or a bound above
 store:                                  ; A = bound, X = ply
         jsr table_store                 ; keeps X
+; end and losing are again those of the ply before. A node that has been through open_moves must end
+; here; others never changed them.
+leave_node:
         txa
         beq root_ended
+        lda start_low,x
+        sta end
+        lda start_high,x
+        sta end+1
+        lda node_losing_low-1,x
+        sta losing
+        lda node_losing_high-1,x
+        sta losing+1
         sec
         lda #0
         sbc node_best_low,x
@@ -988,16 +998,7 @@ returned:
         sta node_best_high,x
 1:      txa
         beq 2f
-; The node goes on with the next move: end and losing are again its own.
 go_on:                                  ; X = ply
-        lda node_losing_low,x
-        sta losing
-        lda node_losing_high,x
-        sta losing+1
-        lda node_end_low,x
-        sta end
-        lda node_end_high,x
-        sta end+1
         jmp next_known
 pass_back:
         jsr unmake_null
@@ -1032,10 +1033,6 @@ above:
         .byte 0x2C                      ; BIT, to skip the next
 3:      lda #NARROW
         sta node_try-1,x
-        lda start_low,x                 ; where the search before left end is not its start
-        sta end
-        lda start_high,x
-        sta end+1
         jsr count_node
         jmp open_child
 
