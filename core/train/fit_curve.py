@@ -72,6 +72,16 @@ def start(rng):
                           ).astype(np.float32)
 
 
+def limit(values):
+    """Brings parameters back to what the integers can hold: weights in a byte, and for half a table a
+    response that stays on the side of its first value where its last one is."""
+    net = views(values)
+    np.clip(net.w, -1, 1, out=net.w)
+    np.clip(net.f, -MOST, MOST, out=net.f)
+    for f in net.f[4:, :9]:
+        (np.maximum if f[-1] >= f[0] else np.minimum)(f, f[0], out=f)
+
+
 def fast_gradient():
     """gradient() of curve.c, built when it is older than its source."""
     source = Path(__file__).with_name("curve.c")
@@ -121,8 +131,7 @@ def train(records, own, epochs, batch, rate, seed, penalty, report=None):
             mean += .1 * (g - mean)
             square += .001 * (g * g - square)
             values -= now * (mean / (1 - .9 ** step)) / (np.sqrt(square / (1 - .999 ** step)) + 1e-8)
-            np.clip(net.w, -1, 1, out=net.w)
-            np.clip(net.f, -MOST, MOST, out=net.f)
+            limit(values)
         if report:
             report(epoch, values)
     return values

@@ -72,6 +72,19 @@ def test_gradient_matches_finite_differences(records):
         assert abs(numeric - exact @ move) <= .05 * abs(numeric), part
 
 
+def test_half_tables_stay_on_one_side():
+    """What a table for sums from 0 on cannot hold is taken out while training goes on."""
+    values = fit_curve.start(np.random.default_rng(1))
+    f = fit_curve.views(values).f
+    f[4, :9] = .1, .3, 0, .2, .2, .2, .2, .2, .4        # ends above its start, dips below
+    f[5, :9] = -.1, -.3, 0, -.2, -.2, -.2, -.2, -.2, -.4
+    before = f.copy()
+    fit_curve.limit(values)
+    assert f[4, 2] == f[4, 0] and f[5, 2] == f[5, 0]
+    f[4:6, 2] = before[4:6, 2]
+    assert np.array_equal(f, before)
+
+
 def test_training_learns_and_quantises(records):
     own = fit_curve.own_target(records, 0)
     values = fit_curve.train(records, own, epochs=30, batch=256, rate=.01, seed=1, penalty=3e-4)
