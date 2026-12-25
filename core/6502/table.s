@@ -118,6 +118,15 @@ find_rest:
         .set new, scratch
         .set least, scratch+1
 
+; No score lies between the evaluations, within 11,000, and the mates, from 29,900 on, where the
+; model draws the line at 20,000: so a mate is one whose two highest bits are equal, as 0 is
+; 0x8000. In: A = high byte of found_score. Branches if it is no mate. Changes A, C, V.
+        .macro branch_if_no_mate target
+        clc
+        adc #0x40
+        bmi \target
+        .endm
+
 table_read:
         inc table_ptr+1
         lda (table_ptr),y
@@ -133,21 +142,17 @@ table_read:
         inc table_ptr+1
         lda (table_ptr),y
         sta found_score+1
+        branch_if_no_mate 1f
+        lda found_score+1
         eor #0x80
 
-; Moves a mate in found_score ply away from 0; table_read, which comes from above, toward 0. No
-; score lies between the evaluations, within 11,000, and the mates, from 29,900 on, where the model
-; draws the line at 20,000: so a mate is one whose two highest bits are equal, as 0 is 0x8000. In: A =
-; high byte.
+; Moves a mate in found_score ply away from 0; table_read, which comes from above, toward 0.
+; In: A = high byte.
 mate_away:
         asl
         lda #0xFF
         adc #0
         sta flip                        ; 0 to add, 0xFF to subtract
-        lda found_score+1
-        asl
-        eor found_score+1
-        bmi 1f
         lda found_score
         eor flip
         clc
@@ -160,6 +165,43 @@ mate_away:
         eor flip
         sta found_score+1
 1:      rts
+
+; What an entry is worth keeping for: 0 if empty, else more if it is of this search, then more the
+; deeper it is. In: A = its byte in page 3, and Z for it. Out: A.
+        .macro worth
+        beq worth_\@
+        eor other_search
+        ora #0xC0
+worth_\@:
+        .endm
+
+; Is the entry with the worth least worth more than the new one? Then leaves it.
+        .macro leave_if_worth_more
+        lda new
+        ora #0xC0
+        cmp least
+        bcc 9f
+        .endm
+
+; Writes the new entry and returns.
+        .macro write place
+        .irp k, 2,3,1
+        lda now_hash+\k*PAST,x
+        sta \place+0x100*((\k+1)%3),y
+        .endr
+        lda new
+        eor other_search                ; bit 5 is now that of this search
+        sta \place+BOUND_PAGE,y
+        lda node_move_from,x
+        sta \place+0x400,y
+        lda node_move_to,x
+        sta \place+0x500,y
+        lda found_score
+        sta \place+0x600,y
+        lda found_score+1
+        sta \place+0x700,y
+9:      rts
+        .endm
 
 ; Stores the node at ply, unless what it would replace is worth more. That is the entry of the
 ; position, or else the one of its two places that is worth less, of equals its own place. An entry
@@ -176,69 +218,49 @@ table_store:
         lda #MOST_DEPTH
 1:      ora new
         sta new                         ; but for bit 5, which must still tell the search
-        jsr table_find
-        bcs 4f
-        lda table_first+BOUND_PAGE,y
-        jsr worth
-        sta least
-        lda table_second+BOUND_PAGE,y
-        jsr worth
-        cmp least
-        bcc 2f
-        bne 3f
-        lda now_hash,x
-        lsr
-        bcc 3f
-2:      which table_second, BOUND_PAGE
-        .byte 0x2C                      ; BIT, to skip the next
-3:      which table_first, BOUND_PAGE
-        point BOUND_PAGE
-        lda node_depth,x
-        bne 5f
-        lda (table_ptr),y
-4:      jsr worth
-        sta least
-        lda new                         ; and what the new one is worth
-        ora #0xC0
-        cmp least
-        bcc 9f
-
-5:      dec table_ptr+1
-        dec table_ptr+1
-        dec table_ptr+1
-        .irp k, 2,3,1
-        lda now_hash+\k*PAST,x
-        sta (table_ptr),y
-        inc table_ptr+1
-        .endr
-        lda new
-        eor other_search                ; bit 5 is now that of this search
-        sta (table_ptr),y
-        inc table_ptr+1
-        lda node_move_from,x
-        sta (table_ptr),y
-        inc table_ptr+1
-        lda node_move_to,x
-        sta (table_ptr),y
-        inc table_ptr+1
         lda node_best_low,x
         sta found_score
         lda node_best_high,x
         sta found_score+1
-        jsr mate_away
-        lda found_score
-        sta (table_ptr),y
-        inc table_ptr+1
+        branch_if_no_mate 1f
         lda found_score+1
-        sta (table_ptr),y
-9:      rts
-
-; What an entry is worth keeping for: 0 if empty, else more if it is of this search, then more the
-; deeper it is. In: A = its byte in page 3, and Z for it. Out: A. Changes nothing else.
-worth:
-        beq 1f
-        eor other_search
-        ora #0xC0
-1:      rts
-
+        jsr mate_away
+1:      jsr table_find
+        bcs store_same
+        lda table_first+BOUND_PAGE,y
+        worth
+        sta least
+        lda table_second+BOUND_PAGE,y
+        worth
+        cmp least
+        bcc 2f
+        bne store_first
+        lda now_hash,x
+        lsr
+        bcc store_first
+        lda least
+2:      sta least
+        lda node_depth,x
+        bne store_second
+        leave_if_worth_more
+store_second:
+        write table_second
+store_same:
+        worth
+        sta least
+        leave_if_worth_more
+        .if TT_KB == 4
+        lda table_ptr+1
+        cmp #>table_second
+        .else
+        lda table_ptr
+        cmp #<table_second
+        .endif
+        bcs store_second
+        bcc 5f                          ; always
+store_first:
+        lda node_depth,x
+        bne 5f
+        leave_if_worth_more
+5:      write table_first
         .endif

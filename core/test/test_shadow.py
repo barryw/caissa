@@ -523,12 +523,12 @@ TABLE_FAULTS = [
     ("        lda now_hash+PAST,x\n        cmp (table_ptr),y\n        bne 2f\n", "", "table_find",
      "found, but"),                         # hash bits 9 to 15 are not compared
     ("        beq 2f                          ; empty", "        ; empty", "table_find", "found, but"),
-    ("        bcc 2f\n        bne 3f\n", "        bcc 2f\n        bcs 3f\n", "table_store", "of entry+"),   # equals
+    ("        bcc 2f\n        bne store_first\n", "        bcc 2f\n        bcs store_first\n", "table_store", "of entry+"),   # equals
     ("        eor other_search\n        ora #0xC0\n", "        eor other_search\n", "table_store", "of entry+"),
     ("        cmp least\n        bcc 9f\n", "", "table_store", "of entry+"),
     ("        bcc 1f\n        lda #MOST_DEPTH\n", "        bcc 1f\n", "table_store", "of entry+"),
     ("        eor other_search                ;", "        ;", "table_store", "of entry+"),
-    ("        sta found_score+1\n        eor #0x80\n", "        sta found_score+1\n", "table_read",
+    ("        lda found_score+1\n        eor #0x80\n", "        lda found_score+1\n", "table_read",
      "found_score"),                        # a mate moved the wrong way
 ]
 # And for what is asked of the lists, against bare kings or from every start.
