@@ -2003,3 +2003,141 @@ Files, not in the repository, under `core/build/task11/`: `finish/`, `old/`, `lo
 
     for d in finish old long47; do python3 core/build/task11/stats.py core/build/task11/$d; python3 core/build/task11/replay.py core/build/task11/$d 7; done
     python3 core/build/task11/tools/colside.py core/build/task11/finish 7       # and long47
+
+## 2026-12-24: a stronger evaluation for the same time (model only, not ported)
+
+Three changes to the evaluation, none to the search (uneven time is apart, below). The model has them as `EVAL=curve`; the default and the 6502 core are as before until
+the port. Base: 3,537 cycles a node, 3,930 nodes for 13,900,000. New, estimated: **3,686 cycles, 3,771 nodes**.
+
+**Confirmation**, once, 2,000 fixed games on `openings_confirm.txt` (new, committed before play), each at its own limit:
+**+1,058 =280 -662, 59.9% (57.7% to 62.0%), about +70 Elo.** This is the figure that counts: a match that SPRT stops overstates its difference.
+
+Against Colossus, 400 openings (`openings_strength.txt` 1000 to 1399), a reading that decided nothing:
+
+| | W | D | L | Score | 95% interval | Elo | Mean nodes | Colossus's mean cycles |
+|---|---|---|---|---|---|---|---|---|
+| base, 3,930 | 739 | 24 | 37 | 93.9% | 92.0% to 95.3% | +474 | 3,930 | 15,252,574 |
+| new, 3,771 | 755 | 18 | 27 | 95.5% | 93.8% to 96.7% | +531 | 3,770 | 15,575,128 |
+
+The intervals overlap: these games show no difference between the two. No game was lost by an illegal move or a crash. In the new engine's match opening 1054 was replaced by the next one after 1399,
+because Colossus did not accept a move (`ColossusStall`, ply 54). The nodes of the new engine rest on an estimate until it is ported.
+
+### What was kept
+
+- **A response curve for each unit.** On the 6502 a unit adds the byte that a table has for its sum, whatever the table says. So the
+  limited product of an output weight was one choice of many, and a free curve costs nothing. One curve serves both sides, with opposite signs.
+- **The king's half.** A side with its king on files a to d when the search begins sees the board with files exchanged. Following the king
+  in the search is better by 11 Elo at equal nodes and dearer by 188 cycles a node. The +35 is not the half alone: this net had 40 epochs
+  on 56 files, the net it beat 10 epochs on fewer. In the screens, 10 epochs each, the half gave +26 when followed and lost 11 of that when not.
+- **A net from games of the first curve net**, the best of six seeds of training (seed 3 was dropped unplayed for its loss as integers). Validation loss does not tell the seeds
+  apart: two with 0.47644 and 0.47639 were 31 Elo apart. **An exception to the plan:** it allowed the new net one SPRT, meant for the net after
+  tuning by games. That one was rejected, and seed 6 without the tuning, the best of five in the screens, then had an SPRT of its own. So its +22 is
+  the weakest of the three claims; the confirmation covers the three together, not this step.
+
+### Every candidate
+
+SPRT [0, 10], `openings_selfplay.txt` from 0, at most 8,000 games; undecided counts as rejected. Costs were counted before the match, on the search of the model by calls and on
+`6502/*.s` by instructions, with 8 cycles for 100 bytes of code. Screens are 4,000 fixed games at equal nodes on part 1's screening set: they choose or reject, and accept nothing.
+The first row was meant as one, though on the openings of the SPRT, and came before its cost was written down: an exception. Results are in `core/build/strength3/match`.
+
+**Against the base, 3,930**
+
+| Candidate | Cycles a node | Code bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| response curves, 10 epochs | 0 | 0 | 3,930 | 3,930 | 1,952 | 597 | 1,451 | 56.3% | 54.7% to 57.8% | +44 | screen | played on |
+| **response curves**, the same net | +29 | 0 | 3,898 | 3,930 | 345 | 92 | 247 | 57.2% | 53.4% to 60.8% | +50 | accept | **kept** |
+
+**Against the curves, 3,898; screens at equal nodes, before any cost**
+
+| Candidate | Cycles a node | Code bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| table keeps its move when the new entry has none | +7 | 15 | 3,890 | 3,898 | 2,945 | 1,484 | 2,921 | 50.2% | 49.0% to 51.3% | +1 | reject | rejected |
+| threat: a pass gets mated, moves cost no depth | +18 | 40 | 3,878 | 3,898 | 1,527 | 740 | 1,555 | 49.6% | 48.0% to 51.2% | -3 | reject | rejected |
+| threat: or a pass loses 400 against beta | +17 | 40 | 3,879 | 3,898 | 648 | 325 | 707 | 48.2% | 45.9% to 50.6% | -12 | reject | rejected |
+| one legal reply in check costs no depth | +102 | 50 | 3,790 | 3,898 | 651 | 338 | 709 | 48.3% | 45.9% to 50.7% | -12 | reject | rejected |
+| quiet checks at the first ply of quiescence | +364 | 120 | 3,537 | 3,898 | 1,316 | 626 | 1,352 | 49.5% | 47.7% to 51.2% | -4 | reject | rejected |
+| the same if evaluation + 100 > alpha | +205 | 150 | 3,686 | 3,898 | 1,760 | 881 | 1,779 | 49.8% | 48.3% to 51.3% | -1 | reject | rejected |
+| no stand pat within 41 of beta with a piece hit by a pawn | +53 | 70 | 3,841 | 3,898 | 3,267 | 1,556 | 3,177 | 50.6% | 49.5% to 51.7% | +4 | continue | undecided, rejected |
+| passed pawns with a free path, at most 14 men | +242 | 150 | 3,650 | 3,898 | 533 | 296 | 595 | 47.8% | 45.2% to 50.4% | -15 | reject | rejected |
+| correction by the last move's target | not charged |  | 3,930 | 3,930 | 1,642 | 708 | 1,650 | 49.9% | 48.4% to 51.4% | -1 | screen | rejected |
+| correction by pawns | not charged |  | 3,930 | 3,930 | 1,521 | 671 | 1,808 | 46.4% | 44.9% to 48.0% | -25 | screen | rejected |
+| the same, steps an eighth as large | not charged |  | 3,930 | 3,930 | 1,555 | 707 | 1,738 | 47.7% | 46.2% to 49.3% | -16 | screen | rejected |
+| correction by material | not charged |  | 3,930 | 3,930 | 1,298 | 615 | 2,087 | 40.1% | 38.6% to 41.7% | -69 | screen | rejected |
+| lmr for moves with history too, after 8 | -25, not credited |  | 3,930 | 3,930 | 1,612 | 713 | 1,675 | 49.2% | 47.7% to 50.8% | -5 | screen | rejected |
+
+**Endings: the same opponent, from `endings_selfplay.txt`, at most 4,000 games**
+
+| Candidate | Cycles a node | Code bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| fifty moves: less from 40, 60, 80 on | +10 | 50 | 3,887 | 3,898 | 1,589 | 829 | 1,582 | 50.1% | 48.5% to 51.6% | +1 | continue | undecided, rejected |
+| the same from 20, 40, 60 on | +10 | 50 | 3,887 | 3,898 | 1,589 | 856 | 1,555 | 50.4% | 48.9% to 52.0% | +3 | continue | undecided, rejected |
+| wrong bishop is a draw, opposite bishops half | +41 | 130 | 3,854 | 3,898 | 1,605 | 835 | 1,560 | 50.6% | 49.0% to 52.1% | +4 | continue | undecided, rejected |
+| 4 points for each piece gone when ahead | +28 | 60 | 3,867 | 3,898 | 1,586 | 813 | 1,601 | 49.8% | 48.3% to 51.4% | -1 | continue | undecided, rejected |
+| 12 points | +31 | 60 | 3,864 | 3,898 | 1,596 | 811 | 1,593 | 50.0% | 48.5% to 51.6% | +0 | continue | undecided, rejected |
+
+**The king's half**
+
+| Candidate | Cycles a node | Code bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| files exchanged, king followed in the search | +253 or more |  | 3,930 | 3,930 | 1,870 | 556 | 1,574 | 53.7% | 52.2% to 55.2% | +26 | screen | too dear |
+| files exchanged as at the root, against that | 65 instead of 253 | 200 | 3,930 | 3,930 | 1,634 | 608 | 1,758 | 48.4% | 46.9% to 50.0% | -11 | screen | played on |
+| **files exchanged as at the root**, trained for it | +98 | 200 | 3,794 | 3,898 | 444 | 181 | 347 | 55.0% | 51.8% to 58.1% | +35 | accept | **kept** |
+| the same recipe, another seed of training |  |  | 3,794 | 3,794 | 1,515 | 613 | 1,872 | 45.5% | 44.0% to 47.1% | -31 | screen | not taken |
+
+**Against that, 3,794**
+
+| Candidate | Cycles a node | Code bytes | Nodes | against | W | D | L | Score | 95% interval | Elo | SPRT | Decision |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 12 search parameters by SPSA, 120,000 games | +36 | 25 | 3,757 | 3,794 | 294 | 164 | 364 | 45.7% | 42.4% to 49.2% | -30 | reject | rejected |
+| net of 120,000 new games, seed 1 |  | 0 | 3,794 | 3,794 | 1,674 | 619 | 1,707 | 49.6% | 48.0% to 51.1% | -3 | screen | not taken |
+| seed 2 |  | 0 | 3,794 | 3,794 | 1,703 | 639 | 1,658 | 50.6% | 49.0% to 52.1% | +4 | screen | not taken |
+| seed 4 |  | 0 | 3,794 | 3,794 | 1,710 | 585 | 1,705 | 50.1% | 48.5% to 51.6% | +0 | screen | not taken |
+| seed 5 |  | 0 | 3,794 | 3,794 | 1,735 | 633 | 1,632 | 51.3% | 49.7% to 52.8% | +9 | screen | not taken |
+| seed 6 |  | 0 | 3,794 | 3,794 | 1,759 | 636 | 1,605 | 51.9% | 50.4% to 53.5% | +13 | screen | played on |
+| seed 6 after 400,000 tuning games | 0 | 0 | 3,794 | 3,794 | 2,306 | 941 | 2,313 | 49.9% | 48.6% to 51.3% | -0 | reject | rejected |
+| the tuned net against seed 6 |  | 0 | 3,794 | 3,794 | 1,645 | 614 | 1,741 | 48.8% | 47.3% to 50.3% | -8 | screen |  |
+| **seed 6** | +22 | 0 | 3,771 | 3,794 | 746 | 308 | 638 | 53.2% | 50.8% to 55.6% | +22 | accept | **kept** |
+
+Not played, with the count: evaluation terms beyond the net. By the loss they take off over 600,000 positions, bishop pair, rook on an open file, king with open files and queens on, isolated and doubled pawns and
+passed pawns by rank are worth under 0.0001 each, about 4 Elo, and a walk through the lists costs 100 to 250 cycles a node, 4 to 9 Elo. Output by phase: with the curves it takes a set of tables for each phase, 2,048 bytes
+for two where 1,820 are free, and changes the loss by 0.0002 at most (five ways of choosing the phase, 10 epochs); with the old outputs, two phases by queens lowered it by 0.0008, less than the curves alone. Captures by history: 768 bytes of working memory, 261 are free.
+The net was not trained again with each rejected term.
+
+SPSA: its values were also played under its own conditions (table emptied before every move), 4,000 games: 49.4%, -4 Elo, so 120,000 games found nothing better there either. Why they lose 30
+with the table kept is not known. It ran before the last net, not at the very end as planned, and was not repeated. The values were 105 190 289 for rfp, 73 204 for futility, 111 178 506 536 796 for
+delta, 44 for aspiration, and a pass from 11 above beta.
+
+### Uneven time, apart from all this
+
+The host may give a search more nodes in trouble and fewer when nothing changes: `Limits.uneven`, rules in `search.c`. At a usual limit of 3,396, mean 3,745, against a fixed 3,771: +877 =446 -765,
+52.7% (50.5% to 54.8%), about +19 Elo, SPRT accept. No other figure here uses it. Largest search: 6,792 nodes, twice the usual limit.
+
+### Totals, estimated until the port
+
+| | Before | New |
+|---|---|---|
+| cycles a node | 3,537 | 3,686 |
+| code | 546 bytes free | about 200 more, 346 free; 600 are wanted by later host functions |
+| evaluation data | 8,132 of 8,192 | about 7,908 |
+| working memory | 3,835 of 4,096 | the same |
+| zero page | 74 of 96 | 80 |
+
+### What the port has to do
+
+1. `gen_tables.c`: tables from `WHOLE` and `HALF` of `curve_weights.h` for those of products: 4 of 256 bytes and 4 of 128, each used by both sides. `SIGN` says which side adds. `CENTRE_OF` is 0 for every unit. Units 0 to 3 have the whole tables
+   (`WHOLE_u`), the others keep the test for a sum below 0. The order of the units is free: choose one with which `eval.s` links.
+2. `position.s`: rows by view. Units 8 to 15 need addresses of their own for the row reached and the row left (`to_row`, `from_row`, 4 bytes of zero page); the file of a square is exchanged (EOR `$70` on `ROW_LOW`) by the flag of the view.
+   The captured piece's two halves have two addresses already. Two flags, own and other, change places with every move and when it is taken back, passes too.
+3. Castling: rows of king and rook for exchanged files, 32 bytes more. Promotions go through `set_row` and need the same.
+4. `eval_reset` sets the flags from the two kings, then builds the state; `evaluate_deep` must keep them.
+5. Checks of `gen_tables.c` over all four views: overflows of an update (`port_net.repair` has seen to promotions, not to other moves), `WIDE` and `PROMOTION_UNITS`.
+6. Make `curve` the default evaluation, count the cycles, and set the node limit anew.
+7. If wanted, uneven time in the host's part: the 6502's limit is one of cycles, so its mean must be set again there.
+
+### To repeat it
+
+In `core/`; games 4001 to 4024 are `gen SEED 5000 3794` of the first curve net (commit 54a2daa).
+
+    python3 train/fit_curve.py build/strength/data/seed21??.bin build/strength/data/seed22??.bin build/strength3/data/seed40??.bin --seed 6 --epochs 30 --note TEXT --out NET.h
+    python3 match/make_endings.py endings_selfplay.txt 2000 GAMES.pgn
+    python3 match/make_openings.py openings_confirm.txt 1000 20261225
