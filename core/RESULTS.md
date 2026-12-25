@@ -2660,3 +2660,13 @@ Files, not in the repository, under `core/build/rating/`: `trial`, `core1-*`, `c
 
     python3 core/match/rating.py core/build/rating/core2-1800 core/build/rating/core2-2000
     python3 core/match/rating.py core/build/rating/col2-1400 core/build/rating/col2-1600
+
+## 2026-12-25: does Stockfish's time matter at a set UCI_Elo? The rule, written before the first game
+
+The trial of the rating was invalid: a starved machine, 30 games lost on time. It is made once more on `beast`, once and cleanly; not repeated without a ruling.
+
+- **Match**: `stockfish:2000` at 120 s + 1 s against `stockfish:2000:12+0.1`, the same comparison; 200 games, openings 180 to 279 of `openings_rating.txt`, which no match has played; 12 workers, `nice` 19, Stockfish 19 `0f83d24cc46d...`. Late on the clock is logged and no loss, as in the rating.
+- **Valid** if there is no crash, illegal move or void, all 200 games are there, the long side has at least 1,200 nodes/ms in the mean (it had 1,311 to 1,386 in step 2), and what the clocks were overdrawn by is at most 1% of the time used, for each side. Otherwise it is reported as invalid and not read.
+- **Reading**: score of the long side, 95% by pairs. All above 50%: more time makes this level stronger. All below: weaker. If it holds 50%: no effect shown, and the ends of the interval say how large one may still be.
+- What it says of the machines: `beast` gave Stockfish about 3.5 times the nodes of the Mac, the trial gives 10 times the time. If the effect grows with the logarithm of the time, 3.5 times is 0.54 of the Elo measured here; that is an assumption.
+- **No rating is changed by it**, whatever comes out.
