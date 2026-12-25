@@ -2172,3 +2172,75 @@ The estimate of cycles was 8 too low, 0.2%; that of the code 56 bytes too low, f
 
 `test-exact` takes its games from the default model, so it has new positions from here on, and its limit is now 3,850 nodes. On these, where all later figures belong: **3,674 cycles a node** (median 3,632, 5% 2,954, 95% 4,435),
 **3,844 nodes** in 13,900,000 cycles (median 3,831, 5% 3,154, 95% 4,698). Stack 29 bytes, 33,836 cycles between two looks at the stop flag, `make` at most 3,187 cycles.
+
+## 2026-12-25: the core made faster
+
+Same play, checked for every commit: `test-exact` without a difference and the whole suite. All figures are for the 1,000 searches of `core-speed` in the state after the port, at 3,850 nodes; "free" is what the code region has left.
+
+Where the 3,674 cycles a node of the port went: `make` 948 (with the net's update), `search.s` itself 718, `gen_captures` 384, `evaluate` 252, `find_best_quiet` 228, `unmake` 184, `exchange_ok` 183, `move_legal` 159,
+`table_store` 158, `take_best_capture` 132, `gen_quiets` 76, `in_check_after` 64, `table_find` 56, all others together 132.
+
+| Change | Cycles a node | Difference | Free |
+|---|---|---|---|
+| the port | 3,673.6 | | 433 |
+| evaluation: the units in an order without CLC and SEC between them, curves turned, whole tables for units 5 and 6 (256 bytes of evaluation data) | 3,647.0 | -26.6 | 451 |
+| each unit's low byte centred, so that half as many high bytes change | 3,609.6 | -37.4 | 451 |
+| the view of the files in the table of row addresses, not exchanged at each use | 3,585.4 | -24.2 | 461 |
+| the halves of a row take turns in an update and share Y | 3,566.6 | -18.8 | 475 |
+| `table_store`: code for each of the two places | 3,515.9 | -50.7 | 407 |
+| capture rays once for both sides, fixed tables at the end of the region: gives bytes back | 3,542.1 | +26.2 | 716 |
+| `make` looks into the table; the update waits if the position may be there | 3,505.5 | -36.6 | 577 |
+| a move is taken back in line | 3,480.0 | -25.5 | 548 |
+| one test of `node_try` on opening a child | 3,469.1 | -10.9 | 552 |
+| test for the hash move in line | 3,461.6 | -7.5 | 546 |
+| the ends of a list noted and put back by nodes that make moves, not for every child | 3,440.8 | -20.8 | 565 |
+| no comparison with alpha after a cut; quiescence first | 3,430.4 | -10.4 | 542 |
+| test for an empty list in line, for known quiet moves | 3,428.7 | -1.7 | 535 |
+| one patched walk to a capture: gives bytes back | 3,427.6 | -1.1 | 621 |
+
+The last one was expected to cost 4 cycles. That it gains one is the place of the code: branches that no longer cross a page.
+
+**Tried, or worked out, and left**:
+
+| Attempt | Cycles a node | Bytes | Why not |
+|---|---|---|---|
+| castling rights and en passant in one byte, one store and one load less in each move | -9.3 | 68 | 1.4 cycles for 10 bytes; the limit was 2 |
+| no look at the stop flag between quiet moves without order | -2.3 | 9 | makes the longest wait for a stop hang on the number of illegal moves |
+| captures of a quiescence node made before the node is saved | about -6 | about 60 | counted: only 0.042 such nodes a node have none |
+| to bytes of the move storage 512 after the from bytes, not 448 | about +5 | about -10 | the starts of the selections gain 4, each quiet move loses 10 |
+| alpha of a child only where it is used | about -3 | about 25 | not measured |
+| test for bare kings by a patch, not at each evaluation | about -6 | about 25 | not measured; meets the patch of deep positions |
+| all 8 units with whole tables | +0.6 a call | | and no room for them |
+| hash bits turned so that a place in the table is one byte | | | the keys of the squares overlap byte by byte |
+| the loop over the other half unrolled for passes | -4.5 a pass | 68 | 0.02 passes a node |
+
+The brief ended the search for more after three attempts in a row below 0.2%. The last two kept changes and the stop flag's look were measured; the other small ones are estimates.
+
+**Whole searches** (`core-speed`, stop flag after 13,900,000 cycles): mean **4,115** nodes (median 4,072, 5% 3,350, 95% 5,078). The port had a mean of 3,844 (median 3,831, 5% 3,154, 95% 4,698), so 7.0% more; with `net8` it was 3,975 on other positions. After 14,000,000: mean 4,144.
+
+**A fault on the way**, never committed: with the ends of the lists put back by the child, a node in check at 100 half-moves left by another way and did not. The 1,000 searches that measure the speed all agreed with the model;
+the suite noticed it, because the planted fault `table_clock` crashed instead of differing, and `test-exact`, run later on a copy with the fault, stops too. Of 134 positions with clocks from 96 to 99, 52 went wrong. Three of them are in `test_core.py` now,
+so that the suite shows it directly, and 1,200 more positions of random play, about 40% of them with a clock of 80 to 99, agreed after the repair.
+
+**What a caller must know**: after `make` the accumulators may wait. `seen` tells (`layout.inc`), and `update_late` writes them; the search calls it before an evaluation and before the next move. `commit` leaves no evaluation at all: every host call that searches or plays a move begins with `eval_reset`.
+`shadow` puts something that looks like the position to come into the table before half of the moves, so both ways are tested everywhere.
+
+`test-exact` searches 4,100 nodes from here on, not 3,850. There the core takes **3,437 cycles a node** (median 3,407, 5% 2,736, 95% 4,190), and by routine: `make` 854, `search.s` itself 642, `gen_captures` 418, `find_best_quiet` 237, `evaluate` 227, `exchange_ok` 183,
+`move_legal` 159, `unmake` 157, `take_best_capture` 131, `table_store` 105, `gen_quiets` 76, `in_check_after` 64, `update_late` 40, `table_find` 17, all others together 112.
+
+**Sizes and limits**: code and tables 13,715 of 14,336, 621 free; evaluation data 8,028 of 8,192; zero page 89 of 96; stack 29 of 48; 36,061 cycles between two looks at the stop flag, of 50,000.
+
+### The check match: the new core against the one of the passed finish line
+
+Once, 400 openings with both colours, `openings_speed.txt` (new, committed in `115e4e3` before play), 14,000,000 cycles a move for each side: **+480 =106 -214, 66.6% (63.3% to 69.8%), about +120 Elo (+95 to +146).**
+Both used the same time: mean 13,895,413 cycles a move against 13,900,216. No illegal move, no crash, no opening replaced.
+
+New: the image of `729783f`, `core.bin` `afb8d33b56a7...`, `core_sim` `bd25b4cf3e1f...`, in `core/build/strength4/final`. Old: `core/build/task11/image`, `core.bin` `c3615ad85c58...`, `core_sim` `ab4a882958aa...`; its evaluation is `net8`.
+
+That is more than expected. The model's match for the evaluation alone gave 59.9% (57.7% to 62.0%), about +70, with 3,771 nodes against 3,930; the core now has 4,115. The intervals do not overlap, and the 9% more nodes than that match gave the curve net are not known to be worth the rest.
+What makes up the difference was not looked into. The match is against an older core of the same family, and says nothing about Colossus.
+
+    python3 core/match/run_match.py asm:core/build/strength4/final/core:14000000 asm:core/build/task11/image/core:14000000 \
+        --openings core/match/openings_speed.txt --offset 0 --count 400 --workers 8 --out DIR
+
+The opening set is the second one made: seed 20261226 gave 247 of 400 with White to move, which `test_openings.py` refuses, and was not played.
