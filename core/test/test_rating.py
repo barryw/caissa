@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
-from rating import by_pairs, expected, fit, own_rating, pairs_of  # noqa: E402
+from rating import by_pairs, expected, fit, own_rating, pairs_of, refuse_unlike  # noqa: E402
 
 
 def test_pairs_are_scored_from_our_side():
@@ -32,6 +32,31 @@ def test_levels_that_fit_the_scale_agree_and_others_do_not():
     slack = 400 * math.log10(3)     # 75% against 1800 and 50% against 2000: 1,991 and 2,000
     assert 1800 + slack < fits["rating"] < 2000 and fits["p_agree"] > .5
     assert fit([(1800, [.5] * 50 + [1, 0]), (2000, [.5] * 50 + [1, 0])])["p_agree"] < .001
+
+
+def test_pairs_that_all_score_the_same_say_nothing_about_agreement():
+    assert fit([(1800, [.5] * 4), (2000, [.5] * 4)])["p_agree"] is None
+    assert fit([(1800, [.5] * 4), (2000, [.5, 0, 1, 0])])["p_agree"] is None
+
+
+def result(**changed):
+    none = {"illegal": 0, "crash": 0}
+    return {"a": "core", "a_sha256": "c", "b": "stockfish:1800", "b_sha256": "s", "void": False,
+            "forfeits": {"a": none, "b": none}, **changed}
+
+
+def test_levels_of_one_engine_and_one_stockfish_are_rated_together():
+    refuse_unlike([result(), result(b="stockfish:2000")])
+    refuse_unlike([result(b="stockfish:1800:12+0.1"), result(b="stockfish:2000:12+0.1")])
+
+
+@pytest.mark.parametrize("changed, why", [
+    ({"a": "colossus"}, "engine"), ({"a_sha256": "d"}, "engine"), ({"b_sha256": "t"}, "Stockfish"),
+    ({"b": "stockfish:2000:12+0.1"}, "time"), ({"void": True}, "void"),
+    ({"forfeits": {"a": {"illegal": 0, "crash": 0}, "b": {"illegal": 0, "crash": 1}}}, "forfeit")])
+def test_what_cannot_be_rated_together_is_refused(changed, why):
+    with pytest.raises(ValueError, match=why):
+        refuse_unlike([result(), result(**changed)])
 
 
 def test_the_interval_holds_the_truth_as_often_as_it_says():

@@ -274,15 +274,16 @@ class StockfishEngine(ModelEngine):
         self.seconds, self.increment = seconds, increment
 
     def _until(self, word: str) -> tuple[str, str]:
-        """The line that begins with word, and the one before it."""
-        last = ""
+        """The line that begins with word, and the last one before it that tells nodes."""
+        last = "info depth 0 nodes 0"
         timer = threading.Timer(self.timeout, self.proc.kill)
         timer.start()
         try:
             while line := self.proc.stdout.readline():
                 if line.split()[:1] == [word]:
                     return line, last
-                last = line
+                if " nodes " in line:           # not so: info depth 9 currmove g1f3
+                    last = line
         finally:
             timer.cancel()
         self.proc.kill()                        # restart next game
@@ -295,7 +296,7 @@ class StockfishEngine(ModelEngine):
             self.close()                        # reap a dead one
             self.proc = subprocess.Popen(self.command, stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, text=True)
-            name = self.proc.stdout.readline().split(" by ")[0].strip()     # its greeting
+            name = self._until("Stockfish")[0].split(" by ")[0].strip()     # its greeting
             self._send("uci")
             self._until("uciok")
             for option in self.options.items():

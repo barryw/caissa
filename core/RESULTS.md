@@ -2509,6 +2509,7 @@ A measurement without a pass mark. Side A is the frozen engine of the entry "Col
 So the scale is that of a list of engines, good to about 100 by its makers' word. The fit was made with the Stockfish of January 2023; nothing was found that says it was checked again for version 19.
 
 **How the level is applied** (`search.cpp`, `Skill`, same version): the Elo becomes a level, 3.35 at 1800, 4.19 at 2000, 5.02 at 2200, 6.11 at 2400. Stockfish searches four best moves and, once depth 1 + int(level) is done, draws one of them, the more freely the lower the level. **That is depth 4 to 7, about 4,000 to 14,000 nodes, reached after 10 to 30 ms; the time after that changes nothing in the move chosen.** It only leaves its hash table and move statistics fuller for the next move, and there the time may matter. The trial measures how much.
+**Added after the matches: the scale is a staircase.** Only the whole part of the level sets the depth of the choice; its fraction enters through `weakness = 120 - 2 * level` alone, 113.3 at 1800 against 114 at a level of just 3. So from 1729 to 1953 it is nearly the same opponent (depth 4), and again from 1954 to 2196 (depth 5). What that does to the rating is in the entry of the results.
 The draw is seeded by the clock (`PRNG rng(now())`), so **no game can be repeated exactly**. Every game is kept, with the settings of Stockfish in its PGN, and move, time, depth and nodes of its every move in `result.json`.
 
 **Time**: Stockfish has 120 s + 1 s on a clock of its own, which runs only while it thinks. One worker plays one game, and in it only one side thinks at a time, so 6 workers need 6 of the 8 fast cores. The load is logged every minute, nodes and time for every move. Our side counts cycles, not time. The two times are not equal and need not be.
@@ -2587,6 +2588,131 @@ The Mac is the user's workplace, so from here on everything is played on another
 The runner took no more than 8 workers and refused both matches of core step 2 before their first game; it takes 12 now. So Colossus's step 1 is played first.
 
 Everything runs with the lowest priority (`nice` 19), as the machine has other work; load and nodes per ms are logged. Levels, openings, time, rating and "each once" stay as fixed above.
+
+### Step 1 of Colossus, and the levels of its step 2
+
+`colossus` (10 s a move, no book) on `beast`, each match once, 40 games, no fault, stall or replaced opening, Stockfish never late, 1,305 to 1,422 nodes/ms:
+
+| `UCI_Elo` | Openings | W | D | L | Score | 95%, by pairs |
+|---|---|---|---|---|---|---|
+| 1400 | 500 to 519 | 28 | 1 | 11 | 71.2% | 56.5% to 86.0% |
+| 1600 | 525 to 544 | 14 | 0 | 26 | 35.0% | 20.6% to 49.4% |
+| 1800 | 550 to 569 | 8 | 0 | 32 | 20.0% | 9.0% to 31.0% |
+| 2000 | 575 to 594 | 3 | 3 | 34 | 11.2% | 1.5% to 21.0% |
+
+50% lies between 1400 and 1600: step 2 is played at these.
+
+## 2026-12-25: the rating: about 1900 by the nominal UCI_Elo, about 1830 by its makers' measured levels, at 14M cycles a move
+
+**Read both numbers together.** The nominal one is the result by the rule fixed before play. The other was worked out afterwards, after the review: Stockfish has no level of its own for each UCI_Elo, it goes in steps (see "a staircase" in the entry of the rules), and its makers measured the whole levels in the commit cited there:
+
+| `UCI_Elo` played | Level | Depth of the choice | Makers' rating of the whole level below it |
+|---|---|---|---|
+| 1400 | 0.57 | 1 | 1320 (level 0) |
+| 1600 | 2.24 | 3 | 1608 (level 2) |
+| 1800 | 3.35 | 4 | 1742 (level 3) |
+| 2000 | 4.18 | 5 | 1923 (level 4) |
+
+| Worked out afterwards, with these for the nominal numbers | Rating | 95%, by pairs | Do the levels agree? |
+|---|---|---|---|
+| core | about 1830 (1833) | 1797 to 1868 | no, p = 0.004 |
+| Colossus, default level | about 1460 | 1414 to 1506 | no, p = 0.04 |
+| difference | 372 | 314 to 431 | |
+
+This takes the fraction of the level to have no effect; if it has some, the truth lies between the two readings. The levels fit better this way and still disagree. The makers give each of these ratings an error of 26 to 33 of its own, which is in no interval here.
+
+Played as fixed in the entry before, with the changes named there. Step 2 on `beast`, each match once, 120 s + 1 s for Stockfish 19.
+
+| Step 2 | W | D | L | Score | 95%, by pairs | Wilson | As White | As Black | From this level alone |
+|---|---|---|---|---|---|---|---|---|---|
+| core, 1800 | 110 | 3 | 87 | 55.8% | 48.7% to 62.8% | 48.8% to 62.5% | 58-2-40 | 52-1-47 | 1840 (1791 to 1891) |
+| core, 2000 | 86 | 5 | 109 | 44.2% | 37.8% to 50.7% | 37.5% to 51.2% | 43-3-54 | 43-2-55 | 1960 (1913 to 2005) |
+| `colossus`, 1400 | 74 | 2 | 24 | 75.0% | 66.6% to 83.4% | 65.7% to 82.5% | 35-2-13 | 39-0-11 | 1591 (1520 to 1680) |
+| `colossus`, 1600 | 23 | 2 | 75 | 24.0% | 16.6% to 31.4% | 16.7% to 33.2% | 10-2-38 | 13-0-37 | 1400 (1320 to 1464) |
+
+| | Rating, both levels | 95%, by pairs | Do the levels agree? |
+|---|---|---|---|
+| **core, 14M cycles a move** | **about 1900** | 1864 to 1936 | **no, p = 0.0007** |
+| **Colossus, default level** | **about 1500** | 1454 to 1538 | **no, p = 0.00005** |
+| difference | 404 | 348 to 459 | |
+
+**The scale does not fit either engine, so these intervals understate the doubt.** Between its two levels the core's score changes by only 0.4 of what the scale says (95% 0.07 to 0.75), that of Colossus by 2.0 times as much (1.5 to 2.5).
+Without trust in the slope, only asking where the score passes 50%: core 1900 (about 1735 to 2027), Colossus 1498 (1469 to 1524), worked out afterwards from 10,000 resamples of the pairs. In 98 of the core's the score does not fall at all from 1800 to 2000; they count as unbounded, half to each side. This entry first gave 1750 to 2015, without them. On top comes the doubt of the scale itself, +- 100 by its makers' word.
+
+**This is no FIDE rating and no rating among people, and it does not show 2000.**
+
+### Beside the direct matches against Colossus
+
+A difference of 404 means 91.1% for the core. The core of the finish line had 93.6% (91.4% to 95.9%) at equal time, about +467 Elo. That was the older image, and the present one is about 90 to 100 better than it in matches of the two; the present image has not been played against `colossus` at its default level.
+**Like for like the gap is 404 (372 by the measured levels) against about 560**, 467 and the 90 to 100 gained since; that sum is an estimate, not a match.
+So the way over Stockfish gives a much smaller distance than the direct one. Such differences do not add up exactly over a third engine, least of all where the levels disagree.
+Others gave Colossus 1650 to 1750; here it comes to about 1500. Those are other scales and other opponents, so this neither confirms nor refutes them.
+
+### Time and load
+
+| | Core or Colossus a move, mean (most) | Stockfish a move, mean, median, most | Stockfish, nodes/ms | Load, least, median, most |
+|---|---|---|---|---|
+| core, 1800 | 13,875,945 cycles (13,921,915) | 3.7 s, 1.8 s, 36.4 s | 1,354 | 2.4, 12.5, 15.9 |
+| core, 2000 | 13,879,007 (13,921,286) | 3.4 s, 1.5 s, 35.3 s | 1,386 | 3.2, 12.4, 13.9 |
+| `colossus`, 1400 | 15,514,526 (116,000,000) | 4.2 s, 2.2 s, 36.0 s | 1,311 | 3.4, 12.5, 12.9 for both |
+| `colossus`, 1600 | 15,476,693 (180,500,000) | 3.6 s, 1.7 s, 35.3 s | 1,354 | |
+
+The load is that of our 12 workers and little else; Stockfish was never late on its clock. The core had 3,897 and 3,943 nodes a move and completed 4.7 and 4.8 plies in the mean.
+
+### Checks
+
+- 600 games, all distinct, each with Stockfish's settings in its PGN. No illegal move, crash, stall, replaced opening or retyped key.
+- 50 of the core's games again beside the model (every eighth), 2,062 searches: every answer the recorded one and the model's.
+- **The material rule favoured our side.** It ended 397 of the 600 games. Stockfish at full strength, 1,000,000 nodes, sees the winner over +3 in 386 of them. **The other 11 were all won by the core (8) or Colossus (3), none by Stockfish**: 6 of them are about even, 5 lost for the declared winner.
+  The results stay as they are, for the rule was fixed. With these 11 as draws and losses the core would come to 1890 (1853 to 1926) and Colossus to 1487 (1445 to 1529), by the nominal numbers.
+  **That is only a part of the correction**: it asks whether the position is won, not whether our side would have won it. And our side leans on the rule far more:
+
+  | Wins | by material | all | |
+  |---|---|---|---|
+  | core | 173 | 196 | 88% |
+  | Stockfish against it | 97 | 196 | 49% |
+  | Colossus | 84 | 97 | 87% |
+  | Stockfish against it | 43 | 99 | 43% |
+
+  The core is known to leave won endings undecided, so played out it would score lower than here, by an amount not measured.
+
+    core  1800: 317.2 360.2   2000: 422.2 438.1 443.2 478.2 486.1 491.1   colossus  1400: 713.1 719.1   1600: 798.1
+
+### Limits
+
+- **The scale is a staircase**: the nominal number moves by one, the opponent only at certain points. The nominal and the measured reading differ by 67 for the core and 36 for Colossus, about as much as the interval is wide.
+- Stockfish's hardware matters more than its clock says: `beast` gives it about 3.5 times the nodes of the Mac in the same time. More time makes it stronger, as the clean trial in the last entry shows (+53 for ten times the time, +8 to +99), so both ratings would come out somewhat higher on a slower machine: some 30 on the Mac, if the effect grows with the logarithm.
+- The scale was fitted in January 2023 with the Stockfish of that time. Whether it still holds for version 19 was not checked by us, and nothing was found about it.
+- The openings are random moves, balanced by Stockfish. No book on either side.
+- Stockfish's choice is random and seeded by the clock: the matches can be repeated only as a whole, not game by game.
+
+Files, not in the repository, under `core/build/rating/`: `trial`, `core1-*`, `core2-*`, `col1-*`, `col2-*`, each with `games.pgn` and `result.json`, beside them the log, load and times; `core2-1800-mac-stopped`; the scripts `play.sh`, `play-beast.sh`, `queue*-beast.sh`, `same.py`, `more.py`, `adjudicated.py`.
+
+    python3 core/match/rating.py core/build/rating/core2-1800 core/build/rating/core2-2000
+    python3 core/match/rating.py core/build/rating/col2-1400 core/build/rating/col2-1600
+
+## 2026-12-25: does Stockfish's time matter at a set UCI_Elo? The rule, written before the first game
+
+The trial of the rating was invalid: a starved machine, 30 games lost on time. It is made once more on `beast`, once and cleanly; not repeated without a ruling.
+
+- **Match**: `stockfish:2000` at 120 s + 1 s against `stockfish:2000:12+0.1`, the same comparison; 200 games, openings 180 to 279 of `openings_rating.txt`, which no match has played; 12 workers, `nice` 19, Stockfish 19 `0f83d24cc46d...`. Late on the clock is logged and no loss, as in the rating.
+- **Valid** if there is no crash, illegal move or void, all 200 games are there, the long side has at least 1,200 nodes/ms in the mean (it had 1,311 to 1,386 in step 2), and what the clocks were overdrawn by is at most 1% of the time used, for each side. Otherwise it is reported as invalid and not read.
+- **Reading**: score of the long side, 95% by pairs. All above 50%: more time makes this level stronger. All below: weaker. If it holds 50%: no effect shown, and the ends of the interval say how large one may still be.
+- What it says of the machines: `beast` gave Stockfish about 3.5 times the nodes of the Mac, the trial gives 10 times the time. If the effect grows with the logarithm of the time, 3.5 times is 0.54 of the Elo measured here; that is an assumption.
+- **No rating is changed by it**, whatever comes out.
+
+### The result: more time makes it stronger
+
+Played once, `core/build/rating/trial2`, and valid by the rule: 200 games, no crash, illegal move or replaced opening, 1,363 nodes/ms for the long side and 1,421 for the short one, never late. Load 0.3 to 14.1, median 12.4.
+
+**`stockfish:2000` with ten times the time: +107 =16 -77, 57.5% (51.1% to 63.9% by pairs, 50.6% to 64.1% Wilson), about +53 Elo (+8 to +99).** As White 49-6-45, as Black 58-10-32. It used 162.9 s a game against 16.3 s, and 4.63 million nodes a move against 0.48 million.
+
+The interval lies above 50%, so the time matters at a set UCI_Elo, though the move is chosen at depth 5 within milliseconds. The likely way is the hash table and the statistics that the longer search leaves for the next move; that was not tested by itself.
+
+- **120 s + 1 s was the right choice**: a shorter time would have given a weaker opponent and too high a rating.
+- **The machine matters**: 3.5 times the nodes are worth about 29 Elo (4 to 54) if the effect grows with the logarithm of the time. By that much the ratings on `beast` would be lower than on the Mac. No rating is changed.
+- The makers name a time but no machine, so it stays open which speed is the right one.
+- 144 of the 200 games ended by the material rule, 77 of 107 wins of the long side and 67 of 77 of the short one.
 
 ## 2026-12-25: the core at other addresses, with other tables, and undisturbed by its host
 
