@@ -2258,3 +2258,30 @@ The rest is chance: one match of 400 openings varies by 1.4 points on a given se
         --openings core/match/openings_speed.txt --offset 0 --count 400 --workers 8 --out DIR
 
 The opening set is the second one made: seed 20261226 gave 247 of 400 with White to move, which `test_openings.py` refuses, and was not played.
+
+## 2026-12-25: the last calls for hosts: set_board, take_back, legal and state
+
+The core plays as before: `test-exact` finds no difference to the model, and the search is untouched. New are the four calls that gave status 255 until now, and the log that `make` keeps. What they promise is in the head of `core/6502/api.s`.
+
+| | Bytes | |
+|---|---|---|
+| before, after the small points of the review of the speed work | 13,710 | 626 free |
+| **now** | **14,116** | **220 free**: 205 in one piece before the tables, 15 behind them |
+
+**406 bytes for all of it**, 401 more than the 13,715 of the entry before. `make` 77 with what the calls have in common for their end, `take_back` 71, `legal` and `state`, which are one routine, 243, the log's address and the writing of a move 44, the entries for a new position 56, the text 243, `load_start` 469.
+Working memory: 59 bytes free of 4,096. The position a game began with is stored there as the 70 bytes that `set_board` takes.
+
+| Cycles, at most | | |
+|---|---|---|
+| take-back after 300 half-moves, with a callback of 16 cycles | 1,498,405 | about 1.5 s on a C64; it grows with the game, 4,000 to 5,000 a half-move |
+| between two calls of the callback in it | 47,946 | of 50,000: from the start to the first move played again, in 6,000 crowded positions made for it |
+| `make` | 33,626 | |
+| `legal`, `state` | 23,321 | |
+
+Stack of the calls 27 bytes at most, of the search 29 as before. Zero page as before.
+
+**Cycles a node**: 3,427.8 against 3,427.5 of the commit before, in 250 of the positions of `test-exact` at 4,100 nodes: 0.3 more, 0.01%. The likely cause is the count of the pieces against a bare king, which is a subroutine now because `state` needs it too; not looked into. `core-speed` after 13,900,000 cycles: mean 4,114 nodes, 4,115 before.
+The longest searches that are stopped before they know a legal move take 274,911, 111,046 and 313,888 cycles, 5 more than before.
+
+**Tests**: `test_embed.py` plays seeded random games and asks after each half-move for the legal moves and the state, which python-chess says too, then takes back every move. In the suite 31 games of up to 130 half-moves; in `test-exact` 200 of up to 300, 53,533 moves. `core_sim --host` tests the rest: the log full, absent and exactly full, the flags, 2,400 boards made by chance against what the model says of the same as a text.
+23 faults were planted in copies. 20 were noticed at once. Two showed gaps in the tests, closed now: a text with 16 squares between two strokes, and an en passant square behind the board array, where old moves can look like pawns. One is not noticed: `take_back` without its `eval_reset`. Today that changes nothing, since a move was made before and left the evaluation's log in order; the call stays, for every call that plays moves shall have it.
