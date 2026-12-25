@@ -1,5 +1,24 @@
 # Results
 
+## Summary, 2026-12-25
+
+The entries below are in order of date and belong to different versions of the engine. **None of the results in this table was played by the image that is delivered**, `ef9447991953...`; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
+Everything ran in simulators that count cycles, Colossus Chess 4.0 too, and nothing on a real C64; the screen's cycles are counted for neither side. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on.
+
+| Result | Image | To be said beside it |
+|---|---|---|
+| **93.6%** (91.4% to 95.9%) against Colossus at its default level, 400 games, 14 million cycles a move | `c3615ad85c58...`, older, with the older evaluation `net8` | Equal time by the rule: the core used 8.4% less. Without what is counted for one side only it used 1.2% to 3.1% **more**. Colossus's book and its thinking on our time were off. 270 of the 400 games were decided by material; 3 of those are draws by Stockfish |
+| **92.75%** (89.5% to 96.0%) against Colossus at its strongest, 180 s a move, 200 games, 201 million cycles | `110c19c6539c...` | The goal was 90% for the lower end too: missed by half a point. 142 games decided by material. Colossus thought on our time as well, not charged |
+| 96.0% (93.1% to 98.9%), the same with Colossus's book in use, 100 games | `110c19c6539c...` | From 50 common openings of 2 to 4 plies. The core used 1.6% less time |
+| 58.0% (49.5% to 66.5%), the same level of Colossus, the core with 7% of its time, 100 games | `110c19c6539c...` | Does not show that the core is stronger there |
+| 93.0% (89.7% to 96.3%) against Colossus at 45 s a move, 200 games, 47 million cycles | `c3615ad85c58...` | By our fault Colossus had only 10 s a move after move 60. A first attempt, 94.25%, used more time than Colossus and did not pass |
+| 99.75% against the old Caissa, 200 games | `c3615ad85c58...` | Equal time is an estimate there |
+| **Rating: about 1900** (1864 to 1936) by Stockfish's nominal `UCI_Elo`, **about 1830** (1797 to 1868) by its makers' measured levels, 14 million cycles a move, 400 games. *To be completed when the last matches have ended* | `110c19c6539c...` | Quote both. The two levels played disagree (p = 0.0007 and 0.004), so the intervals understate the doubt; the scale itself is good to about 100. The 1830 was worked out after play. The material rule favoured the core: partly corrected 1890 nominal, the rest not measured. **No FIDE rating, and 2000 is not shown** |
+| +24 Elo (+10 to +38) from spending the time unevenly, 2,000 games | `caed91651cd6...` | Against itself only. The rule is the host's (`says_stop` in `core_sim.c`), **not in the core**: a program has it only if it codes it. A move may take 25 million cycles |
+| The opening book brings no strength: -4 Elo (-11 to +2), 32,000 games | the C model | It only saves the time of the first moves |
+
+**Do not add these numbers up.** By the rating the core is 404 Elo above Colossus (372 by the measured levels), by the direct matches about 560, an estimate.
+
 ## 2026-12-22: baseline, old Caissa against Colossus Chess 4.0
 
 Code: commit `35bbc67`. Run from the repo root:
@@ -302,6 +321,8 @@ What this leaves open:
   leave out the biases of the hidden units (16 and 32 bytes), which only a reset needs.
 
 ## 2026-12-23: evaluation contest at equal cycles; `net8` is the default
+
+**Added 2026-12-25: the default is `curve` now**, since the entry "the curve net in the 6502 core".
 
 Code: the commit that added this entry; the evaluations and limits are those of the entry above.
 Each pair played openings 0 to 1999 of `openings_selfplay.txt`, both colours: 4,000 games, the
@@ -962,8 +983,11 @@ of the engine but `net8_weights.h`. All matches are at 2,865 nodes per move. Thr
 - **SPRT**: `openings_selfplay.txt` from offset 0, `--sprt 0 10`, at most 8,000 games. Only this accepts
   a net; undecided is a rejection.
 - **Screening**: `build/strength/openings_screen.txt`, 10,000 random lines of `candidates()` in
-  `make_openings.py` with seed 77, none in another set, not filtered for balance. Fixed lengths from
-  offset 0. It chooses what goes on, and accepts nothing.
+  `make_openings.py` with seed 77, not filtered for balance. Fixed lengths from
+  offset 0. It chooses what goes on, and accepts nothing. (Corrected 2026-12-25: this entry said "none in
+  another set". 24 of the 2,000 openings of `openings_strength.txt` end in a position of this set, 5 of
+  them in 0 to 999 and 19 in 1000 to 1999. Screening played the first 4,000 lines at most, which hold 1
+  of the 5 and 9 of the 19.)
 - **Confirmation**: `openings_strength.txt`, new, 2,000 lines by `make_openings.py`, openings 0 to 999,
   played once, by the final net.
 
@@ -1072,7 +1096,8 @@ g3 equalled g2 in screening and got no SPRT. With it the last three candidates f
 round. g2-tuned3 may well be a little better: it scored 50.9% in screening too. The rule was fixed
 before, so it is out.
 
-**Confirmation**, g2-tuned against base, 2,000 fixed games on openings nobody had played:
+**Confirmation**, g2-tuned against base, 2,000 fixed games on openings not played before, but for the
+overlap with the screening set named above:
 
     python3 core/match/run_match.py model:core/build/strength/bin/final:2865 \
         model:core/build/strength/bin/base-8cd5bf7:2865 --openings core/match/openings_strength.txt \
@@ -1105,6 +1130,9 @@ bytes.
 
 ### Commands
 
+**Added 2026-12-25: these steps work up to commit `f4f4912`.** From the next one, `5674756`, on `port_net.py` is only the
+function `repair`, without a command line: called as below it says nothing and writes nothing.
+
 In `core/`; the tools above fill in the rest of each row.
 
     python3 train/fit_net.py DATA... --hidden 8 --seed 2 --share 0.4 --epochs 40 --note TEXT --out NET.h
@@ -1122,7 +1150,8 @@ Seven changes to the search, each played at the nodes its own cost allows: `1400
 Played: 4,896 cycles and 2,859 nodes before, 4,359 and 3,212 now. Counted again after the last fix, under Cost: **an
 estimated 4,314 cycles, 3,245 nodes**.
 
-**Confirmation**, 2,000 fixed games on openings nobody had played, new at 3,212 nodes against
+**Confirmation**, 2,000 fixed games on openings not played before, but for the overlap with the
+screening set named in the entry before, new at 3,212 nodes against
 `final` at 2,859: **+1,005 =334 -661, 58.6% (56.4% to 60.7%), about +60 Elo.** This is the figure that counts:
 a match that SPRT stops overstates its difference.
 
@@ -1808,8 +1837,8 @@ has only the sums of Colossus's.
 ### Limits of this result
 
 - 123 of 200 games were adjudicated: a side ahead by at least a rook (500 with 100, 300, 300, 500, 900) for 10 half-moves in a row wins, and 300 half-moves are a draw. These rules are the same in all matches in this file.
-- Colossus's book and its thinking on our time are off, as in all matches.
-- One set of 100 openings. `openings_asm.txt` and `openings_final.txt` remain unplayed.
+- Colossus's book and its thinking on our time are off, as in all matches. (Added 2026-12-25: as in all matches up to then; both are on in those of the entry "Colossus at its strongest".)
+- One set of 100 openings. `openings_asm.txt` and `openings_final.txt` remain unplayed. (Added 2026-12-25: both have been played since.)
 
 ### The lost games
 
@@ -1999,11 +2028,11 @@ Of the 10 lost games the core had been ahead by more than 200 in 4; 7 were lost 
 
 ### Limits of these results
 
-- Colossus's book and its thinking on our time are off, as in all matches here; both may make it stronger.
+- Colossus's book and its thinking on our time are off, as in all matches here; both may make it stronger. (Added 2026-12-25: both are on in the matches of the entry "Colossus at its strongest".)
 - Its long level is one setting (`$B469` = `$B46E` = 45), about 3.4 times its default in cycles. Longer ones were not played.
 - About two thirds of the games are adjudicated. The rule treats both sides alike; the draws it took for wins are named above.
 - Cycles of the screen (badlines) are counted for neither side.
-- An Elo difference to Colossus is no rating: nothing here was played against an opponent with a known one.
+- An Elo difference to Colossus is no rating: nothing here was played against an opponent with a known one. (Added 2026-12-25: a rating against Stockfish followed, see "the rating".)
 
 Files, not in the repository, under `core/build/task11/`: `finish/`, `old/`, `long47/` with `games.pgn` and `result.json`, `*.sh`, `*.out`, `replay-*.txt`; in `tools/` `costs.py` (cycles by game and by move in the game), `colside.py`, `adjudication.py`, `deep.py`, `lost.py` and their output.
 
@@ -2351,7 +2380,7 @@ Played once as fixed above, on the book of `3e03b32`. No illegal move, no crash.
 | as White | 7,576 | 66.4% | 67.4% | -1.0% (-2.3% to +0.2%) | -8 (-18 to +2) | 3.1 |
 | as Black | 7,711 | 62.7% | 62.9% | -0.2% (-1.4% to +1.1%) | -1 (-10 to +8) | 1.9 |
 
-**The interval holds 0, so the book neither helps nor harms measurably; a gain of more than 3 Elo is unlikely**, though the opponent plays into the book. Pairs with the same opening are not quite independent: grouped by the first four half-moves, worked out afterwards, the interval is -1.6% to +0.4%.
+**The interval holds 0, so the book neither helps nor harms measurably; a gain of more than 4 to 5 Elo is unlikely**, though the opponent plays into the book. Pairs with the same opening are not quite independent: grouped by the first four half-moves, worked out afterwards, the interval is -1.6% to +0.4%; by the first two or three, its upper end is +0.6%, 4 to 5 Elo.
 What the match does not count is time: with the book the first two or three moves of a game come at once.
 
 **Why**, by Stockfish 19, 1,000,000 nodes for its own move and again for the one graded, in all 409 positions. This is for the report alone and changed nothing in the book:
@@ -2646,7 +2675,6 @@ Without trust in the slope, only asking where the score passes 50%: core 1900 (a
 A difference of 404 means 91.1% for the core. The core of the finish line had 93.6% (91.4% to 95.9%) at equal time, about +467 Elo. That was the older image, and the present one is about 90 to 100 better than it in matches of the two; the present image has not been played against `colossus` at its default level.
 **Like for like the gap is 404 (372 by the measured levels) against about 560**, 467 and the 90 to 100 gained since; that sum is an estimate, not a match.
 So the way over Stockfish gives a much smaller distance than the direct one. Such differences do not add up exactly over a third engine, least of all where the levels disagree.
-Others gave Colossus 1650 to 1750; here it comes to about 1500. Those are other scales and other opponents, so this neither confirms nor refutes them.
 
 ### Time and load
 
@@ -2879,3 +2907,22 @@ And the time that a search to a small depth takes, for beginners' levels, 1,000 
 | 5 | 4,032, 85,265 | 13.67 | 53.47 | 238.83 |
 
 **RUN/STOP with RESTORE during a search** (VICE, PAL, both keys pressed on its keyboard in a search of 8,000 nodes): the KERNAL goes to BASIC, the search never returns, and the host's bytes in `$02` to `$5A` are lost. With the vector at `$0318` on an `RTI` the search returns with the same answer and the zero page as before, in the C host and in the BASIC host. Both do so now. If RUN/STOP is still down when the search returns, BASIC breaks off before it has put the vector back.
+
+## 2026-12-25: after the final review: a guard in take_back, a fault in the build, and the delivered image
+
+**The image delivered from here on** is `core.bin` sha256 `ef9447991953d0730270a8809a481ccc7c81f0b6b1351cdd97d8860e9641f72d`, with `BOOK=1` `9e03100d6e7dff3f54b144b21faf42d701ca7aec3a740670ffd52925352b3bc0`; before, `42ea0bdf592d...` and `25f855207915...`.
+
+**The guard**: `take_back` with moves in the log and no log address, as when a host loads a game into a fresh image and forgets to set `log`, read the moves from the zero page and could run away. Now it is status 3, and log and position stay. 7 bytes; the image is as long as before (22,364 and 24,575 bytes), 171 bytes free of 14,336 for 178, 51 with `BOOK=1` for 58.
+
+What differs from `42ea0bdf592d...`, byte by byte: the 7 bytes; the code behind them, `$4D2E` to `$5164`, which lies 7 higher, with its own addresses in it; and 5 operands of the jump table. With `BOOK=1` also the JSR to the lookup, which has moved too. **The search, `search_run` to `search_end`, the evaluation, the tables and all else are the same bytes at the same addresses.**
+
+| | Before | Now |
+|---|---|---|
+| cycles a node, 1,000 positions, 4,100 nodes; with a callback | 3,436.8; 3,680.4 | 3,436.8; 3,680.4 |
+| 1,200 positions with 4, 2 and 0 KB, core against model | no difference | no difference |
+| a take-back after 300 half-moves | 1,502,041 | 1,502,063 |
+| `init`, `set_fen`, `set_board`, `legal`, by position, 2,384 positions | | +15, +1 to +30, 0 to +29, -1 to +1 |
+
+Branches cross pages elsewhere now, hence the last rows. The most measured of these calls is raised in `api.s` and `EMBEDDING.md`: `legal` 56,662 measured again; for `init`, `set_fen` and `set_board` the old most and the change, 15, 15 and 29 cycles.
+
+**The fault in the build**: `tables.o` did not depend on the variables. An image built again in the same directory with other places kept the old ones in 16 bytes, exit status 0, and then wrote over its own evaluation data. The two example commands at the end of `EMBEDDING.md`, one after the other, did that. Each of the 7 variables changed alone, and back, now gives the bytes of a fresh build; a test builds both ways. The default image is not concerned: built in new directories it is the same file.
