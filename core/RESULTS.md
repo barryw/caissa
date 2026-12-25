@@ -2391,3 +2391,6 @@ After every reply its own board, `$B327` on, is compared with ours; a difference
 
 Match 2 does not start from the initial position: Colossus draws its book moves by its clock, which runs the same in every game here, so there would be two games, one with each colour, 50 times over. Of games that are the same only one counts. For the 2 to 4 plies common openings were written down by hand, before play.
 Goal: 90%, for the score and for the lower end of the 95% interval by pairs of games; at the least 50%. If our total in match 1 or 2 is over Colossus's, that match is not at equal time, is reported as such and not repeated without a ruling.
+
+**The trial, and the limit it gives** (2026-12-25, before match 1): 20 games, 827 moves of ours, +18 -2, no fault, no key typed twice. Colossus spent 214.23M cycles for each move of ours, 213.00M without the entry of our moves and rounding, 95% by games 201.96M to 226.09M (10,000 resamples, seed 1).
+**The limit is 201,000,000 cycles a move for matches 1 and 2.**
