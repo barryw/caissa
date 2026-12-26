@@ -2918,3 +2918,33 @@ By the rules of "the finished core against whole levels of Stockfish", with SHAR
 - The levels disagree in the same direction as before: the core loses fewer points from level 3 to level 4 than the scale says.
 
     python3 core/match/rating.py core/build/rating/lev-core-3 core/build/rating/lev-core-4
+
+## 2026-12-26: at 3 minutes a move on a C64 the core is over 2000: between about 2160 and 2300 on the scale of Stockfish's levels
+
+By the rules of "the same core at tournament time", with SHARE 0.897. Each match once, on `beast`, 71 and 76 minutes, 200 distinct games each. Both valid: no crash, illegal move or void, Stockfish never late on its clock.
+
+| Core at 3 minutes a move | W | D | L | Score | 95%, by pairs | As White | As Black | From this level alone |
+|---|---|---|---|---|---|---|---|---|
+| T1, level 4 (1922.9) | 156 | 8 | 36 | 80.0% | 75.0% to 85.0% | 80-6-14 | 76-2-22 | 2164 (2114 to 2225) |
+| T2, level 5 (2203.7) | 121 | 13 | 66 | 63.7% | 57.1% to 70.4% | 54-8-38 | 67-5-28 | 2302 (2253 to 2354) |
+
+**Both levels together: 2252, 95% 2211 to 2292, but they disagree (p = 0.0007).** So by the rule the result is the range: **between about 2160 and 2300 at 3 minutes a move on a C64, on the scale of Stockfish's levels, as its makers measured them.** The interval of the common number understates the doubt.
+
+**2000 is shown at 3 minutes a move, by the rule fixed before play**: the lower end of the common interval is 2211, and that of the lower level alone is 2114. **At 14 s a move it is not shown**: there it is about 1780 to 1890, see the entry before.
+
+| | Cycles a move: mean | in seconds | most | in seconds | Nodes, depth, means | Stockfish: nodes/ms, s a game | Load, median |
+|---|---|---|---|---|---|---|---|
+| T1 | 171,929,637 | 174.5 | 318,060,871 | 322.8 | 47,879, 7.21 | 1,412, 162 | 12.4 |
+| T2 | 174,294,714 | 176.9 | 318,062,331 | 322.8 | 48,563, 7.48 | 1,454, 169 | 12.4 |
+
+Both means are within the 180 s. Of the 400 games 379 ended by mate, 10 at 300 half-moves, 6 by threefold, 3 by bare material, 1 by fifty moves, 1 by stalemate.
+
+What belongs beside the number:
+
+- **The times are not equal.** The core has 3 minutes a move of a C64, Stockfish 120 s + 1 s a game, about 3 s a move of a modern machine, because its levels were measured at that clock. It is a rating on their scale, not a match at equal time.
+- **The scale has its own doubt**, in none of these intervals: 25 to 26 for each level, and +- 100 to the CCRL Blitz list by its makers' word. It was measured with the Stockfish of January 2023; that the levels are worth the same in version 19 was not checked by us, and nothing was found about it.
+- The scale fits the core badly at both times: in each the core loses fewer points against the higher level than it should.
+- `beast` gives Stockfish more nodes in its time than a slower machine would, which can only have made it stronger here.
+- It is no FIDE rating and no rating among people.
+
+    python3 core/match/rating.py core/build/rating/lev-t1 core/build/rating/lev-t2
