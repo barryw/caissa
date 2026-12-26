@@ -1,8 +1,9 @@
 """Engines the match runner can pit against each other.
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
-model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE] | stockfish:ELO[:SECONDS+INCREMENT] |
-stockfish:skillLEVEL[:SECONDS+INCREMENT]
+model:BINARY:NODES[:option=value,...] |
+asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]] | stockfish:ELO[:SECONDS+INCREMENT] |
+stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament
 """
 from __future__ import annotations
 
@@ -15,9 +16,12 @@ from pathlib import Path
 
 import chess
 
+from clock import Clock
 from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
 from make_openings import STOCKFISH
 from match_fast import FASTCOLOSSUS     # colossus.py puts its folder on the path
+from quirkafleeg import LEVELS, PRG, QuirkafleegFault, QuirkafleegGame, x64sc
+from quirkafleeg import require_files as require_quirkafleeg
 
 CORE = Path(__file__).resolve().parents[1]
 SRC = CORE.parent / "src"
@@ -66,6 +70,9 @@ class Engine:
 
     def push(self, uci: str, cost: int = 0) -> None:
         self.board.push_uci(uci)
+
+    def end(self, uci: str) -> None:
+        """The opponent's move that ended the game."""
 
     def counters(self) -> dict[str, int]:
         return {}
@@ -119,6 +126,53 @@ class ColossusEngine(Engine):
     def close(self):
         if self.game:
             self._done = self.counters()
+            self.game.close()
+            self.game = None
+
+
+class QuirkafleegEngine(Engine):
+    """The released program in VICE. Cost is cycles, see quirkafleeg.py; a new VICE for each game."""
+
+    void_errors = (QuirkafleegFault, OSError)
+    unit = "cycles"
+
+    def __init__(self, level: str) -> None:
+        if level not in LEVELS:
+            raise ValueError(f"no such level of Quirkafleeg: {level}")
+        require_quirkafleeg()
+        self.level, self.binary, self.runner = level, PRG, x64sc()
+        self.settings = f"Quirkafleeg C64 1.4.0, {LEVELS[level][0]}, book off, pondering off, screen off, sound off"
+        self.game, self._retypes = None, 0
+
+    def new_game(self, opening, fen=None):
+        if fen:
+            raise ValueError("Quirkafleeg can only start from the initial position")
+        self.close()
+        self.game = QuirkafleegGame(opening, self.level)
+
+    @property
+    def board(self):
+        return self.game.board
+
+    @property
+    def answers(self):
+        return self.game.log if self.game else []
+
+    def go(self):
+        return self.game.reply()
+
+    def push(self, uci, cost=0):
+        self.game.push(uci)
+
+    def end(self, uci):
+        self.game.end(uci)
+
+    def counters(self):
+        return {"retypes": self._retypes + (self.game.retypes if self.game else 0)}
+
+    def close(self):
+        if self.game:
+            self._retypes = self.counters()["retypes"]
             self.game.close()
             self.game = None
 
@@ -231,11 +285,14 @@ class AsmEngine(ModelEngine):
     more, which is a crash. The opening is set up and not counted, as for Colossus.
 
     With SHARE a move takes SHARE * CYCLES as a rule, less when nothing changes and up to twice
-    that in trouble: says_stop in core_sim.c. SHARE is to be set so that the mean is CYCLES."""
+    that in trouble: says_stop in core_sim.c. SHARE is to be set so that the mean is CYCLES.
+
+    With a clock too, e.g. 40/7200+20/3600, see clock.py, it is less when time is short, so that no move can
+    overstep. If one did, that is a loss on time."""
 
     unit = "cycles"
 
-    def __init__(self, image: str, cycles: int, share: float | None = None) -> None:
+    def __init__(self, image: str, cycles: int, share: float | None = None, rules: str | None = None) -> None:
         if share is not None and not share > 0:
             raise ValueError(f"no share of the time: {share}")
         super().__init__(str(Path(image).with_name("core_sim")), 0, {})
@@ -244,11 +301,28 @@ class AsmEngine(ModelEngine):
         self.binary = image + ".bin"
         self.limit = f"cycles {cycles}" if share is None else f"uneven {round(cycles * share)}"
         self.timeout = max(MOVE_TIMEOUT, cycles // 100_000)
+        self.rules, self.clock = rules, None
+        if rules is not None:
+            Clock(rules, 0)                     # a bad one stops the match before play
+            self.wanted = round(cycles * share)
+            self.settings = f"clock {rules}, usual time {self.wanted} cycles"
 
     def new_game(self, opening, fen=None):
         super().new_game(opening, fen)
-        self.answers = []
+        self.answers, self.clock = [], None
         self._position()
+
+    def _search(self):
+        if self.rules is None:
+            return super()._search()
+        if self.clock is None:                  # the side to move is ours, with as many moves in the opening
+            self.clock = Clock(self.rules, len(self.board.move_stack) // 2)
+        usual = self.clock.usual(self.wanted)
+        self.limit = f"uneven {usual}"
+        move, cost = super()._search()
+        self.clock.charge(cost)
+        self.answers[-1] += f" usual {usual} left {self.clock.left}"
+        return move, cost
 
     def _answered(self, reply):
         self.answers.append(" ".join(reply))
@@ -349,10 +423,13 @@ def make_engine(spec: str) -> Engine:
         return ModelEngine(binary, int(nodes), dict(p.split("=", 1) for p in pairs))
     if kind == "asm":
         even, uneven, share = rest.partition(":uneven:")
+        share, clock, rules = share.partition(":clock:")
         image, cycles = even.rsplit(":", 1)
-        return AsmEngine(image, int(cycles), float(share) if uneven else None)
+        return AsmEngine(image, int(cycles), float(share) if uneven else None, rules if clock else None)
     if kind == "stockfish":
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
         return StockfishEngine(strength, float(seconds), float(increment))
+    if kind == "quirkafleeg":
+        return QuirkafleegEngine(rest)
     raise ValueError(f"unknown engine spec {spec!r}")

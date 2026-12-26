@@ -8,8 +8,8 @@ random stream, leaving out every position that ends an opening of a set already
 in this directory. After them came openings_long.txt 100 20261224, with its own seed
 and leaving out the same positions; then openings_confirm.txt 1000 20261225,
 openings_speed.txt 400 20261227, openings_rating.txt 820 20261229, openings_uneven.txt 1300
-20261234, openings_levels.txt 320 20261235, openings_tournament.txt 240 20261236 and
-openings_delivered.txt 400 20261237 in the same way.
+20261234, openings_levels.txt 320 20261235, openings_tournament.txt 240 20261236,
+openings_delivered.txt 400 20261237 and openings_quirkafleeg.txt 700 20261238 in the same way.
 A set that exists is never written again: results refer to its lines by number.
 
 Stockfish only rejects lopsided positions; no book or database is used. Output
