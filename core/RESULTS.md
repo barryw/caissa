@@ -2,11 +2,13 @@
 
 ## Summary, 2026-12-26
 
-The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first two rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
-The core and Colossus Chess 4.0 ran in simulators that count cycles, nothing on a real C64; the screen's cycles are counted for neither side. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
+The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first four rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
+The core and Colossus Chess 4.0 ran in simulators that count cycles, Quirkafleeg in VICE, nothing on a real C64; the screen's cycles are counted for neither side. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the matches against Quirkafleeg and the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
 
 | Result | Image | To be said beside it |
 |---|---|---|
+| **62.4%** (57.9% to 66.9%) against Quirkafleeg C64 1.4.0 at 15 s a move, 400 games, +88 Elo | `ef9447991953...`, **delivered** | With uneven time, a rule of the host. The core used 3.4% less time a move. No books, no thinking on the other's time. A first match, 60.9%, used 0.3% more time than Quirkafleeg, so it does not count and was played again |
+| **67.0%** (61.6% to 72.4%) against Quirkafleeg at its tournament level, about 3 minutes a move, 200 games, +123 Elo | `ef9447991953...`, **delivered** | As above, 1.7% less time a move **in the mean only: Quirkafleeg was bound by its clock and the core by none**. In 55 games the core would have overstepped that clock; with all of these lost it would be 59.5% (53.3% to 65.7%) |
 | **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...`, **delivered** | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
 | **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
 | **93.6%** (91.4% to 95.9%) against Colossus at its default level, 400 games, 14 million cycles a move | `c3615ad85c58...`, older, with the older evaluation `net8` | Equal time by the rule: the core used 8.4% less. Without what is counted for one side only it used 1.2% to 3.1% **more**. Colossus's book and its thinking on our time were off. 270 of the 400 games were decided by material; 3 of those are draws by Stockfish |
@@ -3223,3 +3225,51 @@ The first trial was begun twice. In the first attempt one of its games could not
 | 361 to 372 | 0.942 | +13 =6 -5 | 175,245,219 | 178,262,950 | **0.929** |
 
 **So match B is played with SHARE 0.929, U = 164,753,171.** Two earlier starts of the first trial were stopped by us before a pair was scored, one for the fault with F2 and one because another job needed the machine; they gave no numbers. The same margin of 3% was too small in match A, and it is not changed for match B: the rule stands as written.
+
+## 2026-12-26: the delivered core against Quirkafleeg C64 1.4.0: 62.4% at 15 s a move, 67.0% at its tournament level
+
+By the rules of the entry before. Both matches are valid and at equal time by those rules, and in both the whole interval is over 50%: **the delivered core, with uneven time, is stronger than Quirkafleeg at both levels, in the mean time a move.** Match A is the second one; the first was 0.3% over their time and is in the table too.
+
+| | Openings, SHARE | W | D | L | Score | 95%, by pairs | Elo | As White | As Black |
+|---|---|---|---|---|---|---|---|---|---|
+| **A**, 15 s a move | 373 to 572, 0.830 | 233 | 33 | 134 | **62.4%** | 57.9% to 66.9% | +88 (+55 to +122) | 118-13-69 | 115-20-65 |
+| **B**, 40 moves in 2 h, then 20 an hour | 215 to 314, 0.929 | 114 | 40 | 46 | **67.0%** | 61.6% to 72.4% | +123 (+82 to +168) | 57-24-19 | 57-16-27 |
+| A, first time, **not at equal time** | 0 to 199, 0.859 | 220 | 47 | 133 | 60.9% | 56.4% to 65.4% | +77 (+45 to +110) | 109-25-66 | 111-22-67 |
+
+| Cycles a move | Moves | Mean | in seconds | Median | Most | In all |
+|---|---|---|---|---|---|---|
+| A: core | 24,288 | 12,817,829 | 13.01 | 11,515,350 | 23,158,936 | 311,319,437,355 |
+| A: Quirkafleeg | 24,237 | 13,265,848 | 13.46 | 11,894,786 | 32,563,938 | 321,524,356,601 |
+| B: core | 13,475 | 175,035,062 | 177.66 | 164,641,288 | 329,422,970 | 2,358,597,458,356 |
+| B: Quirkafleeg | 13,441 | 178,126,260 | 180.79 | 156,498,114 | 793,111,883 | 2,394,195,057,667 |
+
+The core used 3.4% less time a move in A and 1.7% less in B.
+
+| How the games ended | Mate | Threefold | Bare material | Fifty moves | 300 half-moves | Stalemate |
+|---|---|---|---|---|---|---|
+| A | 367 | 12 | 11 | 6 | 3 | 1 |
+| B | 160 | 21 | 8 | 6 | 4 | 1 |
+
+**What is unequal, and what belongs beside the numbers:**
+
+- **In match B Quirkafleeg had a clock and the core had none.** The rules fixed only the mean time over the match. Held to the same clock, 2 hours for 40 moves and an hour for each 20 more, **the core would have overstepped it in 55 of the 200 games**, in 29 of them by move 40, and Quirkafleeg in none. Our rule for uneven time takes up to twice the usual time in trouble and does not look at what is left. The core scored 15 points in those 55 games, 27%, and 82% in the others. With all 55 counted as lost, match B would be 59.5% (53.3% to 65.7%), +67 Elo (+23 to +113). This was worked out after play and is not the result by the rules, but **67.0% is not a result under tournament clocks.** A host that plays on a clock needs a rule that watches it; none was measured here.
+- **Uneven time is the host's rule, not in the core.** In A a move of the core may take 23 million cycles, in B 330 million (334 s); Quirkafleeg's longest took 33 million and 793 million.
+- Quirkafleeg's cycles are the time that its screen is off. The 0.14 s a move around that are not charged to it; that is 1% at 15 s, in its favour.
+- Quirkafleeg ran in VICE, the core in `core_sim`, both counting cycles of a PAL C64 with the screen off; nothing ran on a real C64.
+- Neither side had its book or thought on the other's time. Quirkafleeg has both and plays with them as delivered, so this is not the program with the settings it starts with.
+- An Elo difference to Quirkafleeg is no rating. Its author's results against Colossus and LEO were not tested.
+
+**Depth and nodes**: the core completed 4.78 plies and 3,678 nodes a move in the mean in A, 7.43 and 48,705 in B. Quirkafleeg shows no depth while its screen is off, so its depth is not known.
+
+**Faults**: none in the 1,000 games. No opening replaced, no illegal move, crash or hang, no game that had to be set up again; its board was ours at every search and after every move. Our move had to be typed again 307, 306 and 160 times (first A, A, B), which costs neither side time.
+**Its word on the end of a game** was python-chess's in all 1,000, but for two kinds: games at 300 half-moves, a limit that is ours, and three games with a bishop each on squares of one colour, which are drawn for python-chess and which it plays on, as its README says.
+**Its own clock** charged 328,933 s in A and 2,431,292 s in B, against 326,339 and 2,430,043 s by the cycles; it never ran out, and had at least 89 s left in B.
+
+**Checks**: wins, draws and losses counted again from the PGN files, the same; all games of each match are distinct; every mate in the PGN is one. `core.bin` `ef9447991953...`, `core_sim` `5b3cc9fd2bc4...`, the program's file MD5 `11171eef80f3...` before and after.
+
+All on `beast`, 12 workers at `nice` 19: 53 minutes for the first A, 50 for A, 3 hours 40 for B. While the driver was tried out, before the trials, some games ran at a higher priority than `nice` 19, because the shells there start at -5.
+
+Files, not in the repository, under `core/build/quirkafleeg/`: `match-a/` (the first), `match-a2/`, `match-b/`, the trials, each with `games.pgn` and `result.json`; `checks/` and `scripts/`.
+
+    python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.830 quirkafleeg:15 --openings core/match/openings_quirkafleeg.txt --offset 373 --count 200 --workers 12 --play-on --out DIR
+    python3 core/match/run_match.py asm:IMAGE:177344640:uneven:0.929 quirkafleeg:tournament --openings core/match/openings_quirkafleeg.txt --offset 215 --count 100 --workers 12 --play-on --out DIR
