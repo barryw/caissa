@@ -3193,3 +3193,15 @@ Quirkafleeg (Anders Strange, 2026, freeware) is a new chess program for an unexp
 
     python3 core/match/run_match.py asm:IMAGE:14000000:uneven:SHARE quirkafleeg:15 --openings core/match/openings_quirkafleeg.txt --offset 0 --count 200 --workers 12 --play-on --out DIR
     python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE quirkafleeg:tournament --openings core/match/openings_quirkafleeg.txt --offset 215 --count 100 --workers 12 --play-on --out DIR
+
+**Trials at 15 s a move, and SHARE for match A** (before any counted game; no crash, illegal move or fault but the one named):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | Quirkafleeg's, X | s x 0.97 x X / m |
+|---|---|---|---|---|---|
+| 325 to 336 | 0.897 | +13 =6 -5 | 13,617,303 | 13,191,433 | 0.842, 6.0% less, so once again |
+| 349 to 360 | 0.842 | +16 =2 -6 | 12,756,479 | 13,420,905 | **0.859** |
+
+**So match A is played with SHARE 0.859, U = 12,026,000.**
+
+The first trial was begun twice. In the first attempt one of its games could not begin: on the busy machine F2 (book off) reached the program as F1, and it played a move from its book. The driver saw a board that was not that of a new game, reported it, and the runner made the trial void. The fault is ours; SHIFT is now held before F1 (`3708472`), and a fault before a game begins starts VICE again and is logged. The attempt's scores, +13 =5 -4, are not used.
+`beast` has other work of its own; all is played there with 12 workers at `nice` 19. Cycles do not depend on the load.
