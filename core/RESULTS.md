@@ -3341,7 +3341,8 @@ The named seconds are the most that a move takes; it often stops before. Nearest
 
 **Equal time**: our mean cycles a move over the match are at most Chess XL's. If they are over, the match is reported as not at equal time, with both numbers, and is played once more with less time on the openings kept for that, with SHARE = 0.95 / k of the match itself. That is the only ground for playing a match again. The runner compares the totals; they are given too.
 
-**End of a game**: `--play-on`, no rule on material. Mate, stalemate, threefold repetition, fifty moves, bare material, or a draw at 300 half-moves, by python-chess. What Chess XL says of the end is recorded and compared.
+**End of a game**: `--play-on`, no rule on material. Mate, stalemate, threefold repetition, fifty moves, bare material, or **a draw at 254 half-moves**, by python-chess. What Chess XL says of the end is recorded and compared.
+The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, whatever the position, and plays no more (seen in the first trial, and in four games of the match against Quirkafleeg that were typed into it). In the other matches it was 300. How many games end so, and with what on the board, is reported.
 
 **Faults**: a game without a usable move of Chess XL is void in the runner, which replaces its opening, both games, by the next spare one; over 5% replaced and the match is void. Every such game is reported and played again. If the fault is the driver's, it is mended before counting goes on, and all is counted that was valid. If it is Chess XL's (a hang, an illegal move, a draw that is none), the score is given both ways: without the opening, and with that game as its loss. An illegal move or a crash of our core counts as a loss and makes the match invalid as evidence.
 
@@ -3351,3 +3352,5 @@ The named seconds are the most that a move takes; it often stops before. Nearest
 
     python3 core/match/run_match.py asm:IMAGE:17000000:uneven:SHARE chessxl:20 --openings core/match/openings_chessxl.txt --offset 0 --count 200 --workers N --play-on --out DIR
     python3 core/match/run_match.py asm:IMAGE:147000000:uneven:SHARE chessxl:180 --openings core/match/openings_chessxl.txt --offset 215 --count 100 --workers N --play-on --out DIR
+
+**The first trial was begun twice.** Its first attempt (openings 650 and 651, SHARE 0.897, 1 game drawn and 1 lost in the pair that was finished) was made void by the runner when Chess XL said DRAW after 254 half-moves. That was no fault of its, but a rule that we did not know; the rule above was changed for it, before any counted game. The attempt's scores are not used.

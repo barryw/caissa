@@ -100,6 +100,11 @@ def test_300_half_moves_is_a_draw(monkeypatch):
         monkeypatch.setattr(chess.Board, name, lambda *a: False)
     game = play_game(Random(), Random(), [])
     assert (game["result"], game["reason"], game["plies"]) == ("1/2-1/2", "300 half-moves", 300)
+    short = Random()
+    short.max_plies = 254           # a program that ends its games there
+    for sides in ((Random(), short), (short, Random())):
+        game = play_game(*sides, [])
+        assert (game["result"], game["reason"], game["plies"]) == ("1/2-1/2", "254 half-moves", 254)
 
 
 def test_threefold_and_fifty_move_draws():

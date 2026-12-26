@@ -18,6 +18,7 @@ import chess
 
 from c64program import ProgramFault, x64sc
 from chessxl import LEVELS as CHESSXL_LEVELS
+from chessxl import MAX_PLIES as CHESSXL_PLIES
 from chessxl import PRG as CHESSXL_PRG
 from chessxl import ChessXLGame
 from chessxl import require_files as require_chessxl
@@ -36,6 +37,7 @@ CORE = Path(__file__).resolve().parents[1]
 SRC = CORE.parent / "src"
 BUILD = CORE / "build"
 OLD_DEPTH = 6           # no effect: cref searches to depth 64 when given a node budget
+MAX_PLIES = 300         # a longer game is a draw
 MOVE_TIMEOUT = 600      # seconds; a hung engine counts as crashed
 # $B468..$B46F time control for colossus:long. The default level has 10 in
 # $B469/$B46E (about 14M cycles a move); 45 gives a median of about 54M.
@@ -58,6 +60,7 @@ class Engine:
     void_errors: tuple[type[Exception], ...] = ()  # voids the game, no loss
     unit = "nodes"
     timeout = MOVE_TIMEOUT
+    max_plies = MAX_PLIES
     binary: str | Path | None = None    # the file that plays, if it is one
     runner: str | Path | None = None    # the program that runs it and counts, if that is another
     predicts = False    # thinks on the opponent's time: has to be told how long that was
@@ -157,6 +160,8 @@ class ProgramEngine(Engine):
             raise ValueError(f"no such level of {name}: {level}")
         require()
         self.level, self.runner = level, x64sc()
+        if name == "chessxl":
+            self.max_plies = CHESSXL_PLIES
         book = "its book, which cannot be switched off" if name == "chessxl" else "book off"
         sound = "" if name == "chessxl" else ", sound off"
         self.settings = f"{title}, {levels[level][0]}, {book}, pondering off{more}{sound}"

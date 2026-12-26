@@ -44,6 +44,7 @@ MENU, CELLS, PICTURE, VIC = 0xC000, 0xD000, 0xE000, 0xD000   # the text, the col
 PANEL = 26                              # its first column
 TURN, LAST, STATUS, DEPTH = 6, 8, 13, 15        # rows
 DRAWN = [PICTURE + row * 320 + PANEL * 8 for row in (STATUS, DEPTH)]    # written last in a letter
+MAX_PLIES = 254                         # then it says DRAW, whatever the position
 OVER = ("CHECKMATE", "STALEMATE", "DRAW")
 TO_MOVE = {chess.WHITE: "WHITE TO MOVE", chess.BLACK: "BLACK TO MOVE"}
 WHITE_INK = 1
@@ -290,9 +291,10 @@ class ChessXLGame(ProgramGame):
     def _agree(self, move: chess.Move, look: Look) -> None:
         """What it says of its move and of the end is so. A draw that it does not see is no fault."""
         board, says = self.board, look.status
+        drawn = (board.is_repetition(3) or board.is_fifty_moves() or board.is_insufficient_material()
+                 or len(board.move_stack) >= MAX_PLIES)
         if look.last != f"LAST {move.uci()}" or says.startswith("CHECKMATE") != board.is_checkmate() \
-                or says.startswith("STALEMATE") != board.is_stalemate() or says.startswith("DRAW") and not (
-                    board.is_repetition(3) or board.is_fifty_moves() or board.is_insufficient_material()):
+                or says.startswith("STALEMATE") != board.is_stalemate() or says.startswith("DRAW") and not drawn:
             self._fail(f"it says {says}, {look.last} for {move.uci()}", look)
 
     def end(self, uci: str) -> None:

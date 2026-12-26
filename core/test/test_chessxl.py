@@ -380,6 +380,13 @@ def test_the_end_that_it_tells_is_compared():
     assert g.reply()[0].uci() == "f6g8" and g.log[-1].endswith("says DRAW")
 
 
+def test_it_ends_a_game_after_254_half_moves(monkeypatch):
+    monkeypatch.setattr(chessxl, "MAX_PLIES", 3)
+    g = game("e2e4 e7e5", "g1f3")
+    g.vice.spoil = lambda: setattr(g.vice, "says", "DRAW")
+    assert g.reply()[0].uci() == "g1f3" and g.log[-1].endswith("says DRAW")
+
+
 def test_a_last_move_on_its_panel_that_is_another_is_a_fault():
     g = game("e2e4 e7e5", "g1f3")
     g.vice.spoil = lambda: setattr(g.vice, "last", "LAST g1h3")
@@ -392,7 +399,7 @@ def test_what_it_says_of_the_end_is_logged(monkeypatch):
     monkeypatch.setattr(engines, "x64sc", lambda: "x64sc")
     monkeypatch.setattr(engines, "ChessXLGame", lambda opening, level: game(" ".join(opening), "b8c6 g8f6", level))
     e = engines.make_engine("chessxl:20")
-    assert "4 (20 SEC)" in e.settings and "book, which cannot be switched off" in e.settings
+    assert e.max_plies == 254 and "4 (20 SEC)" in e.settings and "book, which cannot be switched off" in e.settings
     played = play_game(Fake("d1h5 b8c6 f1c4 g8f6 h5f7".split()), e, "e2e4 e7e5".split())
     assert (played["result"], played["reason"]) == ("1-0", "checkmate")
     assert played["black_answers"][-1] == "end says CHECKMATE" and len(played["black_costs"]) == 2
