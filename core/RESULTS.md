@@ -2894,6 +2894,8 @@ Level 4 is 1922.9 (error 25.9), level 5 is 2203.7 (error 25.3) and draws its mov
 - The time a move belongs in every sentence with this rating: "about N at 3 minutes a move on a C64".
 - The makers' errors and their +- 100 to the CCRL list are in no interval. No FIDE rating and no rating among people.
 
+**The trial**, 24 games against level 4 in 15 minutes, no fault: the mean of a move is 168,647,613 cycles, 95.1% of 177,344,640, the most 318,053,122. **So SHARE stays 0.897 by the rule above**: 159,078,142 cycles as a rule, 318,156,284 at most. +16 =3 -5, not counted. Stockfish at 1,597 nodes/ms, never late. A pair takes about 10 minutes of a worker, so a match about 95 minutes and both a little over 3 hours (estimated).
+
 ## 2026-12-26: the finished core against whole levels: between about 1780 and 1890 at 14M cycles a move, 2000 not shown
 
 By the rules of "the finished core against whole levels of Stockfish", with SHARE 0.866. Each match once, on `beast`, 49 and 51 minutes, 200 distinct games each. Both valid: no crash, illegal move or void, Stockfish never late on its clock.
