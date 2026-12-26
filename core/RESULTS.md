@@ -3274,3 +3274,16 @@ The margin is 5% and not 3%: against Quirkafleeg k changed from one trial to the
 | 662 to 673 | 0.865 | +14 =2 -8 | 13,641,489 | 13,652,691 | 1.1551 |
 
 0.95 / 1.12605 = 0.8436. **So match A is played with SHARE 0.843, U = 11,802,000.** The runner marks the second trial as not at equal time because it compares the totals (we made four moves more, 0.16% more cycles in all); the rule here is the mean. Expected duration of match A, from the trials: 100 to 120 minutes with 12 workers, as the first trial for match B runs beside it with 6.
+
+**Match A, 15 s a move: the core scored 67.9% against LEO VIII.1, +248 =47 -105** (openings 0 to 199, SHARE 0.843, 400 games, 122 minutes on `sob`; 95% by pairs 63.6% to 72.2%; +130 Elo, +97 to +166). The whole interval is over 50% and our mean time is under LEO's: **at this level the core is stronger**.
+
+| Match A | Moves | Cycles in all | Mean | Median | Most |
+|---|---|---|---|---|---|
+| core | 25,401 | 326,263,042,480 | 12,844,496 | 11,695,894 | 23,513,950 |
+| LEO | 25,334 | 346,138,896,355 | 13,663,018 | 13,534,984 | 31,528,886 |
+
+- We used 6.0% less time a move. k was 1.1152, within 1% of the mean of the trials.
+- As White 125-18-57, as Black 123-29-48 (wins, draws, losses). 353 games ended by mate, 21 by threefold, 13 by fifty moves, 5 by bare material, 5 at 300 half-moves, 3 by stalemate.
+- No fault, no opening replaced, no illegal move or crash; 400 distinct games; four of our moves had to be typed again. What LEO said of the end agreed with python-chess each time that it spoke.
+- LEO's depth, from its panel: 4.4 in the mean, median 4 (0 is counted where it showed none).
+- Unequal: LEO thinks with its screen on, about 5.5% of its cycles, as said above; our time is spread unevenly by the host and not by the core.
