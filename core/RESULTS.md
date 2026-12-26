@@ -2893,3 +2893,26 @@ Level 4 is 1922.9 (error 25.9), level 5 is 2203.7 (error 25.3) and draws its mov
 - **"2000" is claimed only if the lower end of the 95% interval is at least 2000.** If only the middle is, it reads "about N, 2000 not shown". If the levels disagree, it is claimed only if the lower of the two levels alone has it at the lower end of its own interval as well.
 - The time a move belongs in every sentence with this rating: "about N at 3 minutes a move on a C64".
 - The makers' errors and their +- 100 to the CCRL list are in no interval. No FIDE rating and no rating among people.
+
+## 2026-12-26: the finished core against whole levels: between about 1780 and 1890 at 14M cycles a move, 2000 not shown
+
+By the rules of "the finished core against whole levels of Stockfish", with SHARE 0.866. Each match once, on `beast`, 49 and 51 minutes, 200 distinct games each. Both valid: no crash, illegal move or void, Stockfish never late on its clock.
+
+| | W | D | L | Score | 95%, by pairs | As White | As Black | From this level alone |
+|---|---|---|---|---|---|---|---|---|
+| level 3 (1742.3) | 107 | 8 | 85 | 55.5% | 48.9% to 62.1% | 52-5-43 | 55-3-42 | 1781 (1734 to 1828) |
+| level 4 (1922.9) | 86 | 9 | 105 | 45.2% | 39.1% to 51.4% | 46-6-48 | 40-3-57 | 1890 (1846 to 1933) |
+
+**Both levels together: 1835, 95% 1802 to 1869, but they disagree (p = 0.001).** So by the rule the result is the range: **between about 1780 and 1890 on the scale of Stockfish's levels, as its makers measured them, at 14M cycles a move**, and the interval of the common number understates the doubt. **2000 is not shown at this time a move**: neither level alone reaches it, even at the upper end. The makers' errors of 26 to 28 a level, and their +- 100 to the CCRL list, come on top.
+
+| | Cycles a move: mean | median | most | Nodes, depth, means | Stockfish: nodes/ms, s a game | Load, median |
+|---|---|---|---|---|---|---|
+| level 3 | 13,942,765 | 12,024,670 | 24,152,554 | 3,950, 4.71 | 1,395, 160 | 12.4 |
+| level 4 | **14,044,825** | 12,024,682 | 24,158,411 | 4,018, 5.03 | 1,426, 167 | 12.3 |
+
+- **Match 2 went over the 14,000,000 by 0.3%.** By the rule it is a result at 14.04M a move and not at 14M. The two matches together have 13,997,279. The margin taken from the trial was too small; 0.3% of time is worth no Elo that these matches could show.
+- **How the games ended**: 383 of 400 by mate, 8 at 300 half-moves, 5 by bare material, 3 by threefold, 1 by stalemate. No side had a win by a rule on material. Six of the eight at 300 half-moves have no pawn or one pawn left.
+- The rating with the material rule and the older image, read by the same measured levels, was 1833. This one has uneven time and no such rule, so the two are not a comparison of the engines.
+- The levels disagree in the same direction as before: the core loses fewer points from level 3 to level 4 than the scale says.
+
+    python3 core/match/rating.py core/build/rating/lev-core-3 core/build/rating/lev-core-4
