@@ -28,8 +28,10 @@ def frame(square):
     return 0x20 + 24 * chess.square_file(square), 0xDA - 24 * chess.square_rank(square)
 
 
-def draw(board, status="YOUR MOVE", depth="", last="", lit=True, cursor=chess.E2, picked=None, menu=None, turn=None):
+def draw(board, status="YOUR MOVE", depth="", last="", lit=True, cursor=chess.E2, picked=None, menu=None, turn=None,
+         turned=False):
     """Its screen: the menu, or rows of text and 3 x 3 cells for a square."""
+    seen = (lambda square: 63 - square) if turned else (lambda square: square)
     text, cells, picture, vic = bytearray(b" " * 1000), bytearray(b"\x0c" * 1000), bytearray(8000), bytearray(47)
     vic[0x11] = 0x0B | 0x10 * lit | 0x20 * (menu is None)
     for row, line in enumerate(menu or []):
@@ -38,7 +40,11 @@ def draw(board, status="YOUR MOVE", depth="", last="", lit=True, cursor=chess.E2
         for n, letter in enumerate(line):
             at = 8 * (40 * row + 26 + n)
             picture[at:at + 8] = ROM[8 * code(letter):8 * code(letter) + 8]
-    for square, piece in board.piece_map().items():
+    for rank in range(8):
+        at = 8 * (40 * (1 + 3 * rank) + 0)
+        label = str(rank + 1 if turned else 8 - rank)
+        picture[at:at + 8] = ROM[8 * code(label):8 * code(label) + 8]
+    for square, piece in ((seen(square), piece) for square, piece in board.piece_map().items()):
         at = (7 - square // 8) * 120 + 1 + 3 * (square % 8)
         for n in range(9):
             cell = at + n // 3 * 40 + n % 3
@@ -47,7 +53,7 @@ def draw(board, status="YOUR MOVE", depth="", last="", lit=True, cursor=chess.E2
     for number, square in ((0, cursor), (1, picked)):
         if square is not None:
             vic[0x15] |= 1 << number
-            vic[2 * number:2 * number + 2] = frame(square)
+            vic[2 * number:2 * number + 2] = frame(seen(square))
     return Look(bytes(text), bytes(cells), bytes(picture), bytes(vic), LETTERS)
 
 
@@ -62,6 +68,7 @@ class FakeVice:
     bright = False              # it does not darken the screen
     book: tuple[str, ...] = ()  # moves that come from its book
     says = None                 # instead of what is so
+    turned = False              # Black is at the bottom
     memory: list[str] = []      # what its menu says of an REU
 
     def __init__(self):
@@ -102,6 +109,8 @@ class FakeVice:
     def key_in_editor(self, name):
         file, rank = chess.square_file(self.cursor), chess.square_rank(self.cursor)
         if name in ("Left", "Right", "Up", "Down"):
+            if self.turned:                         # they go by the screen
+                name = {"Left": "Right", "Right": "Left", "Up": "Down", "Down": "Up"}[name]
             file += (name == "Right") - (name == "Left")
             rank += (name == "Up") - (name == "Down")
             self.cursor = chess.square(file % 8, rank % 8)
@@ -114,6 +123,7 @@ class FakeVice:
             self.board.turn = not self.board.turn
         elif name == "p":
             self.screen, self.last = "game", ""
+            self.turned = self.plays == chess.WHITE     # the side that it does not play is at the bottom
             if self.plays == self.board.turn:       # it goes on with the side that it had
                 self.think()
 
@@ -219,13 +229,13 @@ class FakeVice:
             return draw(board, menu=[f"     PLAY AS ......  {SIDES[self.side]}", f"     LEVEL ........ {LEVELS[self.level]}",
                                      f"     PONDER .......  {'ON' if self.ponder else 'OFF'}", *self.memory])
         if self.screen == "editor":
-            return draw(board, EDITOR, cursor=self.cursor)
+            return draw(board, EDITOR, cursor=self.cursor, turned=self.turned)
         if self.now:
             status, depth, lit, board = self.now
-            return draw(board, status, depth, self.last, lit, self.cursor, self.picked)
+            return draw(board, status, depth, self.last, lit, self.cursor, self.picked, turned=self.turned)
         status = self.says or ("CHECKMATE" if board.is_checkmate() else "STALEMATE" if board.is_stalemate() else
                                "DRAW" if board.is_repetition(3) else "YOUR MOVE")
-        return draw(board, status, "", self.last, True, self.cursor, self.picked)
+        return draw(board, status, "", self.last, True, self.cursor, self.picked, turned=self.turned)
 
 
 @pytest.fixture(autouse=True)
@@ -362,6 +372,22 @@ def test_after_its_editor_it_goes_on_with_the_side_that_it_had(ours, line, repli
     g.push("g1f3" if g.board.turn else "g8f6")
     assert g.reply()[0].uci() == replies.split()[2]
     assert g.vice.board.board_fen() == g.board.board_fen()
+
+
+def test_its_board_may_be_turned():
+    board = chess.Board("r3k2r/8/8/3qQ3/8/8/8/R3K1NR w KQkq - 0 1")
+    look = draw(board, cursor=chess.B7, turned=True)
+    assert chessxl.Pieces(draw(chess.Board())).read(look) == board.board_fen() and look.sprite(0) == chess.B7
+
+
+def test_two_promotions_that_it_does_not_offer_with_the_core_as_black():
+    """After the first its board is turned, in the game and in its editor."""
+    g = game("b1c3 a7a5 b2b4 a5b4 a2a3 b4a3 c1b2 a3b2 g2g4 h7h5 h2h3 h5g4 d2d3 g4h3 f2f3 h3h2", "a1a2 e2e3 e3e4")
+    g.reply()
+    g.push("h2g1r")
+    assert g.reply()[0].uci() == "e2e3" and g.vice.turned
+    g.push("b2b1b")
+    assert g.reply()[0].uci() == "e3e4" and sum(line.startswith("set up") for line in g.log) == 2
 
 
 def test_a_lost_key_is_counted():
@@ -528,6 +554,28 @@ def test_the_real_program(monkeypatch):
         time.sleep(1)
         with pytest.raises((ChessXLFault, OSError)):
             g.vice.look()
+    finally:
+        g.close()
+
+
+def test_the_real_program_turns_its_board(monkeypatch):
+    """The core as Black takes a rook, twice: the second time its board is turned in its editor too."""
+    try:
+        chessxl.require_files()
+    except ChessXLMissing as missing:
+        pytest.skip(str(missing))
+    monkeypatch.setattr(ChessXLGame, "hold", 0.04)      # not the fakes'
+    monkeypatch.setattr(ChessXLGame, "patience", 20)
+    g = ChessXLGame("b1c3 a7a5 b2b4 a5b4 a2a3 b4a3 c1b2 a3b2 g2g4 h7h5 h2h3 h5g4 d2d3 g4h3 f2f3 h3h2".split(), "10")
+    try:
+        g.reply()
+        for _ in range(2):
+            g.push(next(m.uci() for m in g.board.legal_moves if m.promotion == chess.ROOK))
+            g.reply()
+        g.push(next(iter(g.board.legal_moves)).uci())       # and a move is typed on the turned board
+        g.reply()
+        g.vice.wake()
+        assert g.vice.look().turned and g.pieces.read(g.vice.look()) == g.board.board_fen()
     finally:
         g.close()
 

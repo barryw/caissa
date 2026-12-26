@@ -95,6 +95,11 @@ class Look:
     def last(self) -> str:
         return self.row(LAST)
 
+    @property
+    def turned(self) -> bool:
+        """Black is at the bottom: so after its editor, if it plays White."""
+        return self.row(1, 0)[:1] == "1"
+
     def setting(self, name: str) -> str:
         found = re.search(rf" {name} \.+ (.{{12}})", "".join(map(letter, self.text))) if self.in_menu else None
         return found[1].strip() if found else ""
@@ -105,13 +110,16 @@ class Look:
         if not self.vic[0x15] >> number & 1:
             return None
         (file, dx), (rank, dy) = divmod(x - 0x20, 24), divmod(0xDA - y, 24)
-        return chess.square(file, rank) if not dx and not dy and 0 <= file < 8 and 0 <= rank < 8 else None
+        if dx or dy or not 0 <= file < 8 or not 0 <= rank < 8:
+            return None
+        return chess.square(file, rank) ^ 63 * self.turned
 
     def glyphs(self) -> dict[int, tuple[bytes, int]]:
         """For each square its dots, and the colour of those."""
-        found = {}
+        found, turned = {}, self.turned
         for square in chess.SQUARES:
-            at = (7 - chess.square_rank(square)) * 120 + 1 + 3 * chess.square_file(square)
+            seen = square ^ 63 * turned
+            at = (7 - chess.square_rank(seen)) * 120 + 1 + 3 * chess.square_file(seen)
             found[square] = (b"".join(self.picture[8 * (at + n):8 * (at + n) + 24] for n in (0, 40, 80)),
                              self.cells[at + 41] >> 4)
         return found
@@ -250,7 +258,7 @@ class ChessXLGame(ProgramGame):
                     if not (off := there(square) - there(look.sprite(0))):
                         break
                     at = look.sprite(0)
-                    self.vice.tap(way[off > 0], hold=self.hold)
+                    self.vice.tap(way[(off > 0) != look.turned], hold=self.hold)
                     self._sees(lambda look: look.sprite(0) not in (None, at))
             piece = after.piece_at(square)
             self._press(f"{piece} on {chess.square_name(square)}", lambda look: look.sprite(0) == square
