@@ -2,7 +2,7 @@
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
 model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE] | stockfish:ELO[:SECONDS+INCREMENT] |
-stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament
+stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament | leo:15 | leo:tournament
 """
 from __future__ import annotations
 
@@ -15,10 +15,15 @@ from pathlib import Path
 
 import chess
 
+from c64program import ProgramFault, x64sc
 from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
+from leo import LEVELS as LEO_LEVELS
+from leo import PRG as LEO_PRG
+from leo import LeoGame
+from leo import require_files as require_leo
 from make_openings import STOCKFISH
 from match_fast import FASTCOLOSSUS     # colossus.py puts its folder on the path
-from quirkafleeg import LEVELS, PRG, QuirkafleegFault, QuirkafleegGame, x64sc
+from quirkafleeg import LEVELS, PRG, QuirkafleegGame
 from quirkafleeg import require_files as require_quirkafleeg
 
 CORE = Path(__file__).resolve().parents[1]
@@ -128,25 +133,30 @@ class ColossusEngine(Engine):
             self.game = None
 
 
-class QuirkafleegEngine(Engine):
-    """The released program in VICE. Cost is cycles, see quirkafleeg.py; a new VICE for each game."""
+class ProgramEngine(Engine):
+    """A released C64 program in VICE. Cost is cycles, see quirkafleeg.py and leo.py; a new VICE for each game."""
 
-    void_errors = (QuirkafleegFault, OSError)
+    void_errors = (ProgramFault, OSError)
     unit = "cycles"
 
-    def __init__(self, level: str) -> None:
-        if level not in LEVELS:
-            raise ValueError(f"no such level of Quirkafleeg: {level}")
-        require_quirkafleeg()
-        self.level, self.binary, self.runner = level, PRG, x64sc()
-        self.settings = f"Quirkafleeg C64 1.4.0, {LEVELS[level][0]}, book off, pondering off, screen off, sound off"
+    def __init__(self, name: str, level: str) -> None:
+        # Looked up here, not in a table of the module: the tests replace them.
+        levels, require, self.binary, self.play, title, more = {
+            "quirkafleeg": (LEVELS, require_quirkafleeg, PRG, QuirkafleegGame, "Quirkafleeg C64 1.4.0", ", screen off"),
+            "leo": (LEO_LEVELS, require_leo, LEO_PRG, LeoGame, "CalcSim Chess C64 2026.9, LEO VIII.1 NN8", ""),
+        }[name]
+        if level not in levels:
+            raise ValueError(f"no such level of {name}: {level}")
+        require()
+        self.level, self.runner = level, x64sc()
+        self.settings = f"{title}, {levels[level][0]}, book off, pondering off{more}, sound off"
         self.game, self._retypes = None, 0
 
     def new_game(self, opening, fen=None):
         if fen:
-            raise ValueError("Quirkafleeg can only start from the initial position")
+            raise ValueError("a C64 program can only start from the initial position")
         self.close()
-        self.game = QuirkafleegGame(opening, self.level)
+        self.game = self.play(opening, self.level)
 
     @property
     def board(self):
@@ -407,6 +417,6 @@ def make_engine(spec: str) -> Engine:
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
         return StockfishEngine(strength, float(seconds), float(increment))
-    if kind == "quirkafleeg":
-        return QuirkafleegEngine(rest)
+    if kind in ("quirkafleeg", "leo"):
+        return ProgramEngine(kind, rest)
     raise ValueError(f"unknown engine spec {spec!r}")

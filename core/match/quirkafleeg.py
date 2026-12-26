@@ -16,22 +16,19 @@ the repository: core/build/quirkafleeg/quirkafleeg-c64-v1.4.0.prg or QUIRKAFLEEG
 """
 from __future__ import annotations
 
-import ctypes
-import hashlib
 import os
 import re
-import shutil
-import signal
-import socket
-import subprocess
-import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 import chess
 
-CPU_HZ = 985_248
+import c64program
+from c64program import CPU_HZ, START, ProgramGame
+from c64program import ProgramFault as QuirkafleegFault
+from c64program import ProgramMissing as QuirkafleegMissing
+
 PRG = Path(os.environ.get("QUIRKAFLEEG") or
            Path(__file__).resolve().parents[1] / "build/quirkafleeg/quirkafleeg-c64-v1.4.0.prg")
 PRG_MD5 = "11171eef80f3c6588fdbd0b3935dc770"
@@ -39,32 +36,12 @@ PRG_MD5 = "11171eef80f3c6588fdbd0b3935dc770"
 LEVELS = {"15": ("15 s per move", 300), "tournament": ("40/2h + 20/1h", 7200)}
 BLUE = 6                                # the border when the screen will be off, until the first search
 OVER = ("CHECKMATE", "STALEMATE", "DRAW", "TIME")
-HOLD = 0.03                             # seconds that a key is held, and then not
-PATIENCE = 20                           # seconds for anything that is no search
-START = chess.Board().board_fen()
 PANEL = 25                              # its first column
 STATUS, SCORE, SWITCHES, LEVEL, BOOK = 6, 7, 15, 16, 17      # rows
 
 
-class QuirkafleegFault(Exception):
-    """It gave no usable move, or the driver failed: the text has the screen, to see who did."""
-
-
-class QuirkafleegMissing(Exception):
-    """It cannot run here, which must stop a match."""
-
-
-def x64sc() -> str | None:
-    return shutil.which(os.environ.get("X64SC") or "x64sc")
-
-
 def require_files() -> None:
-    missing = [name for name, there in (("x64sc", x64sc()), ("Xvfb", shutil.which("Xvfb")),
-                                        (str(PRG), PRG.is_file())) if not there]
-    if missing:
-        raise QuirkafleegMissing("Quirkafleeg cannot run, missing: " + ", ".join(missing))
-    if hashlib.md5(PRG.read_bytes()).hexdigest() != PRG_MD5:
-        raise QuirkafleegMissing(f"{PRG} is not version 1.4.0")
+    c64program.require_files("Quirkafleeg", "1.4.0", PRG, PRG_MD5)
 
 
 @dataclass
@@ -136,219 +113,18 @@ class Pieces:
         return board.board_fen()
 
 
-class Vice:
-    """x64sc in warp on a display of its own, with keys through X and all else through its monitor.
-    The C64 stands still from each command to the next run()."""
-
-    PROMPT = re.compile(rb"\(C:\$[0-9a-f]{4}\) $")
-    STOP = re.compile(rb"Stop on store d011\).*\n\.C:.* A:([0-9A-F]{2}) .* (\d+)\s*\n")
-
-    def __init__(self) -> None:
-        self.processes, self.socket, self.display = [], None, None
-        self.buffer, self.stops, self.running = b"", [], True
-        self.home = tempfile.TemporaryDirectory(prefix="quirkafleeg-")
-        try:
-            self._start()
-        except BaseException:
-            self.close()
-            raise
-
-    def _popen(self, command, **more) -> subprocess.Popen:
-        # Nothing may be left behind, even when a worker of the match is killed.
-        with_me = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
-        process = subprocess.Popen([*with_me, *command], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, **more)
-        self.processes.append(process)
-        return process
-
-    def _start(self) -> None:
-        end, other = os.pipe()
-        with open(end, "rb") as told:
-            self._popen(["Xvfb", "-displayfd", str(other), "-screen", "0", "800x600x24", "-nolisten", "tcp"],
-                        pass_fds=[other])
-            os.close(other)
-            name = ":" + told.readline().decode().strip()
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
-        directories = {f"XDG_{kind}_HOME": self.home.name for kind in ("CONFIG", "CACHE", "STATE")}
-        self.vice = self._popen(
-            [x64sc(), "-default", "-pal", "-warp", "+sound", "-remotemonitor", "-remotemonitoraddress",
-             f"ip4://127.0.0.1:{port}", "-keepmonopen", "-jamaction", "1", "-autostartprgmode", "1",
-             "-autostart", str(PRG)], env={**os.environ, **directories, "DISPLAY": name})
-        limit = time.monotonic() + 60
-        while not self.socket:
-            try:
-                self.socket = socket.create_connection(("127.0.0.1", port), timeout=5)
-            except OSError:
-                if time.monotonic() > limit or self.vice.poll() is not None:
-                    raise QuirkafleegFault("VICE does not start")
-                time.sleep(0.1)
-        x, self.test = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXtst.so.6")
-        x.XOpenDisplay.restype, x.XStringToKeysym.restype = ctypes.c_void_p, ctypes.c_ulong
-        x.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-        x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
-        x.XCloseDisplay.argtypes = [ctypes.c_void_p]
-        self.test.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
-        self.x, self.display = x, x.XOpenDisplay(name.encode())
-        if not self.display:
-            raise QuirkafleegFault("no display")
-
-    def _receive(self, done, seconds: float) -> bool:
-        """Reads until done(buffer), or gives up."""
-        limit = time.monotonic() + seconds
-        while not done(self.buffer):
-            self.socket.settimeout(max(0.001, limit - time.monotonic()))
-            try:
-                more = self.socket.recv(65536)
-            except TimeoutError:
-                return False
-            if not more:
-                raise QuirkafleegFault("VICE is gone")
-            self.buffer += more
-        return True
-
-    def _take_stops(self) -> None:
-        for stop in self.STOP.finditer(self.buffer):
-            self.stops.append((bool(int(stop[1], 16) & 0x10), int(stop[2])))
-        self.buffer = b""
-
-    def command(self, line: str, expected: str = "") -> str:
-        """The answer, which has to match expected: a prompt more or less does no harm."""
-        self.running = False
-        self.socket.sendall(line.encode() + b"\n")
-        wanted = re.compile(expected.encode())
-        if not self._receive(lambda b: wanted.search(b) and self.PROMPT.search(b), 60):
-            raise QuirkafleegFault(f"no answer to {line!r} from the monitor: {self.buffer!r}")
-        answer = self.buffer.decode("latin1")
-        self._take_stops()
-        return answer
-
-    def run(self) -> None:
-        if not self.running:
-            self.running = True
-            self.socket.sendall(b"x\n")
-
-    def stop(self, seconds: float) -> tuple[bool, int] | None:
-        """Runs to the next write to $D011: (is the screen on, the clock). None if there is none."""
-        if not self.stops:
-            self.run()
-            if not self._receive(lambda b: self.STOP.search(b) and self.PROMPT.search(b), seconds):
-                return None
-            self.running = False
-            self._take_stops()
-        return self.stops.pop(0)
-
-    def clock(self) -> int:
-        return int(re.search(r"Stopwatch: +(\d+)", self.command("sw", r"Stopwatch: +\d+\s"))[1])
-
-    def watch(self) -> None:
-        self.command("watch store d011", "WATCH: ")
-
-    def warp(self, on: bool) -> None:
-        self.command(f"warp {'on' if on else 'off'}")
-
-    def memory(self, address: int, count: int) -> bytes:
-        last = address + (count - 1) // 16 * 16
-        text = self.command(f"m {address:04x} {address + count - 1:04x}", rf"C:{last:04x} .*\n")
-        lines = {int(where, 16): bytes.fromhex(data) for where, data in
-                 re.findall(r"C:([0-9a-f]{4})((?: +[0-9a-f]{2}\b){1,16})", text)}
-        data = b"".join(lines.get(n, b"") for n in range(address, address + count, 16))
-        if len(data) < count:
-            raise QuirkafleegFault(f"the monitor does not show {address:04x}: {text}")
-        return data[:count]
-
+class Vice(c64program.Vice):
     def look(self) -> Look:
         """The C64 stands still after it."""
         vic = self.memory(0xD000, 0x2F)
         bank = (3 - (self.memory(0xDD00, 1)[0] & 3)) * 0x4000
         return Look(self.memory(bank + (vic[0x18] >> 4) * 0x400, 1000), self.memory(0xD800, 1000), vic)
 
-    def tap(self, *names: str, hold: float = HOLD) -> None:
-        """Presses the keys, by their X names, and lets them go in reverse, with that many seconds after each.
-        Not F2 or F4: VICE adds the SHIFT, and on a busy machine it came too late once, so F2 was F1."""
-        self.run()
-        codes = [self.x.XKeysymToKeycode(self.display, self.x.XStringToKeysym(n.encode())) for n in names]
-        for code, down in [(code, 1) for code in codes] + [(code, 0) for code in codes[::-1]]:
-            self.test.XTestFakeKeyEvent(self.display, code, down, 0)
-            self.x.XSync(self.display, 0)
-            time.sleep(hold)
 
-    def rest(self) -> None:
-        """No processor time while the other side thinks: the monitor of VICE waits in a busy loop."""
-        self.clock()
-        self.vice.send_signal(signal.SIGSTOP)
-
-    def wake(self) -> None:
-        self.vice.send_signal(signal.SIGCONT)
-
-    def close(self) -> None:
-        if self.display:
-            self.x.XCloseDisplay(self.display)
-            self.display = None
-        if self.socket:
-            self.socket.close()
-        for process in reversed(self.processes):        # VICE before its display
-            process.kill()
-            process.wait()
-        self.processes = []
-        self.home.cleanup()
-
-
-class QuirkafleegGame:
-    def __init__(self, opening: list[str], level: str = "15", vice=Vice) -> None:
+class QuirkafleegGame(ProgramGame):
+    def __init__(self, opening: list[str], level: str = "15", vice=lambda: Vice(PRG)) -> None:
         self.level, self.budget = LEVELS[level][0], LEVELS[level][1] * CPU_HZ
-        self.board = chess.Board()
-        for uci in opening:
-            self.board.push_uci(uci)            # reject a bad line before booting
-        self.log: list[str] = []                # one line for each reply, see reply()
-        self.retypes = 0                        # moves of ours that had to be typed again
-        self._pending: str | None = None
-        self._colour: chess.Color | None = None  # its side, once it plays
-        for attempt in range(3):            # nothing has been played yet: a fault here is the driver's
-            self.vice = vice()
-            try:
-                self._set_up()
-                self._enter_opening()
-                break
-            except BaseException as fault:
-                self.close()
-                if attempt == 2 or not isinstance(fault, (QuirkafleegFault, OSError)):
-                    raise
-                self.log.append(f"set up again: {fault}")
-
-    def _enter_opening(self) -> None:
-        shown = chess.Board()
-        self.vice.warp(False)               # entering must not eat up its clock
-        for move in self.board.move_stack:
-            shown.push(move)
-            self._type(move, shown)
-            self._wait("our move", lambda look: self.pieces.read(look) == shown.board_fen())
-        self.vice.warp(True)
-        self.vice.rest()
-
-    def _fail(self, what: str, look: Look | None = None) -> None:
-        raise QuirkafleegFault(f"{what}, ply {self.board.ply()}, {self.board.fen()}\n{look or self.vice.look()}")
-
-    def _wait(self, what: str, true, seconds: float | None = None) -> Look:
-        limit = time.monotonic() + (seconds or PATIENCE)
-        while not true(look := self.vice.look()):
-            if time.monotonic() > limit:
-                self._fail(f"{what} does not come", look)
-            self.vice.run()
-            time.sleep(0.01)
-        return look
-
-    def _press(self, what: str, true, *keys: str) -> None:
-        """A key until the screen shows what it is for. It may be so already."""
-        for _ in range(20):
-            for _ in range(5):          # a key takes a moment to show
-                if true(self.vice.look()):
-                    return
-                self.vice.run()
-                time.sleep(HOLD)
-            self.vice.tap(*keys)
-        self._fail(f"cannot set {what}")
+        super().__init__(opening, vice)
 
     def _set_up(self) -> None:
         self._wait("the program", lambda look: look.panel(STATUS) == "YOUR MOVE", 60)
@@ -373,7 +149,7 @@ class QuirkafleegGame:
         """RETURN is not pressed before both frames are where they belong."""
         name = move.uci()
         for attempt in range(8):
-            hold = HOLD * (1 + attempt)
+            hold = self.hold * (1 + attempt)
             for key in name[:4]:
                 self.vice.tap(key, hold=hold)
             for _ in range(5):
@@ -381,7 +157,7 @@ class QuirkafleegGame:
                 self.vice.run()
                 if (look.sprite(3), look.sprite(0)) == (move.from_square, move.to_square):
                     break
-                time.sleep(HOLD)
+                time.sleep(self.hold)
             else:
                 self.retypes += 1
                 continue
@@ -394,20 +170,13 @@ class QuirkafleegGame:
                 if self.vice.stops or self.pieces.read(self.vice.look()) == after.board_fen():
                     return
                 self.vice.run()
-                time.sleep(HOLD)
+                time.sleep(self.hold)
             self.retypes += 1
         self._fail(f"{name} is not accepted")
 
-    def push(self, uci: str) -> None:
-        """Our move; it is typed in by the next reply()."""
-        if self._pending:
-            raise ValueError("push() twice without reply()")
-        self.board.push_uci(uci)
-        self._pending = uci
-
     def _stop(self, what: str, screen_on: bool, began: int | None = None) -> int:
         """The clock when it switches the screen off or on."""
-        limit = time.monotonic() + PATIENCE
+        limit = time.monotonic() + self.patience
         while not (stop := self.vice.stop(5)):
             if self.vice.clock() - began > self.budget if began else time.monotonic() > limit:
                 self._fail(f"{what} does not come")
@@ -417,14 +186,7 @@ class QuirkafleegGame:
 
     def reply(self) -> tuple[chess.Move, int]:
         """Its move (also pushed on self.board) and the cycles it thought."""
-        self.vice.wake()
-        if self._pending:
-            self._type(self.board.peek(), self.board)
-        elif self._colour is not None:
-            raise ValueError("reply() twice without push()")
-        self._pending = None
-        if self._colour is None:
-            self._colour = self.board.turn
+        if self._hand_over():
             self.vice.tap("F1")
             self._press("it to play", lambda look: self.vice.stops or look.panel(STATUS) == "THINKING...", "F1")
         began = self._stop("its search", False)
@@ -433,15 +195,8 @@ class QuirkafleegGame:
             self._fail("its board or its settings are not ours", look)
         clock = look.clock(self._colour)
         cycles = self._stop("its move", True, began) - began
-        after = {}
-        for move in self.board.legal_moves:
-            self.board.push(move)
-            after[self.board.board_fen()] = move
-            self.board.pop()
-        look = self._wait("a legal move", lambda look: look.panel(STATUS) != "THINKING..."
-                          and self.pieces.read(look) in after)
-        move, status = after[self.pieces.read(look)], look.panel(STATUS)
-        self.board.push(move)
+        move, look = self._their_move(lambda look: look.panel(STATUS) != "THINKING...")
+        status = look.panel(STATUS)
         spent = abs(look.clock(self._colour) - clock)
         self.log.append(f"move {move.uci()} cycles {cycles} "
                         f"clock {look.clock(self._colour)} charged {spent} score {look.panel(SCORE) or '-'}"
@@ -462,10 +217,7 @@ class QuirkafleegGame:
             while not self.vice.stops and time.monotonic() < limit \
                     and not (look := self.vice.look()).panel(STATUS).startswith(OVER):
                 self.vice.run()
-                time.sleep(HOLD)
+                time.sleep(self.hold)
             self.log.append(f"end says {'nothing, it thinks' if self.vice.stops else look.panel(STATUS)}")
         except (QuirkafleegFault, OSError) as fault:
             self.log.append(f"end fault: {fault}")
-
-    def close(self) -> None:
-        self.vice.close()
