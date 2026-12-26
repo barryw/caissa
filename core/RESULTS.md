@@ -3273,3 +3273,21 @@ Files, not in the repository, under `core/build/quirkafleeg/`: `match-a/` (the f
 
     python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.830 quirkafleeg:15 --openings core/match/openings_quirkafleeg.txt --offset 373 --count 200 --workers 12 --play-on --out DIR
     python3 core/match/run_match.py asm:IMAGE:177344640:uneven:0.929 quirkafleeg:tournament --openings core/match/openings_quirkafleeg.txt --offset 215 --count 100 --workers 12 --play-on --out DIR
+
+## 2026-12-26: match C, against Quirkafleeg with a tournament clock on both sides: rules, written before any counted game
+
+In match B only Quirkafleeg was bound by the clock, a gap in its rules; that is the reason for this match, not the score. Match B stays reported. All is as in the rules of match B but for what follows.
+
+- **The clock, for both sides: 40 moves in 2 hours, then 20 an hour**, and what is left is kept. Quirkafleeg has its own (`quirkafleeg:tournament`). The core's is kept by the host, `clock.py` (`a2ae953`): before each move U = min(SHARE x L, time left / (moves to the next control + 1)), and a move takes at most 2U, so that it cannot overstep. This is a rule of the host, like uneven time, not in the core. Spec `asm:IMAGE:177344640:uneven:SHARE:clock:40/7200+20/3600`.
+- **The moves of the opening count among the 40 of both sides.** The core pays no time for them; Quirkafleeg's clock runs while they are entered, 1 to 6 s of its 7,200 in the games of match B, 3 in the median. That is in the core's favour.
+- **An overstep is a loss on time, for either side.** The core's is seen by the host in cycles. Quirkafleeg's is what it says on its screen by its own clock; its game is then lost and counted. If it says so in a word that the driver does not know, the driver stops that pair, and the game is counted from the cycles by this rule before anything else is played. A loss on time of the core also makes the match invalid as evidence by the runner's rule, because the clock is to make it impossible; one of Quirkafleeg does not, whatever the runner prints.
+- **Match C**: openings 588 to 687 of `openings_quirkafleeg.txt`, both colours, 200 games; spare 688 to 697. They were kept for a repeat of match B and nothing was played with them.
+- **SHARE**: a new trial with the clock on, openings 200 to 214, both colours, 30 games, begins with 0.929. SHARE for the match is **s x 0.95 x X / m**, m and X as before, cut to three decimals. If that is more than 5% from s, the trial is played once more on openings 573 to 587 with the new share, and the same formula applied to it gives the last value. No opening of a trial was or will be in a counted match.
+- **The margin is 5% and not 3%**, for this reason alone: four times a trial of 24 games set the next SHARE so that we should use 97.0% of Quirkafleeg's mean time. We then used 95.1%, 100.3%, 98.3% and 98.3%: up to 3.3 points more. 5% covers the worst of them, 3% did not. It costs the core time.
+- **Equal time**: our mean cycles a move at most Quirkafleeg's. If they are over, the match is reported as not at equal time. It is not played again: both sides are bound by the same clock, and no 100 openings are left for it.
+- **Reported besides**: the least time left at a control and the number of oversteps, for both sides, from the cycles by `clock.py`, and for Quirkafleeg from its screen too.
+
+`clock.py` run on match B as played gives the same as the count before: 55 oversteps of the core, none of Quirkafleeg, which had 64.3 s left at the least.
+
+    python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE:clock:40/7200+20/3600 quirkafleeg:tournament --openings core/match/openings_quirkafleeg.txt --offset 588 --count 100 --workers 12 --play-on --out DIR
+    python3 core/match/clock.py DIR/result.json 40/7200+20/3600
