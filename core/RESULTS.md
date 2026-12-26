@@ -3223,3 +3223,45 @@ The first trial was begun twice. In the first attempt one of its games could not
 | 361 to 372 | 0.942 | +13 =6 -5 | 175,245,219 | 178,262,950 | **0.929** |
 
 **So match B is played with SHARE 0.929, U = 164,753,171.** Two earlier starts of the first trial were stopped by us before a pair was scored, one for the fault with F2 and one because another job needed the machine; they gave no numbers. The same margin of 3% was too small in match A, and it is not changed for match B: the rule stands as written.
+
+## 2026-12-26: the delivered core against LEO VIII.1 (CalcSim Chess C64 2026.9): rules, written before any counted game
+
+CalcSim Chess C64 2026.9 (release of 2026-12-26, MIT) is the newest chess program for an unexpanded C64; its engine is LEO VIII.1 NN8. Its author measured 54.49% against Quirkafleeg C64 1.3.1 (4,000 games at 15 s a move). Two matches are played against it. No pass mark: the results stand whatever they are, and nothing in our engine is changed for them.
+
+- **Our engine**: the delivered image, `core.bin` `ef9447991953...`, run by `core_sim` `5b3cc9fd2bc4...`, without the book. Spec `asm:IMAGE:L:uneven:SHARE`: usual time U = SHARE x L, up to 2U in trouble. The rule for that is the simulator's, not the core's.
+- **LEO**: the released file `calcsim-chess-c64-2026.9.prg`, SHA-256 `3c124f51cf15...`, unmodified, in VICE 3.9 `x64sc`, PAL (985,248 Hz), warp. It is used as a person uses it: keys on the C64's keyboard, all else read from its screen (`leo.py`; what it shares with the driver for Quirkafleeg is in `c64program.py`). Nothing in its memory is written. Of its papers only the README and the notes of the release were read, not its source, design notes or memory maps.
+- **Its settings**, each read from the screen after it was set: book off, sound off, level, pondering off. Pondering is seen after every move too; of the others the screen speaks only when they are set. Neither side thinks on the other's time.
+- **The opening is entered in its own game**: after `-` on the initial position it waits for the moves of both sides; F1 lets it play the side to move and sets its clocks to 0. Each move stands on its input line, and is compared there, before RETURN is pressed. Its board is compared with ours after each move of the opening, at the start of each of its searches and after each of its moves.
+- **Its time**: cycles by VICE's counter from the moment that its panel is drawn with "Thinking" to the moment that it is drawn without. In it: the showing of its move, about 80,000 cycles. Not in it: from our RETURN to "Thinking", about 230,000, in which our move is drawn. In sum the count is slightly in its favour. What its own clock charges is recorded beside it: 0.3 s a move less in the mean. Our time is all that `core_sim` counts for a move.
+- **It cannot switch its screen off while it thinks**, and that is a cost for it: the same search to depth 4 with the VIC's picture held off took 5.3% to 5.7% fewer cycles (five positions, outside any match). The sprites under its board take at most 2% more, by arithmetic; its own drawing is not measured. Our cycles are counted with the screen off. So "equal time" here is equal time of the machine, as each program uses it.
+
+**The time is undisturbed**: 73 of its searches (63 at 15 s, 10 at the tournament level) were run again from a snapshot of VICE taken at their start, plain and with the monitor reading the screen many times during the search, some also without warp: 159 of 159 with the same board after them and the same cycles, to the cycle. No randomness was found in that. From one game to another the cycles of the same search differ a little, because our key does not come at the same moment of a picture.
+
+**Quirkafleeg's driver was changed for this**, as the common part moved out of it. The same two games (opening 698 of its set, 99 and 120 half-moves) with the driver before and after: the same moves, the same cycles of ours, and Quirkafleeg's within 2,727 cycles a move; two runs of the old driver differ by up to 2,365.
+
+| | Its level | L | Openings, both colours | Games | Spare |
+|---|---|---|---|---|---|
+| **match A** | `leo:15`, 15 s a move in the mean, its default | 14,000,000 | 0 to 199 | 400 | 200 to 214 |
+| **match B** | `leo:tournament`, 40 moves in 2 hours, then 20 an hour | 177,344,640 (180 s) | 215 to 314 | 200 | 315 to 324 |
+| A once more, if due | as A | the same | 325 to 524 | 400 | 525 to 539 |
+| B once more, if due | as B | the same | 540 to 639 | 200 | 640 to 649 |
+| trials A | as A | the same | 650 to 661, 662 to 673 | 24 each | |
+| trials B | as B | the same | 674 to 685, 686 to 697 | 24 each | |
+
+Openings 700 to 719 were for the driver: 18 games at 15 s (700 to 708, SHARE 0.897, +8 =2 -8), without a fault or a key typed twice. They are not used for anything else.
+
+**Openings**: `openings_leo.txt`, new, 720 lines by `make_openings.py` with seed 20261241, Stockfish 19. No line ends in a position that ends a line of another set in `match/`; 24 end in one that stands inside such a line. `openings_final.txt` is not touched.
+
+**SHARE** is set by the trials, by cycles alone; their scores are given and decide nothing. For a trial or match with share s let k = m / (s x X), with m our mean cycles a move and X its mean cycles a move: what the ratio of the times would be with share 1. Both trials of a level are always played, the first with s = 0.897, the second with s = 0.95 / k of the first. **SHARE for the match is 0.95 / (the mean of both k)**. All are cut to three decimals.
+The margin is 5% and not 3%: against Quirkafleeg k changed from one trial to the next, or to the match, by -1.9%, +3.4% and +1.4%, which is 2.4% as a root mean square. 5% is about twice that, and the mean of two trials scatters less than one.
+
+**Equal time**: our mean cycles a move over the match are at most LEO's. If they are over, the match is reported as not at equal time, with both numbers, and is played once more with less time on the openings kept for that, with SHARE = 0.95 / k of the match itself. That is the only ground for playing a match again. The runner compares the totals; they are given too.
+
+**End of a game**: `--play-on`, no rule on material. Mate, stalemate, threefold repetition, fifty moves, bare material, or a draw at 300 half-moves, by python-chess. LEO does not end a game by threefold or fifty moves itself, it waits for a claim; what it says of the end is recorded and compared.
+
+**Faults**: a game without a usable move of LEO is void in the runner, which replaces its opening, both games, by the next spare one; over 5% replaced and the match is void. Every such game is reported and played again. If the fault is the driver's, it is mended before counting goes on, and all is counted that was valid. If it is LEO's (a hang, an illegal move), the score is given both ways: without the opening, and with that game as its loss. An illegal move or a crash of our core counts as a loss and makes the match invalid as evidence.
+
+**Reported**: wins, draws, losses; the score with its 95% interval by pairs of games; Elo with the interval; as White and as Black; how the games ended; the time of both; faults; what is unequal. **"Stronger" is said only if the whole interval is over 50%, "weaker" if it is under, else the match is undecided.** No game is left out and no match is played again for its score.
+
+    python3 core/match/run_match.py asm:IMAGE:14000000:uneven:SHARE leo:15 --openings core/match/openings_leo.txt --offset 0 --count 200 --workers 18 --play-on --out DIR
+    python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE leo:tournament --openings core/match/openings_leo.txt --offset 215 --count 100 --workers 18 --play-on --out DIR
