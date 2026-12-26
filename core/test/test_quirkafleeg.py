@@ -10,6 +10,7 @@ import chess
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
+import c64program  # noqa: E402
 import engines  # noqa: E402
 import quirkafleeg  # noqa: E402
 from quirkafleeg import Look, QuirkafleegFault, QuirkafleegGame, QuirkafleegMissing, Vice  # noqa: E402
@@ -160,8 +161,8 @@ class FakeVice:
 
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
-    monkeypatch.setattr(quirkafleeg, "HOLD", 0)
-    monkeypatch.setattr(quirkafleeg, "PATIENCE", 0.1)
+    monkeypatch.setattr(QuirkafleegGame, "hold", 0)
+    monkeypatch.setattr(QuirkafleegGame, "patience", 0.1)
 
 
 def game(opening="", replies="", level="15", **settings):
@@ -282,7 +283,7 @@ def test_an_end_that_is_none_is_a_fault_at_once_with_its_word(says):
 @pytest.mark.parametrize("moved", [True, False])
 @pytest.mark.parametrize("says", ["TIME", "WHITE: TIME"])
 def test_its_loss_on_time_is_scored_as_one(moved, says, monkeypatch):
-    monkeypatch.setattr(quirkafleeg, "PATIENCE", 1000)
+    monkeypatch.setattr(QuirkafleegGame, "patience", 1000)
     monkeypatch.setattr(engines, "require_quirkafleeg", lambda: None)
     monkeypatch.setattr(engines, "x64sc", lambda: "x64sc")
 
@@ -298,7 +299,7 @@ def test_its_loss_on_time_is_scored_as_one(moved, says, monkeypatch):
 
 
 def test_an_unknown_word_without_a_move_is_a_fault_at_once(monkeypatch):
-    monkeypatch.setattr(quirkafleeg, "PATIENCE", 1000)
+    monkeypatch.setattr(QuirkafleegGame, "patience", 1000)
     g = game("e2e4 e7e5", "g1f3", says="OUT")
     g.vice.spoil = g.vice.board.pop
     with pytest.raises(QuirkafleegFault, match="it says OUT, ply 2"):
@@ -346,8 +347,8 @@ def test_specs_and_missing_files(monkeypatch, tmp_path):
     with pytest.raises(QuirkafleegMissing, match="none.prg"):
         engines.make_engine("quirkafleeg:15")
     (tmp_path / "none.prg").write_bytes(b"another version")
-    monkeypatch.setattr(quirkafleeg, "x64sc", lambda: "x64sc")
-    monkeypatch.setattr(quirkafleeg.shutil, "which", lambda name: name)
+    monkeypatch.setattr(c64program, "x64sc", lambda: "x64sc")
+    monkeypatch.setattr(c64program.shutil, "which", lambda name: name)
     with pytest.raises(QuirkafleegMissing, match="not version 1.4.0"):
         engines.make_engine("quirkafleeg:15")
 
@@ -416,7 +417,7 @@ def test_the_real_program():
         quirkafleeg.require_files()
     except QuirkafleegMissing as missing:
         pytest.skip(str(missing))
-    quirkafleeg.HOLD, quirkafleeg.PATIENCE = 0.03, 20       # not the fakes'
+    QuirkafleegGame.hold, QuirkafleegGame.patience = 0.03, 20       # not the fakes'
     for opening, ours in (("e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1", "d2d3"), ("e2e4 f7f6", "g7g6")):
         g = QuirkafleegGame(opening.split())
         try:

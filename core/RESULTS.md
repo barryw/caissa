@@ -2,14 +2,15 @@
 
 ## Summary, 2026-12-26
 
-The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first five rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
-The core and Colossus Chess 4.0 ran in simulators that count cycles, Quirkafleeg in VICE, nothing on a real C64; the screen's cycles are counted for neither side. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the matches against Quirkafleeg and the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
+The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first six rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
+The core and Colossus Chess 4.0 ran in simulators that count cycles, Quirkafleeg and LEO in VICE, nothing on a real C64. The screen's cycles are counted for neither side, but for LEO: it cannot switch its screen off, and its time has them in it. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the matches against Quirkafleeg and LEO and the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
 
 | Result | Image | To be said beside it |
 |---|---|---|
 | **62.4%** (57.9% to 66.9%) against Quirkafleeg C64 1.4.0 at 15 s a move, 400 games, +88 Elo | `ef9447991953...`, **delivered** | With uneven time, a rule of the host. The core used 3.4% less time a move. No books, no thinking on the other's time. A first match, 60.9%, used 0.3% more time than Quirkafleeg, so it does not count and was played again |
 | **67.0%** (61.6% to 72.4%) against Quirkafleeg at its tournament level, **the core without a clock**, about 3 minutes a move, 200 games, +123 Elo | `ef9447991953...`, **delivered** | As above, 1.7% less time a move **in the mean only: Quirkafleeg was bound by its clock and the core by none**. In 55 games the core would have overstepped that clock; with all of these lost it would be 59.5% (53.3% to 65.7%), which is no bound: with a clock it would have played other moves |
 | **67.5%** (61.3% to 73.7%) against Quirkafleeg at its tournament level, **both sides on the clock**, 40 moves in 2 hours, then 20 an hour, 200 games, +127 Elo | `ef9447991953...`, **delivered** | The match for the row above with that gap closed. The core's clock, like uneven time, is a rule of the host. No overstep on either side; the core used 5.9% less time a move. The moves of the opening count among the 40: they cost the core nothing and Quirkafleeg 1 to 6 s. No books, no thinking on the other's time |
+| **67.9%** (63.6% to 72.2%) against LEO VIII.1 (CalcSim Chess C64 2026.9) at 15 s a move, 400 games, +130 Elo | `ef9447991953...`, **delivered** | **LEO thinks with its screen on**, which it cannot switch off and which takes about 5.5% of its cycles; ours are counted with the screen off. **Our uneven time is kept by the host**, not by the core. The core used 6.0% less time a move, about 0.5% less without LEO's 5.5%. No books, no thinking on the other's time |
 | **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...`, **delivered** | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
 | **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
 | **93.6%** (91.4% to 95.9%) against Colossus at its default level, 400 games, 14 million cycles a move | `c3615ad85c58...`, older, with the older evaluation `net8` | Equal time by the rule: the core used 8.4% less. Without what is counted for one side only it used 1.2% to 3.1% **more**. Colossus's book and its thinking on our time were off. 270 of the 400 games were decided by material; 3 of those are draws by Stockfish |
@@ -3226,6 +3227,92 @@ The first trial was begun twice. In the first attempt one of its games could not
 | 361 to 372 | 0.942 | +13 =6 -5 | 175,245,219 | 178,262,950 | **0.929** |
 
 **So match B is played with SHARE 0.929, U = 164,753,171.** Two earlier starts of the first trial were stopped by us before a pair was scored, one for the fault with F2 and one because another job needed the machine; they gave no numbers. The same margin of 3% was too small in match A, and it is not changed for match B: the rule stands as written.
+
+## 2026-12-26: the delivered core against LEO VIII.1 (CalcSim Chess C64 2026.9), LEO with its screen on, the core's uneven time kept by the host: rules, written before any counted game
+
+CalcSim Chess C64 2026.9 (release of 2026-12-26, MIT) is the newest chess program for an unexpanded C64; its engine is LEO VIII.1 NN8. Its author measured 54.49% against Quirkafleeg C64 1.3.1 (4,000 games at 15 s a move). Two matches are played against it. No pass mark: the results stand whatever they are, and nothing in our engine is changed for them.
+
+- **Our engine**: the delivered image, `core.bin` `ef9447991953...`, run by `core_sim` `5b3cc9fd2bc4...`, without the book. Spec `asm:IMAGE:L:uneven:SHARE`: usual time U = SHARE x L, up to 2U in trouble. The rule for that is the simulator's, not the core's.
+- **LEO**: the released file `calcsim-chess-c64-2026.9.prg`, SHA-256 `3c124f51cf15...`, unmodified, in VICE 3.9 `x64sc`, PAL (985,248 Hz), warp. It is used as a person uses it: keys on the C64's keyboard, all else read from its screen (`leo.py`; what it shares with the driver for Quirkafleeg is in `c64program.py`). Nothing in its memory is written. Of its papers only the README and the notes of the release were read, not its source, design notes or memory maps.
+- **Its settings**, each read from the screen after it was set: book off, sound off, level, pondering off. Pondering is seen after every move too; of the others the screen speaks only when they are set. Neither side thinks on the other's time.
+- **The opening is entered in its own game**: after `-` on the initial position it waits for the moves of both sides; F1 lets it play the side to move and sets its clocks to 0. Each move stands on its input line, and is compared there, before RETURN is pressed. Its board is compared with ours after each move of the opening, at the start of each of its searches and after each of its moves.
+- **Its time**: cycles by VICE's counter from the moment that its panel is drawn with "Thinking" to the moment that it is drawn without. In it: the showing of its move, about 80,000 cycles. Not in it: from our RETURN to "Thinking", about 230,000, in which our move is drawn. In sum the count is slightly in its favour. What its own clock charges is recorded beside it: 0.3 s a move less in the mean. Our time is all that `core_sim` counts for a move.
+- **It cannot switch its screen off while it thinks**, and that is a cost for it: the same search to depth 4 with the VIC's picture held off took 5.3% to 5.7% fewer cycles (five positions, outside any match). The sprites under its board take at most 2% more, by arithmetic; its own drawing is not measured. Our cycles are counted with the screen off. So "equal time" here is equal time of the machine, as each program uses it.
+
+**The time is undisturbed**: 73 of its searches (63 at 15 s, 10 at the tournament level) were run again from a snapshot of VICE taken at their start, plain and with the monitor reading the screen many times during the search, some also without warp: 159 of 159 with the same board after them and the same cycles, to the cycle. No randomness was found in that. From one game to another the cycles of the same search differ a little, because our key does not come at the same moment of a picture.
+
+**Quirkafleeg's driver was changed for this**, as the common part moved out of it. The same two games (opening 698 of its set, 99 and 120 half-moves) with the driver before and after: the same moves, the same cycles of ours, and Quirkafleeg's within 2,727 cycles a move; two runs of the old driver differ by up to 2,365.
+
+| | Its level | L | Openings, both colours | Games | Spare |
+|---|---|---|---|---|---|
+| **match A** | `leo:15`, 15 s a move in the mean, its default | 14,000,000 | 0 to 199 | 400 | 200 to 214 |
+| **match B** | `leo:tournament`, 40 moves in 2 hours, then 20 an hour | 177,344,640 (180 s) | 215 to 314 | 200 | 315 to 324 |
+| A once more, if due | as A | the same | 325 to 524 | 400 | 525 to 539 |
+| B once more, if due | as B | the same | 540 to 639 | 200 | 640 to 649 |
+| trials A | as A | the same | 650 to 661, 662 to 673 | 24 each | |
+| trials B | as B | the same | 674 to 685, 686 to 697 | 24 each | |
+
+Openings 700 to 719 were for the driver: 18 games at 15 s (700 to 708, SHARE 0.897, +8 =2 -8), without a fault or a key typed twice. They are not used for anything else.
+
+**Openings**: `openings_leo.txt`, new, 720 lines by `make_openings.py` with seed 20261241, Stockfish 19. No line ends in a position that ends a line of another set in `match/`; 24 end in one that stands inside such a line. `openings_final.txt` is not touched.
+
+**SHARE** is set by the trials, by cycles alone; their scores are given and decide nothing. For a trial or match with share s let k = m / (s x X), with m our mean cycles a move and X its mean cycles a move: what the ratio of the times would be with share 1. Both trials of a level are always played, the first with s = 0.897, the second with s = 0.95 / k of the first. **SHARE for the match is 0.95 / (the mean of both k)**. All are cut to three decimals.
+The margin is 5% and not 3%: against Quirkafleeg k changed from one trial to the next, or to the match, by -1.9%, +3.4% and +1.4%, which is 2.4% as a root mean square. 5% is about twice that, and the mean of two trials scatters less than one.
+
+**Equal time**: our mean cycles a move over the match are at most LEO's. If they are over, the match is reported as not at equal time, with both numbers, and is played once more with less time on the openings kept for that, with SHARE = 0.95 / k of the match itself. That is the only ground for playing a match again. The runner compares the totals; they are given too.
+
+**End of a game**: `--play-on`, no rule on material. Mate, stalemate, threefold repetition, fifty moves, bare material, or a draw at 300 half-moves, by python-chess. LEO does not end a game by threefold or fifty moves itself, it waits for a claim; what it says of the end is recorded and compared.
+
+**Faults**: a game without a usable move of LEO is void in the runner, which replaces its opening, both games, by the next spare one; over 5% replaced and the match is void. Every such game is reported and played again. If the fault is the driver's, it is mended before counting goes on, and all is counted that was valid. If it is LEO's (a hang, an illegal move), the score is given both ways: without the opening, and with that game as its loss. An illegal move or a crash of our core counts as a loss and makes the match invalid as evidence.
+
+**Reported**: wins, draws, losses; the score with its 95% interval by pairs of games; Elo with the interval; as White and as Black; how the games ended; the time of both; faults; what is unequal. **"Stronger" is said only if the whole interval is over 50%, "weaker" if it is under, else the match is undecided.** No game is left out and no match is played again for its score.
+
+    python3 core/match/run_match.py asm:IMAGE:14000000:uneven:SHARE leo:15 --openings core/match/openings_leo.txt --offset 0 --count 200 --workers 18 --play-on --out DIR
+    python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE leo:tournament --openings core/match/openings_leo.txt --offset 215 --count 100 --workers 18 --play-on --out DIR
+
+**Trials at 15 s a move, and SHARE for match A** (before any counted game; no crash, illegal move, fault or replaced opening):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | LEO's, X | k = m / (s x X) |
+|---|---|---|---|---|---|
+| 650 to 661 | 0.897 | +15 =3 -6 | 13,484,547 | 13,703,093 | 1.0970 |
+| 662 to 673 | 0.865 | +14 =2 -8 | 13,641,489 | 13,652,691 | 1.1551 |
+
+0.95 / 1.12605 = 0.8436. **So match A is played with SHARE 0.843, U = 11,802,000.** The runner marks the second trial as not at equal time because it compares the totals (we made four moves more, 0.16% more cycles in all); the rule here is the mean. Expected duration of match A, from the trials: 100 to 120 minutes with 12 workers, as the first trial for match B runs beside it with 6.
+
+**Match A, 15 s a move, LEO with its screen on, the core's uneven time kept by the host: the core scored 67.9% against LEO VIII.1, +248 =47 -105** (openings 0 to 199, SHARE 0.843, 400 games, 122 minutes on `sob`; 95% by pairs 63.6% to 72.2%; +130 Elo, +97 to +166). The whole interval is over 50% and our mean time is under LEO's: **at this level the core, with uneven time from its host, is stronger than LEO as it is used, with its screen on**. The screen takes about 5.5% of LEO's cycles (5.3% to 5.7% measured) and none of ours. Without them its mean would be about 12.91 million, still 0.5% over ours; without its sprites too, at most 2% more by arithmetic, it could be under ours.
+
+| Match A | Moves | Cycles in all | Mean | Median | Most |
+|---|---|---|---|---|---|
+| core | 25,401 | 326,263,042,480 | 12,844,496 | 11,695,894 | 23,513,950 |
+| LEO | 25,334 | 346,138,896,355 | 13,663,018 | 13,534,984 | 31,528,886 |
+
+- We used 6.0% less time a move. k was 1.1152, within 1% of the mean of the trials.
+- As White 125-18-57, as Black 123-29-48 (wins, draws, losses). 353 games ended by mate, 21 by threefold, 13 by fifty moves, 5 by bare material, 5 at 300 half-moves, 3 by stalemate.
+- No fault, no opening replaced, no illegal move or crash; 400 distinct games; four of our moves had to be typed again. What LEO said of the end agreed with python-chess each time that it spoke.
+- LEO's depth, from its panel: 4.4 in the mean, median 4 (0 is counted where it showed none).
+- Unequal: LEO thinks with its screen on, about 5.5% of its cycles, as said above; our time is spread unevenly by the host and not by the core.
+
+**The rules for match B are changed, before any counted game of it: our core now plays on the same tournament clock as LEO.** The reason: at the tournament level LEO is bound by 40 moves in 2 hours, then 20 an hour, and our core was bound by nothing, only the mean time was compared. In the finished match against Quirkafleeg at that level, with the same rules, our core would have overstepped that clock in 55 of 200 games. A score got so is no result under tournament clocks. Match A is not touched by this: at 15 s a move neither side has a clock.
+
+- **The clock of the core is the host's** (`clock.py`, used by `AsmEngine`), like the uneven time; the core and `core_sim` are not changed. Spec `asm:IMAGE:L:uneven:SHARE:clock:40/7200+20/3600`, in seconds of the PAL C64. Before each move U = min(SHARE x L, what is left / (moves to the next control + 1)). A move takes at most 2U, so none can overstep, the last one before a control included. At a control the new time is added and what is left is kept. Charged is what `core_sim` counts for a move, all of it. An overstep would be a loss on time, reported at the head of the result, and make the match invalid.
+- **The moves of the opening count among the 40 and take no time**, for both sides, because LEO's clock does it so. Its clocks on the screen go to 0 when F1 is pressed after the opening. In 19 of 19 games of the first trial that got so far its time a move changed after exactly 40 less its own moves of the opening (2, 3 or 4), with 191 to 219 s of the 7,200 left.
+- **LEO's clock** is counted by the arbiter from the same cycles that are its time in the match. Its program ends no game on time. Should it overstep by that count, the game stands as played, and the score is also given with it as LEO's loss.
+- **Reported besides**: the least time left at any control and the number of oversteps, for both sides (`python3 core/match/clock.py RESULT.json 40/7200+20/3600`).
+- **The rule of the mean time stays**: our mean cycles a move are at most LEO's.
+- **SHARE** comes from two new trials with the clock on, by the same formula as before: the first (openings 686 to 697) with s = 0.897, the second (openings 325 to 336) with 0.95 / k of the first, then 0.95 / (the mean of both k). Openings 325 to 539 were kept for a repeat of match A, which is not due. Match B (215 to 314), its spares and its repeat stay as they are.
+
+    python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE:clock:40/7200+20/3600 leo:tournament --openings core/match/openings_leo.txt --offset 215 --count 100 --workers 18 --play-on --out DIR
+
+**The first trial at the tournament level, without a clock for the core, does not count for SHARE and is reported here** (openings 674 to 685, SHARE 0.897): +13 =2 -5 in the 10 openings that were finished, m 165,573,171, X 173,943,192, k 1.0612. The runner made it void, as two openings (681, 683) were replaced. The fault was our driver's: from 100 minutes on LEO's clock shows other characters than digits, and the driver read a wrong time from that, or none, which it called a fault. It is mended (`b7e1e65`); the clock on the screen is only recorded and was never used for anything. Both openings were begun again with the mended driver, 681 +1 =1 -0 and 683 +2 =0 -0. By the clock, our core would have overstepped in 3 of these 24 games, LEO in none (least left at a control: 189.7 s).
+
+**Trials at the tournament level with the clock on, and SHARE for match B** (before any counted game of it; no crash, illegal move, fault or replaced opening):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | LEO's, X | k = m / (s x X) | Least left at a control: core, LEO | Oversteps |
+|---|---|---|---|---|---|---|---|
+| 686 to 697 | 0.897 | +16 =2 -6 | 166,344,641 | 173,042,538 | 1.0717 | 7.7 s, 189.6 s | none |
+| 325 to 336 | 0.886 | +17 =1 -6 | 161,301,223 | 172,643,894 | 1.0545 | 0.1 s, 189.1 s | none |
+
+0.95 / 1.0631 = 0.8936. **So match B is played with SHARE 0.893, U = 158,368,764 at most, on the clock 40/7200+20/3600.** That a control is reached with 0.1 s left is the rule at work: the last move before it may take all that there is. Expected duration, from the trials: 6 to 8 hours with 18 workers.
 
 ## 2026-12-26: the delivered core against Quirkafleeg C64 1.4.0: 62.4% at 15 s a move; 67.0% against its tournament level, the core without a clock
 
