@@ -84,13 +84,15 @@ class Look:
                              self.cells[at + 41])
         return found
 
-    def clock(self, colour: chess.Color) -> int:
-        """Its clock of that side, in seconds."""
-        found = re.search(r"(?:(\d+):)?(\d+):(\d\d)", self.row(CLOCKS[colour], PANEL))
-        if not found:
-            raise LeoFault("no clock\n" + str(self))
-        hours, minutes, seconds = (int(n or 0) for n in found.groups())
-        return hours * 3600 + minutes * 60 + seconds
+    def time(self, colour: chess.Color) -> str:
+        """What its clock of that side shows."""
+        return self.row(CLOCKS[colour], PANEL)[3:8]
+
+    def clock(self, colour: chess.Color) -> int | None:
+        """That in seconds. None from 100 minutes on: it has two digits for the minutes, and shows the
+        characters after "9" for the first. The clock is only recorded, so that spoils no game."""
+        found = re.fullmatch(r"(\d\d):(\d\d)", self.time(colour))
+        return int(found[1]) * 60 + int(found[2]) if found else None
 
     def __str__(self) -> str:
         """The panel, the input line, and the pieces as they are drawn: # is a cell with dots."""
@@ -227,7 +229,8 @@ class LeoGame(ProgramGame):
         ended, look = self._drawn("its move", lambda look: not look.status.startswith("Thinking"), began)
         move, look = self._their_move(lambda look: True)
         status, now = look.status, look.clock(self._colour)
-        self.log.append(f"move {move.uci()} cycles {ended - began} clock {now} charged {now - clock} "
+        charged = "-" if clock is None or now is None or now < clock else now - clock
+        self.log.append(f"move {move.uci()} cycles {ended - began} clock {look.time(self._colour)} charged {charged} "
                         f"depth {self.depth}" + ("" if status == "Your move" else f" says {status}"))
         if "pon" in status:
             self._fail("it ponders", look)

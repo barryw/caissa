@@ -28,7 +28,7 @@ def code(letter):
 def draw(board, status="Your move", line="", clocks=(0, 0), marks=()):
     """Its screen: rows of text, and 3 x 3 cells for a square."""
     cells, picture, sprites = bytearray(b"\x01" * 1000), bytearray(8000), bytearray(512)
-    texts = [(17, 26, status), *((row, 26, f"  {seconds // 60:02}:{seconds % 60:02}  +1")
+    texts = [(17, 26, status), *((row, 26, f"   {chr(48 + seconds // 600)}{seconds // 60 % 10}:{seconds % 60:02} +1")
                                  for row, seconds in zip((1, 18), clocks))]
     for row, column, text in texts:
         for n, letter in enumerate(text):
@@ -197,9 +197,17 @@ def test_the_text_and_the_clocks():
     assert "Thinking" in str(look) and str(look).endswith("e2e4_")
 
 
-def test_a_clock_over_an_hour(monkeypatch):
-    monkeypatch.setattr(Look, "row", lambda self, row, first=0: "> 1:02:03 +1")
-    assert draw(chess.Board()).clock(chess.WHITE) == 3723
+def test_its_clock_shows_no_number_from_100_minutes_on():
+    """The tens of the minutes, 10, 11 and so on, are the characters after "9" there. That is no fault of the game."""
+    look = draw(chess.Board(), clocks=(0, 6680))
+    assert look.row(18, 26).startswith("   ;1:20") and look.clock(chess.WHITE) is None
+    g = game("e2e4 e7e5", "g1f3 f1c4")
+    g.vice.clocks[chess.WHITE] = 5990           # 12 s more is over it
+    assert g.reply()[1] == 12 * SECOND and g.log[0].endswith("clock :0:02 charged - depth 0")
+    g.push("b8c6")
+    g.vice.spoil = lambda: g.vice.clocks.__setitem__(chess.WHITE, 3)
+    g.reply()
+    assert g.log[1].endswith("clock 00:03 charged - depth 0")
 
 
 def test_every_setting_is_made_and_seen():
@@ -231,7 +239,7 @@ def test_it_plays_either_side_after_the_opening():
     g.push("b8c6")
     assert g.reply()[0].uci() == "f1c4"
     assert g.vice.keys.count("F1") == 1
-    assert g.log[0] == f"move g1f3 cycles {12 * SECOND} clock 12 charged 12 depth 0"
+    assert g.log[0] == f"move g1f3 cycles {12 * SECOND} clock 00:12 charged 12 depth 0"
     black = game("e2e4", "e7e5")
     assert black.reply()[0].uci() == "e7e5"
 
