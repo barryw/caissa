@@ -3162,6 +3162,8 @@ Files of the six counted matches and the two trials, not in the repository: `cor
 
 `chesscard:SECONDS[:BROM]` in the matches is The Final ChessCard for the C64 (TASC, 1989): its own program ROM in `match/chesscard.c`, a simulator of the card alone, with its G65SC02 at 5 MHz, its 8 KB of RAM and the mailbox to the C64. What the C64's program says there was found by watching the mailbox. The ROMs are not in the repository. No counted game of the core against it has been played.
 
+**The card has less time here than the product may give it.** The C64's program adds an eighth of the time that the opponent has left over by its clock; here the card has the seconds of its level and no more. Against an opponent who uses less than that, the opponent `chesscard` can so be weaker than the real one. In MAME, against our model that answered at once, the C64 asked for 18 to 115 s a move at level 15. The rules of a counted match have to say this too.
+
 **Against the whole cartridge** in MAME 0.285, a PAL C64 with the C64's own program for the card (CROM 1.3e), ten games against our model, book off, "easy mode" (no thinking on our time):
 
 | BROM | Level | Games | Moves of the card | The same move, score, depth and state | Time a move, MAME and ours, in the mean |
@@ -3173,14 +3175,16 @@ Files of the six counted matches and the two trials, not in the repository: `cor
 
 - **Single moves** differ by at most 0.18 s in time, one by 0.94 s. **The one other move** is the same move with score 0.67 and depth 3 for 0.70 and 2, in a search of 0.8 s for which the C64 had allowed 0 s at most, see below.
 - **What the simulator was given**: the times that the C64 had sent, and where its one-second clock stood, both from MAME's log. In a match they are ours: the level alone, and a clock that runs on while the other side thinks.
-- **All bytes again**: with MAME's bytes to the card at their cycles, the simulated card gave the same answers, 500,484 of 500,485 bytes over the ten games, with no more than 9 cycles of 5 MHz between them and no drift. The other one is a byte of a report on its thinking that the card was writing anew just as it was asked for.
+- **All bytes again**: with MAME's bytes to the card at their cycles, the simulated card gave the same answers up to the last move of each game, 272,477 of 272,478 bytes over the ten games, with no more than 9 cycles of 5 MHz between them and no drift. The other one is a byte of a report on its thinking that the card was writing anew just as it was asked for.
+- **What these games do not cover**: in none of them did the card call a draw or get a board set up. How a game goes on after that, see below, rests on the protocol and on tests with the real ROMs in the simulator, not on a comparison with the C64's program, which ends the game there.
 - **The processor** passes Dormann's functional test and his 65C02 extended test without the codes that a 65SC02 lacks, and the documented codes of SingleStepTests' `synertek65c02`, 10,000 cases each, cycles included. It is compared with MAME and not with a real card.
 
 **What was found on the way, and how it is played here:**
 
 - **The C64's program forgets a carry.** It sends the card a time to aim at and a longest one, meant as four times that, but multiplies each byte alone. At 180 s a move the longest is 208 s and not 720 s, at 64 s it is 0. The simulator does the same, because that is the product.
-- **It gives the card an eighth of the time that the opponent has left over by its clock.** That is left out here: the card has the seconds of its level, as against an opponent who uses all of its own. In MAME, where our model answered at once, the card had much more, 31 to 57 s a move at level 15.
-- **The card ends a game as drawn** after 99 half-moves without a pawn move or a capture, and after 250 half-moves in any case. The referee here goes on, so the card gets the board as a new position. It then does not know what could repeat, nor of a capture en passant in its first move. In the trial below six games of 200 went beyond 250 half-moves.
+- **The card calls three draws where the referee here may go on**: when the pieces stand the same for the third time, also if a right to castle was lost in between; after 99 half-moves without a pawn move or a capture; and with 250 half-moves in all. After the first two it still thinks when told to by a command of its own, so that is what it gets, and it keeps the whole game.
+- **With 250 half-moves it has no room for more**, and soon refuses legal moves. So it gets a board as a new game and the moves since. It then does not know what stood on the board before that, nor how far the 50 moves are. A set-up says nothing of who may castle or capture en passant: a king at home may castle until the card sees it leave, or the rook leave its corner. So the board is the last one from which the moves since tell it all that. Checked with both ROMs, for both colours and both sides to castle, in 40 random games each: 339 legal castlings taken, 17,749 others refused, 25 captures en passant taken.
+- **A fault of the card itself remains**: it does not notice that a rook is taken in its corner. If its king has never moved and the other rook comes to that corner, it takes castling there for legal, in an ordinary game too, with both ROMs. It could so play an illegal move. That has not happened in any game here.
 - **No book and no thinking on our time, in effect**: with the book on, BROM 1.5 answers 1.e4 in 0.2 s at depth 0, with it off in 16 s at depth 5. BROM 3.6 answers the same in the same time with the book on or off. In 60 s after its move the card runs 21 addresses of its program and changes 3 bytes with "easy mode", and over 5,400 addresses and 860 bytes without.
 
 **Time a move by level**, C64 seconds of 985,248 cycles; level 15 from the 200 games below, the others from 8 games each of 1.5 against 3.6:
@@ -3213,6 +3217,7 @@ Files of the six counted matches and the two trials, not in the repository: `cor
 - **Not at equal time by the runner's rule**: 1.5 used 191.9G cycles and 3.6 188.0G, 2.0% more for 1.5. Both had the same level, and 2% of time is, by estimate, worth a few Elo at most.
 - 200 distinct games, no crash or illegal move. 173 ended by mate, 17 by threefold, 6 by bare material, 3 by fifty moves, 1 at 300 half-moves.
 - An earlier trial of 8 games at level 10 had two crashes, both of the driver, at the draws that the card declares by itself. That was mended before this trial; the 8 games were played again without one.
+- **The trial was played before the driver was changed** in how a game goes on after a draw that the card calls. Played again with the changed one: 193 of 200 games the same in every answer and cycle, the other 7 with the same result and length, so +108 =27 -65 stands.
 
 **Plumbing, no evidence**: 8 games of the delivered core (`ef9447991953...`, 14,000,000 cycles, SHARE 0.934) against the card at level 15, 4 against each BROM, +6 =1 -1, no crash or illegal move. SHARE is not set for this opponent.
 

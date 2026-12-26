@@ -63,10 +63,31 @@ class ChesscardEngine(ModelEngine):
         self.pause = cost // FRAME % 50
 
     def _search(self):
-        board = " ".join(self.board.fen().split()[:2])      # for when the card takes the game for over
-        self.limit = f"seconds {self.seconds} pause {self.pause} board {board}"
+        self.limit = f"seconds {self.seconds} pause {self.pause} board {self._sound_board()}"
         uci, cost = super()._search()
         return self._with_piece(uci), cost
+
+    def _sound_board(self) -> str:
+        """The board to set up when the card has no room for more moves, and after how many half-moves it stood.
+
+        A set-up tells the card only the pieces and the side. If a king is at home, the card lets it castle on both
+        sides until it sees the king leave, or that rook leave its corner; a rook that comes later will do. It knows of
+        no capture en passant. So this is the last board from which the moves since tell it of every right that is
+        gone. It never notices a rook taken in its corner, in no game, so no board is sought for that."""
+        board = self.board.copy()
+        rights = board.clean_castling_rights()
+        gone = {(king, corner) for king, corners in ((chess.E1, (chess.A1, chess.H1)), (chess.E8, (chess.A8, chess.H8)))
+                for corner in corners if not rights & chess.BB_SQUARES[corner]}
+
+        def stands(piece: int, square: int, king: int) -> bool:
+            return board.piece_at(square) == chess.Piece(piece, king == chess.E1)
+
+        while board.has_legal_en_passant() or any(stands(chess.KING, king, king) for king, _ in gone):
+            move = board.pop()
+            gone = {(king, corner) for king, corner in gone
+                    if not (move.from_square == king and stands(chess.KING, king, king)
+                            or corner in (move.from_square, move.to_square) and stands(chess.ROOK, corner, king))}
+        return f"{board.board_fen()} {'w' if board.turn else 'b'} {len(board.move_stack)}"
 
     def _with_piece(self, uci: str) -> str:
         """The card tells the piece of a promotion by turning the rank: see chesscard.c."""

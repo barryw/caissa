@@ -51,6 +51,7 @@ enum {
     TAKEN = 8, MOVED = 7, INFO = 6, BUSY = 0x40,        /* events; BUSY: the command is not taken yet */
     REPORT = 21,                                        /* bytes of INFO and MOVED */
     DRAWN = 4,                                          /* state of the game from which on it is a draw */
+    ROOM = 250,                                         /* half-moves that the card can store */
     /* Settings: 80 book, 40 "easy mode", which does not think on our time, 20 brute force, 10 beginner, 08 aggressive,
      * 06 what it thinks is shown, as it comes. Its own are 86. */
     OURS = 0x46,
@@ -178,7 +179,8 @@ static void to_text(const uint8_t *bytes, char *text) {
 
 static char played[MOST_MOVES][6];
 static int count, known;            /* moves of the game, and how many of them the card has */
-static bool card_moved_last, drawn;  /* drawn: for the card the game is over */
+static int first;                   /* the half-move after which the card's own game begins */
+static bool card_moved_last;
 
 static void position(void) {
     char *word = strtok(NULL, " ");
@@ -201,7 +203,8 @@ static void position(void) {
 }
 
 /* Sets up the board of a FEN: a1 first, black pieces with bit 7, then 1 for White to move. The card takes a king and a
- * rook at home as able to castle, and knows of no capture en passant in the first move. */
+ * rook at home as able to castle, and knows of no capture en passant in the first move: see _sound_board() in
+ * chesscard.py. */
 static void set_up(const char *board, char side) {
     static const char pieces[] = "pnbrqk";
     uint8_t bytes[65] = {0};
@@ -223,23 +226,32 @@ static void set_up(const char *board, char side) {
 /* Plays the moves that the card has not heard of and lets it think. The time is the C64's: from the frame in
  * which it begins to speak to the one in which it has the answer.
  *
- * The card ends a game as drawn a half-move before the 50 moves are full, and after 250 half-moves in any case, and
- * does not think then. The referee here goes on, so the card gets the board as a new game: it has forgotten what
- * could repeat.
+ * The card ends a game as drawn a half-move before the 50 moves are full, and when the pieces stand the same for the
+ * third time, whether or not who may castle has changed. It then takes a move with PLAY_AND_THINK but does not think
+ * about it; told to by THINK it does. The referee here may go on, so that is what it gets.
+ *
+ * With 250 half-moves it calls a draw too, has no room for more, and soon refuses moves. Before that it gets the board
+ * after half-move "from" as a new game, and the moves since. It has forgotten what came before: what could repeat, and
+ * how many moves the 50 have had. The time for this is not counted.
  *
  * The C64's program adds an eighth of the time that the opponent has left over by its own clock, at SECONDS a move.
  * That is left out: the card always has the SECONDS of its level, as against an opponent who uses all of its own. */
-static void think(unsigned seconds, unsigned pause, const char *board, char side) {
+static void think(unsigned seconds, unsigned pause, const char *board, char side, int from) {
     static uint8_t bytes[6];        /* move and times; a command without a move has the one before, as from the C64 */
-    bool at_once = card_moved_last && count == known + 1 && !drawn;
     for (; pause; pause--) next_frame();
-    while (known < count && !drawn) {
+    if (count - first >= ROOM) {
+        if (!board || from > count || count - from >= ROOM) fail("the card has no room for more moves");
+        set_up(board, side);
+        known = first = from;
+        card_moved_last = false;
+    }
+    bool at_once = card_moved_last && count == known + 1;
+    while (known < count) {
         to_bytes(played[known++], bytes);
         if (at_once) break;
         command(PLAY, bytes, 2);
         await(TAKEN, FRAMES_A_CLOCK);
         if (!taken) fail("the card refuses a move");
-        drawn = taken >= DRAWN;
     }
     bytes[2] = (uint8_t)seconds, bytes[3] = (uint8_t)(seconds >> 8);
     /* The longest time: meant is four times that, but the C64 forgets the carry. At 180 s this is 208 s. */
@@ -249,15 +261,9 @@ static void think(unsigned seconds, unsigned pause, const char *board, char side
         command(PLAY_AND_THINK, bytes, 6);
         await(TAKEN, FRAMES_A_CLOCK);
         if (!taken) fail("the card refuses a move");
-        drawn = taken >= DRAWN;
     }
-    if (drawn) {
-        if (!board) fail("the card calls the game a draw");
-        set_up(board, side);
-    }
-    if (drawn || !at_once) command(THINK, bytes, 6);
+    if (!at_once || taken >= DRAWN) command(THINK, bytes, 6);
     await(MOVED, (8 * seconds + 60) * (uint64_t)FRAMES_A_CLOCK);
-    drawn = report[1] >= DRAWN;
 
     char text[5];
     to_text(report + 2, text);
@@ -289,12 +295,12 @@ static void replay(void) {
 
 /*   new
  *   position startpos [moves e2e4 ...]
- *   go seconds N [pause FRAMES [board PLACEMENT SIDE]]  -> move e7e5 cycles C score S depth D state T
+ *   go seconds N [pause FRAMES [board PLACEMENT SIDE PLY]]  -> move e7e5 cycles C score S depth D state T
  *   quit
- * "go" is for the card to move; the C64 waits the pause first. The board is that of the FEN, w or b to move, for a card
- * that takes the game for over: see think(). C counts cycles of a PAL C64, 985,248 a second, as the other engines here
- * do. S is in hundredths of a pawn. A move that promotes has the rank turned by the piece, as in to_bytes().
- * State 1 is a game that goes on, 2 check, 3 mate, more a draw. After "error ..." the program ends. */
+ * "go" is for the card to move; the C64 waits the pause first. The board is that of the FEN after PLY half-moves, w or
+ * b to move, for a card without room for more: see think(). C counts cycles of a PAL C64, 985,248 a second, as the
+ * other engines here do. S is in hundredths of a pawn. A move that promotes has the rank turned by the piece, as in
+ * to_bytes(). State 1 is a game that goes on, 2 check, 3 mate, more a draw. After "error ..." the program ends. */
 int main(int argc, char **argv) {
     static char line[MOST_MOVES * 6 + 64];
     FILE *f = argc > 1 ? fopen(argv[1], "rb") : NULL;
@@ -317,8 +323,8 @@ int main(int argc, char **argv) {
         if (!strcmp(word, "new")) {
             power_on();
             on = true;
-            count = known = 0;
-            card_moved_last = drawn = false;
+            count = known = first = 0;
+            card_moved_last = false;
         } else if (!on) {
             fail("say new first");
         } else if (!strcmp(word, "position")) {
@@ -326,9 +332,11 @@ int main(int argc, char **argv) {
         } else if (!strcmp(word, "go")) {
             unsigned seconds = 0, pause = 0;
             char board[72], side = 0, *rest = strtok(NULL, "");
-            int told = rest ? sscanf(rest, "seconds %u pause %u board %71s %c", &seconds, &pause, board, &side) : 0;
-            if (told < 1 || !seconds || seconds > 9999) fail("go seconds N [pause FRAMES [board PLACEMENT SIDE]]");
-            think(seconds, pause, told == 4 ? board : NULL, side);
+            int from = 0, told = !rest ? 0 : sscanf(rest, "seconds %u pause %u board %71s %c %d", &seconds, &pause,
+                                                    board, &side, &from);
+            if (told < 1 || told == 3 || told == 4 || !seconds || seconds > 9999 || from < 0)
+                fail("go seconds N [pause FRAMES [board PLACEMENT SIDE PLY]]");
+            think(seconds, pause, told == 5 ? board : NULL, side, from);
         } else {
             fail("unknown command");
         }

@@ -239,14 +239,15 @@ not0a:  cmp #0b
         ora 21
         ora 61
         sta 16
-        lda #1          ; and the game goes on
-        sta 18
-        bra taken
+        jmp taken
 not0b:  cmp #0d
         beq think
         cmp #14
         bne quiet
         jsr taken
+        lda 18          ; a draw, 4 and more: takes the move and does not think about it
+        and #4
+        bne quiet
 think:  lda 23          ; half of what it may take
         lsr
         sta 15
@@ -320,15 +321,51 @@ def test_a_card_may_be_late_to_tell_of_a_move(built, tmp_path, taken, first):
 
 
 def test_a_draw_by_the_cards_own_count_is_played_on(built, tmp_path):
-    # 7 comes after 250 half-moves, 6 at 99 without a pawn move or a capture. The card then has to be set up anew.
-    rom, board = our_rom(tmp_path, taken=7), "board r3k3/8/8/8/4P3/8/8/R3K3"
-    game = ["new", "position startpos moves e2e4", f"go seconds 8 pause 0 {board} w",
-            "position startpos moves e2e4 e7e5 d2d4", f"go seconds 8 pause 0 {board} b"]
-    first, second = tell(built, rom, *game)
-    # a rook of White is 4, of Black 84, White to move 1: 71, and 32 s at most
-    assert re.fullmatch(r"move e7e5 cycles \d+ score 54 depth 103 state 1", first)
-    assert re.fullmatch(r"move d7d5 cycles \d+ score 54 depth 103 state 1", second)
-    assert tell(built, rom, *game[:2], "go seconds 8") == ["error the card calls the game a draw"]
+    # 5 comes for a board seen three times, 6 at 99 half-moves without a pawn move or a capture
+    first, second = tell(built, our_rom(tmp_path, taken=5), "new", "position startpos moves e2e4", "go seconds 24",
+                         "position startpos moves e2e4 e7e5 d2d4", "go seconds 24")
+    # one move told by itself: it was never set up anew, and the second was not told twice
+    assert first.startswith("move e7e5 ") and " depth 97 " in first
+    assert second.startswith("move d7d5 ") and " depth 97 " in second
+
+
+def test_a_game_too_long_for_the_card_goes_on_from_a_board(built, tmp_path):
+    rom, board = our_rom(tmp_path), "board r3k3/8/8/8/4P3/8/8/R3K3 w"
+    moves = "g1f3 g8f6 f3g1 f6g8 " * 80
+    def go(n, more="", seconds=8):
+        return ["new", "position startpos moves " + " ".join(moves.split()[:n]), f"go seconds {seconds} pause 0 {more}"]
+    said, = tell(built, rom, *go(249))
+    assert f" depth {249 & 0x7F | 32} " in said                 # told move by move
+    # a rook of White is 4, of Black 84, White to move 1: 71, then the moves since, and 32 s at most
+    since, = tell(built, rom, *go(250, f"{board} 247"))
+    now, = tell(built, rom, *go(250, f"{board} 249"))
+    assert " depth 106 " in since and " depth 104 " in now
+    assert since.split()[3] == now.split()[3]                   # setting up is not counted as thinking
+    for wrong in ("", f"{board} 0", f"{board} 251"):
+        assert tell(built, rom, *go(250, wrong)) == ["error the card has no room for more moves"]
+    assert "go seconds" in tell(built, rom, *go(250, board))[0]
+
+
+@pytest.mark.parametrize("moves,ply", [
+    ("e2e4 e7e5 e1e2 e8e7", 4),                         # no king at home: nobody can castle
+    ("e2e4 e7e5", 2),
+    ("g1f3 g8f6 h1g1 a7a6 g1h1 a6a5", 2),               # a king at home: from before the rook left its corner,
+    ("g1f3 g8f6 h1g1 a7a6 g1h1 a6a5 h1g1 a5a4", 6),     # for the last time
+    ("g1f3 g8f6 h1g1 a7a6 g1h1 a6a5 a2a3 h8g8", 2),
+    ("e2e4 e7e5 e1e2 a7a6 e2e1 a6a5", 4),               # or while the king was away
+    ("a2a4 e7e6 h2h3 e8e7 h3h4 e7e8 h4h5", 5),
+    ("a2a4 b8c6 h2h3 a8b8 h3h4 b8a8", 3),
+    ("b2b3 g7g6 e2e4 f8g7 e4e5 g7e5 a2a3 e5a1", 7),     # a rook taken in its corner: nothing tells the card
+    ("e2e4 a7a6 e4e5 d7d5", 3),                         # a capture en passant: from before the pawn's move
+    ("e2e4 a7a6 e4e5 a6a5", 4),
+])
+def test_a_board_from_which_the_card_knows_who_may_castle(engine, moves, ply):
+    engine.new_game(moves.split())
+    board = chess.Board()
+    for move in moves.split()[:ply]:
+        board.push_uci(move)
+    placement, side = board.fen().split()[:2]
+    assert engine._sound_board() == f"{placement} {side} {ply}"
 
 
 def test_a_new_game_is_a_new_card(built, tmp_path):
@@ -399,8 +436,8 @@ def test_a_pause_as_long_as_the_opponents_last_part_of_a_second(engine, monkeypa
     engine.push("d2d4", (3 * 50 + 7) * FRAME)
     engine.go()
     assert [line for line in sent if line.startswith("go")] == [
-        "go seconds 3 pause 0 board rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b",
-        "go seconds 3 pause 7 board rnbqkbnr/pppp1ppp/8/4p3/3PP3/8/PPP2PPP/RNBQKBNR b"]
+        "go seconds 3 pause 0 board rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b 1",
+        "go seconds 3 pause 7 board rnbqkbnr/pppp1ppp/8/4p3/3PP3/8/PPP2PPP/RNBQKBNR b 3"]
 
 
 def test_the_piece_of_a_promotion(engine):
@@ -437,7 +474,10 @@ def has_roms():
         return []
 
 
-@pytest.mark.skipif(not has_roms(), reason="no ROMs of The Final ChessCard in CHESSCARD_ROMS")
+real_roms = pytest.mark.skipif(not has_roms(), reason="no ROMs of The Final ChessCard in CHESSCARD_ROMS")
+
+
+@real_roms
 def test_the_real_card_as_it_answers_in_mame(built, monkeypatch):
     monkeypatch.setattr(chesscard, "SIMULATOR", built / "chesscard")
     # The first is what the whole cartridge gave in MAME too: RESULTS.md. A book would answer at once with depth 0.
@@ -452,3 +492,23 @@ def test_the_real_card_as_it_answers_in_mame(built, monkeypatch):
             assert card.go()[0] in card.board.move_stack
         finally:
             card.close()
+
+
+@real_roms
+@pytest.mark.parametrize("brom", ["1.5", "3.6"])
+@pytest.mark.parametrize("opening,shuffle", [
+    # The board comes three times, the first time with the right to castle: a draw for the card, not for the referee.
+    ("e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 d2d3 g8f6 c2c3 d7d6", "h1g1 a8b8 g1h1 b8a8"),
+    ("d2d4 d7d5 b1c3 g8f6 c1f4 e7e6 d1d3 f8e7", "a1b1 h8g8 b1a1 g8h8"),
+    ("e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 d2d3 g8f6 c2c3 d7d6", "e1f1 a8b8 f1e1 b8a8"),
+    ("e2e4 e7e5 g1f3 g8f6 f1c4 f8c5 d2d3 d7d6 c2c3", "h8g8 b1d2 g8h8 d2b1"),
+])
+def test_the_real_card_does_not_castle_without_the_right(built, monkeypatch, brom, opening, shuffle):
+    monkeypatch.setattr(chesscard, "SIMULATOR", built / "chesscard")
+    card = engines.make_engine(f"chesscard:15:{brom}")
+    try:
+        card.new_game(opening.split() + 2 * shuffle.split())
+        assert not card.board.is_repetition(3)
+        assert card.go()[0] == card.board.peek()        # only a legal move gets there
+    finally:
+        card.close()
