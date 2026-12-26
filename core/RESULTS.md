@@ -2,11 +2,12 @@
 
 ## Summary, 2026-12-26
 
-The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first two rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
-The core and Colossus Chess 4.0 ran in simulators that count cycles, nothing on a real C64; the screen's cycles are counted for neither side. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
+The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first three rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
+The core and Colossus Chess 4.0 ran in simulators that count cycles, LEO in VICE, nothing on a real C64. The screen's cycles are counted for neither side, but for LEO: it cannot switch its screen off, and its time has them in it. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the match against LEO and the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
 
 | Result | Image | To be said beside it |
 |---|---|---|
+| **67.9%** (63.6% to 72.2%) against LEO VIII.1 (CalcSim Chess C64 2026.9) at 15 s a move, 400 games, +130 Elo | `ef9447991953...`, **delivered** | **LEO thinks with its screen on**, which it cannot switch off and which takes about 5.5% of its cycles; ours are counted with the screen off. **Our uneven time is kept by the host**, not by the core. The core used 6.0% less time a move, about 0.5% less without LEO's 5.5%. No books, no thinking on the other's time |
 | **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...`, **delivered** | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
 | **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
 | **93.6%** (91.4% to 95.9%) against Colossus at its default level, 400 games, 14 million cycles a move | `c3615ad85c58...`, older, with the older evaluation `net8` | Equal time by the rule: the core used 8.4% less. Without what is counted for one side only it used 1.2% to 3.1% **more**. Colossus's book and its thinking on our time were off. 270 of the 400 games were decided by material; 3 of those are draws by Stockfish |
@@ -3224,7 +3225,7 @@ The first trial was begun twice. In the first attempt one of its games could not
 
 **So match B is played with SHARE 0.929, U = 164,753,171.** Two earlier starts of the first trial were stopped by us before a pair was scored, one for the fault with F2 and one because another job needed the machine; they gave no numbers. The same margin of 3% was too small in match A, and it is not changed for match B: the rule stands as written.
 
-## 2026-12-26: the delivered core against LEO VIII.1 (CalcSim Chess C64 2026.9): rules, written before any counted game
+## 2026-12-26: the delivered core against LEO VIII.1 (CalcSim Chess C64 2026.9), LEO with its screen on, the core's uneven time kept by the host: rules, written before any counted game
 
 CalcSim Chess C64 2026.9 (release of 2026-12-26, MIT) is the newest chess program for an unexpanded C64; its engine is LEO VIII.1 NN8. Its author measured 54.49% against Quirkafleeg C64 1.3.1 (4,000 games at 15 s a move). Two matches are played against it. No pass mark: the results stand whatever they are, and nothing in our engine is changed for them.
 
@@ -3275,7 +3276,7 @@ The margin is 5% and not 3%: against Quirkafleeg k changed from one trial to the
 
 0.95 / 1.12605 = 0.8436. **So match A is played with SHARE 0.843, U = 11,802,000.** The runner marks the second trial as not at equal time because it compares the totals (we made four moves more, 0.16% more cycles in all); the rule here is the mean. Expected duration of match A, from the trials: 100 to 120 minutes with 12 workers, as the first trial for match B runs beside it with 6.
 
-**Match A, 15 s a move: the core scored 67.9% against LEO VIII.1, +248 =47 -105** (openings 0 to 199, SHARE 0.843, 400 games, 122 minutes on `sob`; 95% by pairs 63.6% to 72.2%; +130 Elo, +97 to +166). The whole interval is over 50% and our mean time is under LEO's: **at this level the core is stronger**.
+**Match A, 15 s a move, LEO with its screen on, the core's uneven time kept by the host: the core scored 67.9% against LEO VIII.1, +248 =47 -105** (openings 0 to 199, SHARE 0.843, 400 games, 122 minutes on `sob`; 95% by pairs 63.6% to 72.2%; +130 Elo, +97 to +166). The whole interval is over 50% and our mean time is under LEO's: **at this level the core, with uneven time from its host, is stronger than LEO as it is used, with its screen on**. The screen takes about 5.5% of LEO's cycles (5.3% to 5.7% measured) and none of ours. Without them its mean would be about 12.91 million, still 0.5% over ours; without its sprites too, at most 2% more by arithmetic, it could be under ours.
 
 | Match A | Moves | Cycles in all | Mean | Median | Most |
 |---|---|---|---|---|---|
