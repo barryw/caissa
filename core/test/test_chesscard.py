@@ -347,17 +347,21 @@ def test_a_game_too_long_for_the_card_goes_on_from_a_board(built, tmp_path):
 
 
 @pytest.mark.parametrize("moves,ply", [
-    ("e2e4 e7e5 e1e2 e8e7", 4),                         # no king at home: nobody can castle
-    ("e2e4 e7e5", 2),
+    ("", 0),
+    ("e2e4 e7e5", 1),                                   # one move at least: the card looks at what the last one took
     ("g1f3 g8f6 h1g1 a7a6 g1h1 a6a5", 2),               # a king at home: from before the rook left its corner,
     ("g1f3 g8f6 h1g1 a7a6 g1h1 a6a5 h1g1 a5a4", 6),     # for the last time
     ("g1f3 g8f6 h1g1 a7a6 g1h1 a6a5 a2a3 h8g8", 2),
     ("e2e4 e7e5 e1e2 a7a6 e2e1 a6a5", 4),               # or while the king was away
+    ("e2e4 e7e5 e1e2 e8e7 a2a3 a7a6", 5),
     ("a2a4 e7e6 h2h3 e8e7 h3h4 e7e8 h4h5", 5),
     ("a2a4 b8c6 h2h3 a8b8 h3h4 b8a8", 3),
-    ("b2b3 g7g6 e2e4 f8g7 e4e5 g7e5 a2a3 e5a1", 7),     # a rook taken in its corner: nothing tells the card
+    # A rook taken in its corner: the card does not see that the right is gone, so nothing is sought for it,
+    ("b2b3 g7g6 e2e4 f8g7 e4e5 g7e5 a2a3 e5a1 h2h3 h7h6", 9),
+    # but if it had left the corner before, the card has seen that.
+    ("b2b3 g7g6 a2a4 f8g7 a1a2 a7a6 a2a1 b7b6 d2d4 g7d4 h2h3 d4a1 h3h4 h7h6", 4),
     ("e2e4 a7a6 e4e5 d7d5", 3),                         # a capture en passant: from before the pawn's move
-    ("e2e4 a7a6 e4e5 a6a5", 4),
+    ("e2e4 a7a6 e4e5 d7d5 a2a3", 3),
 ])
 def test_a_board_from_which_the_card_knows_who_may_castle(engine, moves, ply):
     engine.new_game(moves.split())
@@ -436,8 +440,8 @@ def test_a_pause_as_long_as_the_opponents_last_part_of_a_second(engine, monkeypa
     engine.push("d2d4", (3 * 50 + 7) * FRAME)
     engine.go()
     assert [line for line in sent if line.startswith("go")] == [
-        "go seconds 3 pause 0 board rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b 1",
-        "go seconds 3 pause 7 board rnbqkbnr/pppp1ppp/8/4p3/3PP3/8/PPP2PPP/RNBQKBNR b 3"]
+        "go seconds 3 pause 0 board rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w 0",
+        "go seconds 3 pause 7 board rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w 2"]
 
 
 def test_the_piece_of_a_promotion(engine):
@@ -510,5 +514,26 @@ def test_the_real_card_does_not_castle_without_the_right(built, monkeypatch, bro
         card.new_game(opening.split() + 2 * shuffle.split())
         assert not card.board.is_repetition(3)
         assert card.go()[0] == card.board.peek()        # only a legal move gets there
+    finally:
+        card.close()
+
+
+@real_roms
+@pytest.mark.parametrize("brom", ["1.5", "3.6"])
+@pytest.mark.parametrize("opening,shuffle,ply", [
+    ("e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 d2d3 g8f6 c2c3 d7d6", "h1g1 a8b8 g1h1 b8a8", 246),
+    ("e2e4 e7e5 g1f3 g8f6 f1c4 f8c5 d2d3 d7d6 c2c3", "h8g8 b1d2 g8h8 d2b1", 249),
+])
+def test_the_real_card_goes_on_from_a_board(built, monkeypatch, brom, opening, shuffle, ply):
+    """Set up as it stands, the board would let the card castle, though the rook has been away; and it does."""
+    monkeypatch.setattr(chesscard, "SIMULATOR", built / "chesscard")
+    card = engines.make_engine(f"chesscard:15:{brom}")
+    try:
+        moves = opening.split() + 61 * shuffle.split()
+        card.new_game(moves[:ply + 4])
+        assert len(card.board.move_stack) >= 250 and card._sound_board().endswith(f" {ply}")
+        for _ in range(3):
+            assert card.go()[0] == card.board.peek()        # only a legal move gets there
+            card.push(next(iter(card.board.legal_moves)).uci())
     finally:
         card.close()
