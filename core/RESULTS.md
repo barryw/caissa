@@ -3269,7 +3269,7 @@ The core used 3.4% less time a move in A and 1.7% less in B.
 
 All on `beast`, 12 workers at `nice` 19: 53 minutes for the first A, 50 for A, 3 hours 40 for B. While the driver was tried out, before the trials, some games ran at a higher priority than `nice` 19, because the shells there start at -5.
 
-Files, not in the repository, under `core/build/quirkafleeg/`: `match-a/` (the first), `match-a2/`, `match-b/`, the trials, each with `games.pgn` and `result.json`; `checks/` and `scripts/`.
+Files, not in the repository, under `core/build/quirkafleeg/`: `match-a/` (the first), `match-a2/`, `match-b/`, the trials, each with `games.pgn` and `result.json`; `checks/` and `scripts/`. The clock of both sides is recounted from a `result.json` by `core/match/clock.py`, which is in the repository.
 
     python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.830 quirkafleeg:15 --openings core/match/openings_quirkafleeg.txt --offset 373 --count 200 --workers 12 --play-on --out DIR
     python3 core/match/run_match.py asm:IMAGE:177344640:uneven:0.929 quirkafleeg:tournament --openings core/match/openings_quirkafleeg.txt --offset 215 --count 100 --workers 12 --play-on --out DIR
@@ -3291,3 +3291,5 @@ In match B only Quirkafleeg was bound by the clock, a gap in its rules; that is 
 
     python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE:clock:40/7200+20/3600 quirkafleeg:tournament --openings core/match/openings_quirkafleeg.txt --offset 588 --count 100 --workers 12 --play-on --out DIR
     python3 core/match/clock.py DIR/result.json 40/7200+20/3600
+
+**The trial for match C**, openings 200 to 214, 30 games with SHARE 0.929 and the clock on both sides: +15 =6 -9. Mean cycles a move 172,892,557 for the core and 178,364,218 for Quirkafleeg, median 164,640,837 and 156,932,170. No overstep on either side; least time left at a control 0.1 s for the core and 99.2 s for Quirkafleeg. The formula gives 0.929 x 0.95 x 178,364,218 / 172,892,557 = 0.9104, 2.0% less, so there is no second trial. **Match C is played with SHARE 0.910.**
