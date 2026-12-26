@@ -34,6 +34,8 @@ The core and Colossus Chess 4.0 ran in simulators that count cycles, The Final C
 
 ## 2026-12-22: baseline, old Caissa against Colossus Chess 4.0
 
+The old Caissa was another engine, written in C. It is no longer in this repository; it is in the history up to commit e9ced46, with the paths that this file names for it: `src/`, `apps/`, and `core/match/old_nobook.c` up to 8e976d4.
+
 Code: commit `35bbc67`. Run from the repo root:
 
     python3 core/match/run_match.py old:400 colossus \
@@ -2014,7 +2016,7 @@ Of the 13 draws it had been ahead by more than 400 in 9. In two of them it was w
 
 White 100-0-0, Black 99-1-0. 150 material adjudications and 49 checkmates, all won, and one threefold repetition. By pairs 99.3% to 100%, an interval that means little with 99 of 100 pairs alike; Wilson's is in the table. The core: 4,704 moves, 13,904,318 cycles on average, 3,737 nodes, depth 4.3.
 
-**Equal time rests on an estimate here**, and `result.json` has `equal_time: null`: the old Caissa does not count cycles. The 400 nodes are 14,000,000 at 35,000 cycles a node, from `docs/performance.md`, where it is 35,140 at depth 3 with 853 nodes a move. At depth 2 with 262 nodes a move it is 41,189. With 400 nodes,
+**Equal time rests on an estimate here**, and `result.json` has `equal_time: null`: the old Caissa does not count cycles. The 400 nodes are 14,000,000 at 35,000 cycles a node, from `docs/performance.md` (in the history, commit e9ced46), where it is 35,140 at depth 3 with 853 nodes a move. At depth 2 with 262 nodes a move it is 41,189. With 400 nodes,
 between the two, the old Caissa probably has more than 14M a move, up to 16.5M, so the estimate favours it. Its 1,879,355 nodes are 65.8G cycles at the one figure and 77.4G at the other.
 
 All 4,704 searches were replayed beside the model without a difference (at most step 3). All 150 adjudicated games are won by Stockfish too.

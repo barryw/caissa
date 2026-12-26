@@ -22,6 +22,14 @@ JIFFY, IRQ = 16421, 219     # an interrupt comes every so many cycles and takes 
 SHUFFLE = "g1f3 g8f6 f3g1 f6g8".split()
 
 
+@pytest.fixture(scope="module")
+def model():
+    """The spec of the C reference, without its number of nodes."""
+    made = make("build/curve/model")
+    assert made.returncode == 0, made.stdout + made.stderr
+    return f"model:{CORE / 'build/curve/model'}"
+
+
 class Fake(engines.Engine):
     """Plays a script; `script` is shared by both sides, indexed by ply."""
 
@@ -186,26 +194,16 @@ def test_sprt():
     assert sprt(50, 0, 0, 0, 10) == "accept"
 
 
-def test_parallel_run_matches_serial(tmp_path):
-    args = ("old:50", "old:50", [["e2e4", "e7e5"], ["d2d4", "d7d5"]], 0, 2)
+def test_parallel_run_matches_serial(model, tmp_path):
+    args = (f"{model}:50", f"{model}:50", [["e2e4", "e7e5"], ["d2d4", "d7d5"]], 0, 2)
     one = run_match.run_match(*args, workers=1, out=tmp_path / "1")
     two = run_match.run_match(*args, workers=2, out=tmp_path / "2")
     assert [one[k] for k in "wdl"] == [two[k] for k in "wdl"]
     assert one["w"] + one["d"] + one["l"] == 4 and one["l"] == one["w"]
 
 
-def test_old_engines_play_and_report_nodes():
-    for spec in ("old:400", "oldfull:2"):
-        e = engines.make_engine(spec)
-        e.new_game(["e2e4", "e7e5", "g1f3", "b8c6"])   # in the old book
-        move, cost = e.go()
-        assert e.board.peek() == move
-        assert cost > 100 and (spec != "old:400" or cost <= 400)  # searched, on budget
-        e.close()
-
-
-def test_colossus_against_old_in_both_colours():
-    ours, col = engines.make_engine("old:200"), engines.make_engine("colossus")
+def test_colossus_against_the_model_in_both_colours(model):
+    ours, col = engines.make_engine(f"{model}:200"), engines.make_engine("colossus")
     for white, black in ((ours, col), (col, ours)):
         for e in (white, black):
             e.new_game(["e2e4", "e7e5"])
@@ -218,13 +216,13 @@ def test_colossus_against_old_in_both_colours():
     ours.close(), col.close()
 
 
-def test_colossus_without_its_files_stops_the_match_before_play(tmp_path, monkeypatch):
+def test_colossus_without_its_files_stops_the_match_before_play(model, tmp_path, monkeypatch):
     def missing(keys=False):
         raise ColossusMissing("ready.ram.bin")
     monkeypatch.setattr(engines, "require_files", missing)
     assert not issubclass(ColossusMissing, engines.ColossusEngine.void_errors)
     with pytest.raises(ColossusMissing, match="ready.ram.bin"):
-        run_match.run_match("old:1", "colossus", OPENINGS, 0, 2, workers=1, out=tmp_path)
+        run_match.run_match(f"{model}:1", "colossus", OPENINGS, 0, 2, workers=1, out=tmp_path)
     assert not list(tmp_path.iterdir())
 
 
@@ -432,8 +430,8 @@ def test_every_cost_of_both_sides_is_kept(tmp_path):
         assert set(costs) == {cost} and sum(costs) == result[side]["total"] and len(costs) == result[side]["moves"]
 
 
-def test_what_counts_the_cycles_is_hashed_with_the_image(core, tmp_path):
-    result = run_match.run_match(f"asm:{IMAGE}:1000000", "old:1", OPENINGS, 0, 1, workers=1, out=tmp_path)
+def test_what_counts_the_cycles_is_hashed_with_the_image(core, model, tmp_path):
+    result = run_match.run_match(f"asm:{IMAGE}:1000000", f"{model}:1", OPENINGS, 0, 1, workers=1, out=tmp_path)
     assert result["a_sha256"] == hashlib.sha256((BUILD / "core.bin").read_bytes()).hexdigest()
     assert result["a_runner_sha256"] == hashlib.sha256((BUILD / "core_sim").read_bytes()).hexdigest()
     assert result["b_sha256"] and result["b_runner_sha256"] is None
@@ -587,10 +585,10 @@ def test_stockfish_refuses_what_it_cannot_play(spec):
         engines.make_engine(spec)
 
 
-def test_a_missing_stockfish_stops_a_match_before_play(tmp_path, monkeypatch):
+def test_a_missing_stockfish_stops_a_match_before_play(model, tmp_path, monkeypatch):
     monkeypatch.setattr(engines, "STOCKFISH", "/no/such/engine")
     with pytest.raises(ValueError, match="/no/such/engine"):
-        run_match.run_match("old:1", "stockfish:2000", OPENINGS, 0, 1, workers=1, out=tmp_path)
+        run_match.run_match(f"{model}:1", "stockfish:2000", OPENINGS, 0, 1, workers=1, out=tmp_path)
     assert not list(tmp_path.iterdir())
 
 

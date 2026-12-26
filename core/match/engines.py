@@ -1,6 +1,6 @@
 """Engines the match runner can pit against each other.
 
-Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
+Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting |
 model:BINARY:NODES[:option=value,...] |
 asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]] | stockfish:ELO[:SECONDS+INCREMENT] |
 stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament |
@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import subprocess
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -30,9 +29,7 @@ from quirkafleeg import LEVELS, PRG, QuirkafleegGame
 from quirkafleeg import require_files as require_quirkafleeg
 
 CORE = Path(__file__).resolve().parents[1]
-SRC = CORE.parent / "src"
 BUILD = CORE / "build"
-OLD_DEPTH = 6           # no effect: cref searches to depth 64 when given a node budget
 MOVE_TIMEOUT = 600      # seconds; a hung engine counts as crashed
 # $B468..$B46F time control for colossus:long. The default level has 10 in
 # $B469/$B46E (about 14M cycles a move); 45 gives a median of about 54M.
@@ -186,48 +183,6 @@ class ProgramEngine(Engine):
             self._retypes = self.counters()["retypes"]
             self.game.close()
             self.game = None
-
-
-def build_old(selective: bool) -> Path:
-    """Old Caissa as its C64 build behaves, compiled into core/build/."""
-    name = "selective" if selective else "fullwidth"
-    out = BUILD / f"old_{name}"
-    sources = [SRC / f for f in ("board.c", "movegen.c", "eval.c",
-                                 f"search_{name}.c", "egtb.c")]
-    wrapper = CORE / "match" / "old_nobook.c"           # includes cref.c
-    sources.append(wrapper)
-    inputs = sources + list(SRC.glob("*.h")) + list(SRC.glob("*.inc"))
-    inputs.append(CORE.parent / "apps" / "cli" / "cref.c")
-    if out.exists() and out.stat().st_mtime >= max(p.stat().st_mtime for p in inputs):
-        return out
-    BUILD.mkdir(exist_ok=True)
-    flags = ["-DCREF_SEARCH_SELECTIVE=1"] if selective else []
-    with tempfile.TemporaryDirectory(dir=BUILD) as tmp:  # workers may race
-        binary = Path(tmp) / out.name
-        subprocess.run(["cc", "-O3", "-w", "-D__mos__", *flags, f"-I{SRC}",
-                        *map(str, sources), "-o", str(binary), "-lm"], check=True)
-        os.replace(binary, out)
-    return out
-
-
-class OldEngine(Engine):
-    """The shipped Caissa with its book off. It is given a FEN only, so no game
-    history: it cannot see repetitions. Cost is nodes + quiescence nodes, what
-    CAISSA_NODE_BUDGET charges."""
-
-    def __init__(self, selective: bool, depth: int, nodes: int = 0) -> None:
-        self.binary = build_old(selective)
-        self.depth = depth
-        self.env = {k: v for k, v in os.environ.items() if k != "CAISSA_NODE_BUDGET"}
-        if nodes:
-            self.env["CAISSA_NODE_BUDGET"] = str(nodes)
-
-    def _search(self):
-        out = subprocess.run(
-            [str(self.binary), "bestmove", self.board.fen(), str(self.depth)],
-            env=self.env, capture_output=True, text=True, check=True,
-            timeout=MOVE_TIMEOUT).stdout.split()
-        return out[1], sum(int(out[out.index(k) + 1]) for k in ("nodes", "qnodes"))
 
 
 class ModelEngine(Engine):
@@ -424,10 +379,6 @@ def make_engine(spec: str) -> Engine:
     if spec in ("colossus:strongest", "colossus:strongest-unpredicting"):
         pokes = {**dict(STRONGEST_POKES), 0xB49B: int(spec == "colossus:strongest")}
         return ColossusEngine(tuple(pokes.items()), keys=True, seconds=180)
-    if kind == "old":
-        return OldEngine(True, OLD_DEPTH, nodes=int(rest))
-    if kind == "oldfull":
-        return OldEngine(False, int(rest))
     if kind == "model":
         binary, nodes, *options = rest.split(":")
         pairs = options[0].split(",") if options else []
