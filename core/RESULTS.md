@@ -9,9 +9,9 @@ The core and Colossus Chess 4.0 ran in simulators that count cycles, Chess XL in
 |---|---|---|
 | **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...`, **delivered** | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
 | **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
-| **75.1%** (71.3% to 78.9%) against Chess XL 1.1.2, neural network, **its form without an REU**, no tournament clock, about 17 s a move, 400 games, +192 Elo | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 30 million cycles. The core used 5.0% less time. The openings leave Chess XL's book, which cannot be switched off; no thinking on the other's time |
-| **74.25%** (69.3% to 79.2%) against Chess XL 1.1.2, neural network, **its form without an REU, at its level of 3 minutes, no tournament clock on either side**, about 2.5 minutes a move, 200 games, +184 Elo | `ef9447991953...`, **delivered** | As above; a move of the core may take 282 million cycles, 286 s, one of Chess XL ends at 180 s. The core used 4.0% less time. Not a result under tournament rules |
-| **76.6%** (73.1% to 80.2%) against Chess XL 1.1.2 **on a C64 with a 16 MB REU, the core on an unexpanded one**, no tournament clock, about 17 s a move, 400 games, +206 Elo | `ef9447991953...`, **delivered** | **The hardware is unequal, in Chess XL's favour**: its table has 262,144 entries in place of 256, and it has endgame tables and a big book, but the openings leave that book. With uneven time, as above. The core used 5.4% less time. One opening was replaced after a fault of our driver; played again, it gives the same score |
+| **75.1%** (71.3% to 78.9%) against Chess XL 1.1.2, neural network, **its form without an REU**, no tournament clock, about 17 s a move, 400 games, +192 Elo | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 30 million cycles. The core used 5.0% less time. The openings leave Chess XL's book, which cannot be switched off; no thinking on the other's time. Openings in which our driver had cut a search of Chess XL's short were played again, with the same score |
+| **74.25%** (69.3% to 79.2%) against Chess XL 1.1.2, neural network, **its form without an REU, at its level of 3 minutes, no tournament clock on either side**, about 2.5 minutes a move, 200 games, +184 Elo | `ef9447991953...`, **delivered** | As above; a move of the core may take 282 million cycles, 286 s, one of Chess XL ends at 180 s. The core used 4.0% less time. Not a result under tournament rules. Openings in which our driver had cut a search of Chess XL's short were played again, with the same score |
+| **76.6%** (73.1% to 80.2%) against Chess XL 1.1.2 **on a C64 with a 16 MB REU, the core on an unexpanded one**, no tournament clock, about 17 s a move, 400 games, +206 Elo | `ef9447991953...`, **delivered** | **The hardware is unequal, in Chess XL's favour**: its table has 262,144 entries in place of 256, and it has endgame tables and a big book, but the openings leave that book. With uneven time, as above. The core used 5.4% less time. One opening was void by a fault of our driver and was played again; the score with a spare one in its place is the same |
 | **93.6%** (91.4% to 95.9%) against Colossus at its default level, 400 games, 14 million cycles a move | `c3615ad85c58...`, older, with the older evaluation `net8` | Equal time by the rule: the core used 8.4% less. Without what is counted for one side only it used 1.2% to 3.1% **more**. Colossus's book and its thinking on our time were off. 270 of the 400 games were decided by material; 3 of those are draws by Stockfish |
 | **92.75%** (89.5% to 96.0%) against Colossus at its strongest, 180 s a move, 200 games, 201 million cycles | `110c19c6539c...` | The goal was 90% for the lower end too: missed by half a point. 142 games decided by material. Colossus thought on our time as well, not charged |
 | 96.0% (93.1% to 98.9%), the same with Colossus's book in use, 100 games | `110c19c6539c...` | From 50 common openings of 2 to 4 plies. The core used 1.6% less time |
@@ -3498,3 +3498,24 @@ It was found by the review of these matches, not by us, and what we had written,
 - They are played once. Only a game that ends without a result, by a fault, is begun again, and that is told.
 - The corrected score is the result of each match; the score as first played stands beside it. Intervals, mean times and verdicts are worked out anew. If our mean time is over Chess XL's in a corrected match, that is said and it does not count as at equal time.
 
+**Played again, and the corrected results** (commit `253ea16`, `beast`, all games valid, no fault). Every search after a set-up was whole: A 20 h5h4 13,375,444 cycles, A 112 e5b8 19,920,501, A 161 a6a5 17,110,230, B 312 g8b8 177,296,362, C 28 g8d8 19,192,969.
+
+| Opening | As played, core White and core Black | Played again |
+|---|---|---|
+| A 20 | won, won | won, won |
+| A 112 | won, won | won, won |
+| A 161 | won, drawn (bare material) | won, drawn (bare material) |
+| B 312 | won, won | won, won |
+| C 28 | won, won (the spare 200) | won, won |
+
+**No result of a game changed, so the corrected scores are those as first played:**
+
+| Match, corrected | W/D/L | Score, 95% by pairs | Elo | Mean cycles a move, core and Chess XL | As first played |
+|---|---|---|---|---|---|
+| **A**, no REU, 20 SEC | 279/43/78 | **75.1%** (71.3% to 78.9%) | +192 (+158 to +229) | 16,271,327 and 17,126,198 | the same; 16,272,599 and 17,123,836 |
+| **B**, no REU, 3 MIN | 131/35/34 | **74.25%** (69.3% to 79.2%) | +184 (+141 to +233) | 144,859,049 and 150,984,091 | the same; 144,860,433 and 150,962,839 |
+| **C**, 16 MB REU against our unexpanded C64, 20 SEC | 279/55/66 | **76.6%** (73.1% to 80.2%) | +206 (+174 to +243) | 16,101,926 and 17,001,382 | the same; 16,093,468 and 17,005,153 |
+
+Our mean time is under Chess XL's in all three, by 5.0%, 4.1% and 5.3%, and the verdicts stand. Wins, draws and losses by colour and the ends of the games are as given above too; the tables of cycles above are those as first played.
+
+**The games that Chess XL's limit of 254 half-moves ended** (7, 8 and 4) count as draws. Left out, the scores are 75.6%, 75.3% and 76.9%; all counted as losses of the core, 74.3%, 72.3% and 76.1%.
