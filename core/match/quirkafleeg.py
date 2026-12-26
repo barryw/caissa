@@ -38,6 +38,7 @@ PRG_MD5 = "11171eef80f3c6588fdbd0b3935dc770"
 # What the panel says of a level, and the seconds of the C64 after which a search counts as hung.
 LEVELS = {"15": ("15 s per move", 300), "tournament": ("40/2h + 20/1h", 7200)}
 BLUE = 6                                # the border when the screen will be off, until the first search
+GOES_ON = ("YOUR MOVE", "CHECK")
 OVER = ("CHECKMATE", "STALEMATE", "DRAW", "TIME")
 HOLD = 0.03                             # seconds that a key is held, and then not
 PATIENCE = 20                           # seconds for anything that is no search
@@ -438,16 +439,32 @@ class QuirkafleegGame:
             self.board.push(move)
             after[self.board.board_fen()] = move
             self.board.pop()
-        look = self._wait("a legal move", lambda look: look.panel(STATUS) != "THINKING..."
-                          and self.pieces.read(look) in after)
-        move, status = after[self.pieces.read(look)], look.panel(STATUS)
+        said = [""]
+
+        def moved(look):
+            said.append(look.panel(STATUS))
+            if said[-1] in GOES_ON:
+                return self.pieces.read(look) in after
+            return said[-1] != "THINKING..." and said[-1] == said[-2]       # not half written
+        look = self._wait("a legal move", moved)
+        status = said[-1]
+        if self.pieces.read(look) not in after:
+            self._fail(f"it says {status}", look)
+        move = after[self.pieces.read(look)]
         self.board.push(move)
         spent = abs(look.clock(self._colour) - clock)
         self.log.append(f"move {move.uci()} cycles {cycles} "
                         f"clock {look.clock(self._colour)} charged {spent} score {look.panel(SCORE) or '-'}"
-                        + ("" if status in ("YOUR MOVE", "CHECK") else f" says {status}"))
-        if status.startswith("CHECKMATE") != self.board.is_checkmate() \
-                or status.startswith("STALEMATE") != self.board.is_stalemate():
+                        + ("" if status in GOES_ON else f" says {status}"))
+        drawn = (self.board.is_repetition(3) or self.board.is_fifty_moves()
+                 or self.board.is_insufficient_material())
+        over = ("CHECKMATE" if self.board.is_checkmate() else "STALEMATE" if self.board.is_stalemate()
+                else "DRAW" if drawn else None)
+        if status in GOES_ON:
+            wrong = over in ("CHECKMATE", "STALEMATE")      # it plays on in some drawn positions
+        else:
+            wrong = not over or not status.startswith(over)
+        if wrong:
             self._fail(f"it says {status}", look)
         self.vice.rest()
         return move, cycles

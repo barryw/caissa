@@ -8,7 +8,7 @@ The core and Colossus Chess 4.0 ran in simulators that count cycles, Quirkafleeg
 | Result | Image | To be said beside it |
 |---|---|---|
 | **62.4%** (57.9% to 66.9%) against Quirkafleeg C64 1.4.0 at 15 s a move, 400 games, +88 Elo | `ef9447991953...`, **delivered** | With uneven time, a rule of the host. The core used 3.4% less time a move. No books, no thinking on the other's time. A first match, 60.9%, used 0.3% more time than Quirkafleeg, so it does not count and was played again |
-| **67.0%** (61.6% to 72.4%) against Quirkafleeg at its tournament level, about 3 minutes a move, 200 games, +123 Elo | `ef9447991953...`, **delivered** | As above, 1.7% less time a move **in the mean only: Quirkafleeg was bound by its clock and the core by none**. In 55 games the core would have overstepped that clock; with all of these lost it would be 59.5% (53.3% to 65.7%) |
+| **67.0%** (61.6% to 72.4%) against Quirkafleeg at its tournament level, **the core without a clock**, about 3 minutes a move, 200 games, +123 Elo | `ef9447991953...`, **delivered** | As above, 1.7% less time a move **in the mean only: Quirkafleeg was bound by its clock and the core by none**. In 55 games the core would have overstepped that clock; with all of these lost it would be 59.5% (53.3% to 65.7%), which is no bound: with a clock it would have played other moves |
 | **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...`, **delivered** | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
 | **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
 | **93.6%** (91.4% to 95.9%) against Colossus at its default level, 400 games, 14 million cycles a move | `c3615ad85c58...`, older, with the older evaluation `net8` | Equal time by the rule: the core used 8.4% less. Without what is counted for one side only it used 1.2% to 3.1% **more**. Colossus's book and its thinking on our time were off. 270 of the 400 games were decided by material; 3 of those are draws by Stockfish |
@@ -3162,7 +3162,7 @@ Files of the six counted matches and the two trials, not in the repository: `cor
 
 ## 2026-12-26: the delivered core against Quirkafleeg C64 1.4.0: rules, written before any counted game
 
-Quirkafleeg (Anders Strange, 2026, freeware) is a new chess program for an unexpanded C64. Its author measured 91.7% against Colossus 4.0 (60 games, a C model of the engine) and 56.5% against LEO VII.5 (400 games, program against program). Two matches are played against it. No pass mark: the results stand whatever they are, and nothing in our engine is changed for them.
+Quirkafleeg (Anders Strange, 2026, freeware) is a new chess program for an unexpanded C64. Its author measured 91.7% against Colossus 4.0 (version 1.1.0, 60 games, a C model of the engine) and 56.5% against LEO VII.5 (version 1.3.1, 400 games, program against program), neither with the version 1.4.0 played here. Two matches are played against it. No pass mark: the results stand whatever they are, and nothing in our engine is changed for them.
 
 - **Our engine**: the delivered image, `core.bin` `ef9447991953...`, run by `core_sim` `5b3cc9fd2bc4...`, without the book. Spec `asm:IMAGE:L:uneven:SHARE`: usual time U = SHARE x L, up to 2U in trouble. The rule for that is the simulator's, not the core's.
 - **Quirkafleeg**: the released file `quirkafleeg-c64-v1.4.0.prg`, MD5 `11171eef80f3...`, unmodified, in VICE 3.7.1 `x64sc`, PAL (985,248 Hz), warp. It is used as a person uses it: keys on the C64's keyboard, all else read from its screen (`quirkafleeg.py`). Nothing in its memory is written.
@@ -3226,14 +3226,14 @@ The first trial was begun twice. In the first attempt one of its games could not
 
 **So match B is played with SHARE 0.929, U = 164,753,171.** Two earlier starts of the first trial were stopped by us before a pair was scored, one for the fault with F2 and one because another job needed the machine; they gave no numbers. The same margin of 3% was too small in match A, and it is not changed for match B: the rule stands as written.
 
-## 2026-12-26: the delivered core against Quirkafleeg C64 1.4.0: 62.4% at 15 s a move, 67.0% at its tournament level
+## 2026-12-26: the delivered core against Quirkafleeg C64 1.4.0: 62.4% at 15 s a move; 67.0% against its tournament level, the core without a clock
 
-By the rules of the entry before. Both matches are valid and at equal time by those rules, and in both the whole interval is over 50%: **the delivered core, with uneven time, is stronger than Quirkafleeg at both levels, in the mean time a move.** Match A is the second one; the first was 0.3% over their time and is in the table too.
+By the rules of the entry before. Both matches are valid and at an equal mean time a move by those rules, and in both the whole interval is over 50%: **the delivered core, with uneven time, is stronger than Quirkafleeg at 15 s a move. In match B it is stronger at an equal mean time, with only Quirkafleeg bound by the clock: that is no result under tournament clocks.** Match A is the second one; the first was 0.3% over their time and is in the table too.
 
 | | Openings, SHARE | W | D | L | Score | 95%, by pairs | Elo | As White | As Black |
 |---|---|---|---|---|---|---|---|---|---|
 | **A**, 15 s a move | 373 to 572, 0.830 | 233 | 33 | 134 | **62.4%** | 57.9% to 66.9% | +88 (+55 to +122) | 118-13-69 | 115-20-65 |
-| **B**, 40 moves in 2 h, then 20 an hour | 215 to 314, 0.929 | 114 | 40 | 46 | **67.0%** | 61.6% to 72.4% | +123 (+82 to +168) | 57-24-19 | 57-16-27 |
+| **B**, Quirkafleeg on 40 moves in 2 h, then 20 an hour, **the core on no clock** | 215 to 314, 0.929 | 114 | 40 | 46 | **67.0%** | 61.6% to 72.4% | +123 (+82 to +168) | 57-24-19 | 57-16-27 |
 | A, first time, **not at equal time** | 0 to 199, 0.859 | 220 | 47 | 133 | 60.9% | 56.4% to 65.4% | +77 (+45 to +110) | 109-25-66 | 111-22-67 |
 
 | Cycles a move | Moves | Mean | in seconds | Median | Most | In all |
@@ -3252,7 +3252,7 @@ The core used 3.4% less time a move in A and 1.7% less in B.
 
 **What is unequal, and what belongs beside the numbers:**
 
-- **In match B Quirkafleeg had a clock and the core had none.** The rules fixed only the mean time over the match. Held to the same clock, 2 hours for 40 moves and an hour for each 20 more, **the core would have overstepped it in 55 of the 200 games**, in 29 of them by move 40, and Quirkafleeg in none. Our rule for uneven time takes up to twice the usual time in trouble and does not look at what is left. The core scored 15 points in those 55 games, 27%, and 82% in the others. With all 55 counted as lost, match B would be 59.5% (53.3% to 65.7%), +67 Elo (+23 to +113). This was worked out after play and is not the result by the rules, but **67.0% is not a result under tournament clocks.** A host that plays on a clock needs a rule that watches it; none was measured here.
+- **In match B Quirkafleeg had a clock and the core had none.** The rules fixed only the mean time over the match. Held to the same clock, 2 hours for 40 moves and an hour for each 20 more, **the core would have overstepped it in 55 of the 200 games**, in 29 of them by move 40, and Quirkafleeg in none. Our rule for uneven time takes up to twice the usual time in trouble and does not look at what is left. The core scored 15 points in those 55 games, 27%, and 82% in the others. With all 55 counted as lost, match B would be 59.5% (53.3% to 65.7%), +67 Elo (+23 to +113). That is no bound: a core that watched its clock would have played other moves, in these games and perhaps in others, so the true figure may be on either side. All this was worked out after play, though it could have been seen before: by the same count the core oversteps in 5 of the 24 games of the first trial at this level and in 3 of 24 of the second. It is not the result by the rules, but **67.0% is not a result under tournament clocks.** A host that plays on a clock needs a rule that watches it; none was measured here.
 - **Uneven time is the host's rule, not in the core.** In A a move of the core may take 23 million cycles, in B 330 million (334 s); Quirkafleeg's longest took 33 million and 793 million.
 - Quirkafleeg's cycles are the time that its screen is off. The 0.14 s a move around that are not charged to it; that is 1% at 15 s, in its favour.
 - Quirkafleeg ran in VICE, the core in `core_sim`, both counting cycles of a PAL C64 with the screen off; nothing ran on a real C64.
@@ -3263,7 +3263,7 @@ The core used 3.4% less time a move in A and 1.7% less in B.
 
 **Faults**: none in the 1,000 games. No opening replaced, no illegal move, crash or hang, no game that had to be set up again; its board was ours at every search and after every move. Our move had to be typed again 307, 306 and 160 times (first A, A, B), which costs neither side time.
 **Its word on the end of a game** was python-chess's in all 1,000, but for two kinds: games at 300 half-moves, a limit that is ours, and three games with a bishop each on squares of one colour, which are drawn for python-chess and which it plays on, as its README says.
-**Its own clock** charged 328,933 s in A and 2,431,292 s in B, against 326,339 and 2,430,043 s by the cycles; it never ran out, and had at least 89 s left in B.
+**Its own clock** charged 328,933 s in A and 2,431,292 s in B, against 326,339 and 2,430,043 s by the cycles; it never ran out: at the controls of B it had at least 48 s left on its screen, 64 s by the cycles.
 
 **Checks**: wins, draws and losses counted again from the PGN files, the same; all games of each match are distinct; every mate in the PGN is one. `core.bin` `ef9447991953...`, `core_sim` `5b3cc9fd2bc4...`, the program's file MD5 `11171eef80f3...` before and after.
 

@@ -27,6 +27,7 @@ class FakeVice:
     replies: list[str] = []
     lose: tuple[int, ...] = ()
     spoil = None                # called with the board after its move is made
+    says = None                 # instead of what is so, after its moves
     stuck = False               # it never ends a search
 
     def __init__(self):
@@ -140,6 +141,8 @@ class FakeVice:
         status = ("SETUP: WHITE" if self.setup else "THINKING..." if self.thinking else
                   "CHECKMATE" if self.board.is_checkmate() else "STALEMATE" if self.board.is_stalemate() else
                   "DRAW: 50 MV." if self.board.is_fifty_moves() else "CHECK" if self.board.is_check() else "YOUR MOVE")
+        if self.says and self.plays and not self.thinking:
+            status = self.says
         off = not self.on["ponder"], not self.on["sound"]
         for row, text in ((4, f" Black 0:00:{self.clocks[0]:02}"), (6, status), (7, "Equal"), (16, LEVELS[self.level]),
                           (15, {(1, 1): "Pond+snd off", (1, 0): "Ponder off", (0, 1): "Sound off"}.get(off, "")),
@@ -268,6 +271,25 @@ def test_a_mate_that_it_does_not_see_is_a_fault():
     g.vice.board.is_checkmate = lambda: False
     with pytest.raises(QuirkafleegFault, match="it says CHECK"):
         g.reply()
+
+
+@pytest.mark.parametrize("says", ["TIME", "CHECKMATE", "BLACK: TIME", "DRAW: REPET.", "DRAW: 50 MV.", "STALEMATE", "SETUP: WHITE"])
+def test_an_end_that_is_none_is_a_fault_at_once_with_its_word(says):
+    with pytest.raises(QuirkafleegFault, match=f"it says {says}, ply 3"):
+        game("e2e4 e7e5", "g1f3", says=says).reply()
+
+
+def test_time_without_a_move_is_a_fault_at_once_with_its_word(monkeypatch):
+    monkeypatch.setattr(quirkafleeg, "PATIENCE", 1000)
+    g = game("e2e4 e7e5", "g1f3", says="TIME")
+    g.vice.spoil = g.vice.board.pop
+    with pytest.raises(QuirkafleegFault, match="it says TIME, ply 2"):
+        g.reply()
+
+
+def test_a_draw_that_is_one_is_no_fault():
+    g = game("g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1", "f6g8", says="DRAW: REPET.")
+    assert g.reply()[0].uci() == "f6g8" and g.log[-1].endswith("says DRAW: REPET.")
 
 
 def test_it_rests_while_the_other_thinks():
