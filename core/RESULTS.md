@@ -3227,7 +3227,7 @@ Files, not in the repository, on `sob` under `task17/`: `run/P1` to `P10` with M
 
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py chesscard:15:1.5 chesscard:15:3.6 --openings core/match/openings_tune.txt --offset 0 --count 100 --workers 8 --play-on --out DIR
 
-## 2026-12-26: the delivered core against The Final ChessCard, a cartridge with its own 5 MHz processor: rules, written before any counted game
+## 2026-12-26: the delivered core against The Final ChessCard, a cartridge with its own 5 MHz processor, at equal time, without the card's time credit: rules, written before any counted game
 
 Two matches against the card of the entry before. No pass mark: the results stand whatever they are, a loss too, and nothing in our engine is changed for them. **The card has a processor of its own, a 65SC02 at 5 MHz, about five times the clock of the C64's 6510, on which our core runs.** The time is equal, the hardware is not; that is said beside every result.
 
@@ -3251,7 +3251,7 @@ Two matches against the card of the entry before. No pass mark: the results stan
 
 **Equal time**: our mean cycles a move over the match are at most the card's. If they are over, the match is reported as not at equal time, with both numbers, and is played once more on the openings kept for that; SHARE then comes by the same formula from the match itself. That is the only ground for playing a match again.
 
-**The card's credit is left out, and a real card could think longer against us.** The C64's program keeps a clock for the card's opponent: it begins with about one level of seconds, gets one more with each move, loses what was used and does not go under 0. For each of its searches the card gets the level and an eighth of that clock. This is what the ten games in MAME show: the aim that was sent was that sum in 438 of 439 searches, by the clock as last logged, and the longest time was four times it, byte by byte, in all. The driver sends the level alone. The more our mean is under the level, the more is left out: at level 244 an opponent who uses 77 s less leaves the card nearly 10 s more with each move. What it comes to at our times is worked out from the times in the trials and in the matches, and stands with the results. It is not simply more time: the longest time is sent with its carry forgotten, so from an aim of 64 s it can be shorter than the aim. **So the card here has the seconds of its level and is not the whole product, which could be stronger or, by the forgotten carry, weaker in single searches.**
+**The card's credit is left out, and a real card could think longer against us.** The C64's program keeps a clock for the card's opponent: it begins with about one level of seconds, gets one more with each move, loses what was used and does not go under 0. For each of its searches the card gets the level and an eighth of that clock. This is what the ten games in MAME show: the aim that was sent was that sum in 438 of 439 searches, by the clock as last logged, and the longest time was four times it, byte by byte, in all. The driver sends the level alone. The more our mean is under the level, the more is left out: at level 244 an opponent who uses 77 s less leaves the card nearly 10 s more with each move. Worked out from our times in the trials below, the C64 would have asked for **about 23 s a move instead of 15 at level 15** (5% to 95% of the searches: 15 to 32 s) in the first trial and about 29 s (19 to 44 s) in the second, whose SHARE is nearly that of match A, and for **about 652 s instead of 244 at level 244** (384 to 1054 s). It is worked out again from the matches and stands with their results. It is not simply more time: the longest time is sent with its carry forgotten, so from an aim of 64 s it can be shorter than the aim. **So both matches are at equal time, without the card's time credit: in the heading, the verdict and the summary they are called so, and neither is a result against the card as sold or at its level 244 without that.**
 
 **End of a game**: `--play-on`, no rule on material. Mate, stalemate, threefold repetition, fifty moves, bare material, or a draw at 300 half-moves, by python-chess.
 
@@ -3267,3 +3267,15 @@ Two matches against the card of the entry before. No pass mark: the results stan
 
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:SHARE chesscard:15:1.5 --openings core/match/openings_chesscard.txt --offset 0 --count 200 --workers 8 --play-on --out DIR
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE chesscard:244:1.5 --openings core/match/openings_chesscard.txt --offset 430 --count 100 --workers 8 --play-on --out DIR
+
+**Trials, and SHARE for both matches** (before any counted game; no crash, illegal move or replaced opening):
+
+| Trial | Openings | SHARE | Score of the core | Our mean cycles a move, m | The card's, X | s x 0.95 x X / m |
+|---|---|---|---|---|---|---|
+| A | 650 to 679 | 0.934 | +40 =5 -15 | 14,755,977 | 14,425,593 | 0.867, 7.1% less, so once again |
+| A, second | 680 to 709 | 0.867 | +39 =8 -13 | 13,293,705 | 13,909,313 | **0.861** |
+| B | 710 to 729 | 0.897 | +37 =2 -1 | 162,647,337 | 167,744,772 | **0.878**, 2.0% less |
+
+**So match A is played with SHARE 0.861, U = 12,054,000, and match B with SHARE 0.878, U = 155,708,594.** The scores of the trials have no part in it.
+
+**Where**: the trials and match A on `sob`, 8 workers at `nice` 19, match B on `beast`, at most 12 workers. Before match B one finished pair of match A is played again on `beast`; its moves and cycles have to be those of `sob`.
