@@ -16,7 +16,7 @@ SETS = {"openings_tune.txt": 400, "openings_final.txt": 600, "openings_selfplay.
         "openings_confirm.txt": 1000, "openings_speed.txt": 400,
         "openings_rating.txt": 820, "openings_uneven.txt": 1300,
         "openings_levels.txt": 320, "openings_tournament.txt": 240,
-        "openings_delivered.txt": 400}
+        "openings_delivered.txt": 400, "openings_chesscard.txt": 760}
 
 
 @cache

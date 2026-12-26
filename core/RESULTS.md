@@ -3226,3 +3226,44 @@ Files of the six counted matches and the two trials, not in the repository: `cor
 Files, not in the repository, on `sob` under `task17/`: `run/P1` to `P10` with MAME's logs, `m/` with `games.pgn` and `result.json` of each level, `m/v15v36` and `m/plumb*`.
 
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py chesscard:15:1.5 chesscard:15:3.6 --openings core/match/openings_tune.txt --offset 0 --count 100 --workers 8 --play-on --out DIR
+
+## 2026-12-26: the delivered core against The Final ChessCard, a cartridge with its own 5 MHz processor: rules, written before any counted game
+
+Two matches against the card of the entry before. No pass mark: the results stand whatever they are, a loss too, and nothing in our engine is changed for them. **The card has a processor of its own, a 65SC02 at 5 MHz, about five times the clock of the C64's 6510, on which our core runs.** The time is equal, the hardware is not; that is said beside every result.
+
+- **Our engine**: the delivered image, `core.bin` `ef9447991953...`, run by `core_sim` `5b3cc9fd2bc4...`, without the book. Spec `asm:IMAGE:L:uneven:SHARE`: usual time U = SHARE x L, up to 2U in trouble. The rule for that is the simulator's, a rule of the host and not in the core.
+- **The card**: BROM 1.5, the stronger of the two here (60.75% against 3.6), in `match/chesscard.c`, unmodified, "easy mode", book off. Neither side has its book or thinks on the other's time.
+- **Time**: the card has levels and no tournament clock, so ours has none either. Both sides are counted in cycles of a PAL C64, 985,248 a second. The card's time goes from the frame in which the C64 begins to speak to it to the one in which it has the answer; ours is all that `core_sim` counts for a move, with the screen off. The card does not depend on the screen; with it on, the core takes 7 to 9% longer for the same search.
+
+| | The card's level | L | Openings, both colours | Games | Spare |
+|---|---|---|---|---|---|
+| **match A** | `chesscard:15:1.5`, 15.3 s a move in the mean | 14,000,000 | 0 to 199 | 400 | 200 to 214 |
+| A once more, if due | the same | the same | 215 to 414 | 400 | 415 to 429 |
+| **match B** | `chesscard:244:1.5`, about 177 s a move in the mean | 177,344,640 (180 s) | 430 to 529 | 200 | 530 to 539 |
+| B once more, if due | the same | the same | 540 to 639 | 200 | 640 to 649 |
+| trial A; second, if due | as A | as A | 650 to 679; 680 to 709 | 60 each | |
+| trial B; second, if due | as B | as B | 710 to 729; 730 to 749 | 40 each | |
+| for faults of the driver | | | 750 to 759 | | |
+
+**Openings**: `openings_chesscard.txt`, new, 760 lines by `make_openings.py` with seed 20261261, Stockfish 19 `0f83d24cc46d...`. No line ends in a position that ends a line of another set in `match/`, nor of the sets for Quirkafleeg, LEO and Chess XL on their branches; 40 end in one that stands inside such a line. A program read `openings_final.txt` to keep the set apart from it; nothing is played from it.
+
+**SHARE** is set by the trials, by cycles alone; their scores are given and decide nothing. Trial A begins with 0.934, trial B with 0.897. From a trial with share s: m, our mean cycles a move, and X, the card's. SHARE for the match is **s x 0.95 x X / m**, cut to three decimals. If that is more than 5% from s, the second trial is played with the new share, and the same formula applied to it gives the last value. The margin is 5% because 3% was too small once against Quirkafleeg.
+
+**Equal time**: our mean cycles a move over the match are at most the card's. If they are over, the match is reported as not at equal time, with both numbers, and is played once more on the openings kept for that; SHARE then comes by the same formula from the match itself. That is the only ground for playing a match again.
+
+**The card's credit is left out, and a real card could think longer against us.** The C64's program keeps a clock for the card's opponent: it begins with about one level of seconds, gets one more with each move, loses what was used and does not go under 0. For each of its searches the card gets the level and an eighth of that clock. This is what the ten games in MAME show: the aim that was sent was that sum in 438 of 439 searches, by the clock as last logged, and the longest time was four times it, byte by byte, in all. The driver sends the level alone. The more our mean is under the level, the more is left out: at level 244 an opponent who uses 77 s less leaves the card nearly 10 s more with each move. What it comes to at our times is worked out from the times in the trials and in the matches, and stands with the results. It is not simply more time: the longest time is sent with its carry forgotten, so from an aim of 64 s it can be shorter than the aim. **So the card here has the seconds of its level and is not the whole product, which could be stronger or, by the forgotten carry, weaker in single searches.**
+
+**End of a game**: `--play-on`, no rule on material. Mate, stalemate, threefold repetition, fifty moves, bare material, or a draw at 300 half-moves, by python-chess.
+
+**The card after 250 half-moves**: it has no room for more and gets a board and the moves since. It has then forgotten what stood on the board before, for repetitions, and how far the 50 moves are. If the board that tells it all its rights is 250 half-moves back or more, the driver ends with "no room for more moves", a crash; that was not seen in games up to 300. The number of games that long is given.
+
+**Faults**:
+
+- **A fault of the card itself**: it can castle with a rook that came to the corner of one that was taken. An illegal move is taken for that fault only if the PGN shows it: castling, a rook taken in that corner before, that king never moved, the other rook there now. The opening is then replaced by the next spare one, both games, and the score is given both ways: **without that opening, which is the headline**, and with that game as the card's loss. The runner prints INVALID for it all the same.
+- **Any other illegal move or crash of the card** is taken for an error of our driver: play stops, the cause is found and mended with a test, and the games it touched are played again.
+- An illegal move or a crash of our core counts as a loss and makes the match invalid as evidence.
+
+**Reported**: wins, draws, losses; the score with its 95% interval by pairs of games; Elo with the interval; as White and as Black; how the games ended; the time of both; the credit; faults; what is unequal. **"Stronger" is said only if the whole interval is over 50%, "weaker" if it is under, else the match is undecided.** No game is left out but by the rule above, and no match is played again for its score.
+
+    CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:SHARE chesscard:15:1.5 --openings core/match/openings_chesscard.txt --offset 0 --count 200 --workers 8 --play-on --out DIR
+    CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE chesscard:244:1.5 --openings core/match/openings_chesscard.txt --offset 430 --count 100 --workers 8 --play-on --out DIR
