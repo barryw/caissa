@@ -25,8 +25,9 @@ def test_clean_removes_what_the_build_made_and_nothing_else(tmp_path):
     make(tree)
     assert "core/build/6502/core.bin" in files()
     make(tree / "core", "-j4", "build", "build/keycolossus", "build/chesscard", "build/6502/shadow", "build/6502/core_sim",
-         "build/6502/core.prg", "build/curve/san_test_eval")
+         "build/6502/core.prg")
     make(tree / "core", "EVAL=hand", "build/hand/test_eval", "build/hand/kernel.size", "build/hand/run_timing")
+    (tree / "core/build/curve/san_test_eval").touch()     # to link it takes sanitizers that not every clang has
     others = {"build/colossus_extract/runtime/ready.ram.bin", "core/build/match/games.pgn", "core/build/6502/notes.txt",
               "core/build/curve/NET.h"}
     for name in others:
