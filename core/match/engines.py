@@ -2,7 +2,7 @@
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
 model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE] | stockfish:ELO[:SECONDS+INCREMENT] |
-stockfish:skillLEVEL[:SECONDS+INCREMENT]
+stockfish:skillLEVEL[:SECONDS+INCREMENT] | chesscard:SECONDS[:BROM]
 """
 from __future__ import annotations
 
@@ -355,4 +355,7 @@ def make_engine(spec: str) -> Engine:
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
         return StockfishEngine(strength, float(seconds), float(increment))
+    if kind == "chesscard":
+        from chesscard import ChesscardEngine       # it needs the classes above
+        return ChesscardEngine(*rest.split(":"))
     raise ValueError(f"unknown engine spec {spec!r}")
