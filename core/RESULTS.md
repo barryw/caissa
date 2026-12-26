@@ -3219,7 +3219,7 @@ Files of the six counted matches and the two trials, not in the repository: `cor
 - **Not at equal time by the runner's rule**: 1.5 used 191.9G cycles and 3.6 188.0G, 2.0% more for 1.5. Both had the same level, and 2% of time is, by estimate, worth a few Elo at most.
 - 200 distinct games, no crash or illegal move. 173 ended by mate, 17 by threefold, 6 by bare material, 3 by fifty moves, 1 at 300 half-moves.
 - An earlier trial of 8 games at level 10 had two crashes, both of the driver, at the draws that the card declares by itself. That was mended before this trial; the 8 games were played again without one.
-- **The trial was played before the driver was changed** in how a game goes on after a draw that the card calls. All 200 games were played again, once, with the driver as committed in 098a4df: +108 =27 -65 again, no crash or illegal move. 193 games are the same in every answer and cycle. The other 7 have the same moves, result and length, and differ in the time of some answers.
+- **The trial was played before the driver was changed** in how a game goes on after a draw that the card calls. All 200 games were played again, once, with the driver as committed in 098a4df: +108 =27 -65 again, no crash or illegal move. 193 games are the same in every answer and cycle. The other 7 have the same moves, result and length, and differ in 15 answers: all in time, three of them also in depth, score or state.
 
 **Plumbing, no evidence**: 8 games of the delivered core (`ef9447991953...`, 14,000,000 cycles, SHARE 0.934) against the card at level 15, 4 against each BROM, +6 =1 -1, no crash or illegal move. SHARE is not set for this opponent.
 
