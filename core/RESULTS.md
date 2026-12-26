@@ -2,13 +2,16 @@
 
 ## Summary, 2026-12-26
 
-The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first two rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
-The core and Colossus Chess 4.0 ran in simulators that count cycles, nothing on a real C64; the screen's cycles are counted for neither side. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
+The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first five rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
+The core and Colossus Chess 4.0 ran in simulators that count cycles, nothing on a real C64; the screen's cycles are counted for neither side. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus) and the matches against The Final ChessCard, which were played out.
 
 | Result | Image | To be said beside it |
 |---|---|---|
 | **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...`, **delivered** | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
 | **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
+| **73.1%** (69.0% to 77.3%) against The Final ChessCard, BROM 1.5, level 15, **at equal time, without the card's time credit**, 400 games, 13.3 million cycles a move | `ef9447991953...`, **delivered** | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** The core used 6.5% less time. The C64's program would have asked the card for about 27 s a move and not 15, see the next row. With uneven time, as above; no clock on either side, no book, no thinking on the other's time |
+| **61.1%** (56.5% to 65.8%) against the same card and level **with its time credit, at UNEQUAL time in the card's favour**: 24.7 s a move for the card, 13.8 s for the core, 400 games | `ef9447991953...`, **delivered** | As above. The credit follows what the C64 sent in MAME in 438 of 439 searches |
+| **86.75%** (82.6% to 90.9%) against the same card, level 244, about 170 s a move, **at equal time, without the card's time credit**, 200 games, 161 million cycles a move | `ef9447991953...`, **delivered** | As above. The core used 4.5% less time. **Not the product's level 244**: with the credit the C64 would have asked for about 642 s a move. That was not played |
 | **93.6%** (91.4% to 95.9%) against Colossus at its default level, 400 games, 14 million cycles a move | `c3615ad85c58...`, older, with the older evaluation `net8` | Equal time by the rule: the core used 8.4% less. Without what is counted for one side only it used 1.2% to 3.1% **more**. Colossus's book and its thinking on our time were off. 270 of the 400 games were decided by material; 3 of those are draws by Stockfish |
 | **92.75%** (89.5% to 96.0%) against Colossus at its strongest, 180 s a move, 200 games, 201 million cycles | `110c19c6539c...` | The goal was 90% for the lower end too: missed by half a point. 142 games decided by material. Colossus thought on our time as well, not charged |
 | 96.0% (93.1% to 98.9%), the same with Colossus's book in use, 100 games | `110c19c6539c...` | From 50 common openings of 2 to 4 plies. The core used 1.6% less time |
@@ -3160,7 +3163,7 @@ Files of the six counted matches and the two trials, not in the repository: `cor
 
 ## 2026-12-26: The Final ChessCard as an opponent: 431 of 432 moves as the whole cartridge plays them; BROM 1.5 has 60.75% against 3.6
 
-`chesscard:SECONDS[:BROM]` in the matches is The Final ChessCard for the C64 (TASC, 1989): its own program ROM in `match/chesscard.c`, a simulator of the card alone, with its G65SC02 at 5 MHz, its 8 KB of RAM and the mailbox to the C64. What the C64's program says there was found by watching the mailbox. The ROMs are not in the repository. No counted game of the core against it has been played.
+`chesscard:SECONDS[:BROM]` in the matches is The Final ChessCard for the C64 (TASC, 1989): its own program ROM in `match/chesscard.c`, a simulator of the card alone, with its G65SC02 at 5 MHz, its 8 KB of RAM and the mailbox to the C64. What the C64's program says there was found by watching the mailbox. The ROMs are not in the repository. No counted game of the core against it had been played when this was written; the matches are in the entries below.
 
 **The card has less time here than the product may give it.** The C64's program adds an eighth of the time that the opponent has left over by its clock; here the card has the seconds of its level and no more. Against an opponent who uses less than that, the opponent `chesscard` can so be weaker than the real one. In MAME, against our model that answered at once, the C64 asked for 18 to 115 s a move at level 15. The rules of a counted match have to say this too.
 
@@ -3293,4 +3296,58 @@ Matches A and B leave out the time that the C64's program gives the card on top 
 - **Reported besides**: the mean time of both, the seconds that the card was told to aim at, and the difference to match A with its interval, the two taken as independent. **"Stronger" is said only if the whole interval is over 50%, and with the words "at unequal time in the card's favour".**
 - It is played on `beast`, 16 workers at `nice` 19, by the code of `74ea419`; match B follows there. Before it four finished pairs of match A were played again there, two by the code of match A and two by this one without the option: all 8 games the same as on `sob` in moves, cycles and answers. The 8 games of openings 750 to 753 with the option had no fault.
 
+    CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.861 chesscard:15:1.5:credit --openings core/match/openings_chesscard.txt --offset 215 --count 200 --workers 16 --play-on --out DIR
+
+## 2026-12-26: the delivered core against The Final ChessCard, which has its own 5 MHz processor: 73.1% at level 15 and 86.75% at level 244, at equal time, without the card's time credit; 61.1% at level 15 with it, at unequal time in the card's favour
+
+By the rules of the entries before. All three matches are valid, and in each the whole interval is over 50%. **At equal time, without the card's time credit, the delivered core, with uneven time, is stronger than the card with BROM 1.5, at level 15 and at level 244. With the credit at level 15, at unequal time in the card's favour, it is stronger too.** The card's 65SC02 runs at 5 MHz, about five times the clock rate of the C64's 6510, on which the core's time is counted: in the same seconds the card has about five times the cycles.
+
+| | Openings, SHARE | W | D | L | Score | 95%, by pairs | Elo | As White | As Black |
+|---|---|---|---|---|---|---|---|---|---|
+| **A**, level 15, equal time, without the credit | 0 to 199, 0.861 | 270 | 45 | 85 | **73.1%** | 69.0% to 77.3% | +174 (+139 to +212) | 132-25-43 | 138-20-42 |
+| **B**, level 244, equal time, without the credit | 430 to 529, 0.878 | 166 | 15 | 19 | **86.75%** | 82.6% to 90.9% | +326 (+271 to +400) | 82-10-8 | 84-5-11 |
+| **C**, level 15, with the credit, **unequal time in the card's favour** | 215 to 414, 0.861 | 217 | 55 | 128 | **61.1%** | 56.5% to 65.8% | +79 (+45 to +113) | 106-33-61 | 111-22-67 |
+
+| Cycles a move | Moves | Mean | in seconds | Median | Most | In all |
+|---|---|---|---|---|---|---|
+| A: core | 24,336 | 13,297,888 | **13.50** | 11,942,286 | 24,025,703 | 323,617,399,416 |
+| A: card | 24,249 | 14,218,681 | **14.43** | 13,189,176 | 60,167,016 | 344,788,785,432 |
+| B: core | 11,019 | 160,672,199 | **163.08** | 155,609,537 | 311,331,815 | 1,770,446,964,732 |
+| B: card | 10,947 | 168,194,058 | **170.71** | 204,638,616 | 205,817,976 | 1,841,220,350,424 |
+| C: core | 25,383 | 13,636,030 | **13.84** | 11,942,435 | 24,030,025 | 346,123,338,865 |
+| C: card | 25,351 | 24,293,367 | **24.66** | 21,248,136 | 220,559,976 | 615,861,143,352 |
+
+The core used 6.5% less time a move than the card in A and 4.5% less in B, so neither is played again. In C the card used 1.78 times the core's time.
+
+| How the games ended | Mate | Threefold | Fifty moves | Bare material | 300 half-moves | Stalemate |
+|---|---|---|---|---|---|---|
+| A | 355 | 21 | 13 | 7 | 4 | 0 |
+| B | 185 | 9 | 2 | 1 | 3 | 0 |
+| C | 345 | 28 | 9 | 5 | 11 | 2 |
+
+**What is unequal, and what belongs beside the numbers:**
+
+- **The time credit.** From the core's times in these games the C64's program would have asked the card for 26.6 s a move in the mean in A and not 15 (5% to 95% of the searches: 18 to 40 s), and for **642 s in B and not 244** (346 to 1108 s). In C it was asked for 25.9 s (17 to 40 s, at most 68). **C has 12.0 points less for the core than A** (5.8 to 18.2, the two taken as independent, on different openings). What the credit would do at level 244 was not played: **86.75% is no result against the card as sold at that level.**
+- **C has no equal time by design.** What the core would score in C with as much time as the card is not known.
+- **The hardware.** The card has a processor five times as fast, and only 8 KB of RAM and a program of 32 KB; the core has the C64's memory.
+- **The screen.** The core is counted with the screen off, the card does not depend on it. With the screen on the same searches take the core 7 to 9% longer, about 14.4 to 14.7 s a move in A and 174 to 178 s in B: at the card's mean or over it in A, over it in B. That was not played.
+- **Uneven time is the host's rule, not in the core**: a move of the core may take 24 million cycles in A and C and 311 million (316 s) in B. The card divides its time by itself, up to 61 s, 209 s and 224 s.
+- **No clock on either side.** The card has none for a whole game, so this is no result under tournament clocks.
+- **250 half-moves**: 14 games of A, 3 of B and 22 of C went that far or further, where the card may have to go on from a board and has then forgotten earlier positions and the count of the 50 moves. The core has 8, 1.5 and 12 points of them.
+- The card ran in a simulator that was compared with MAME, not with a real card; the core in `core_sim`. Nothing ran on a real C64.
+- Neither side had its book or thought on the other's time. The card has both and can use them, so these are not the settings it starts with.
+- An Elo difference to the card is no rating.
+
+**Depth and nodes**, means: the core 4.73 plies and 3,839 nodes a move in A, 7.29 and 45,328 in B, 4.66 and 3,874 in C. The card reports a depth of 4.91, 6.86 and 5.25; the two do not count alike.
+
+**Faults**: none in the 1,000 games: no illegal move of either side, no crash, no opening replaced. The card's fault with castling did not occur, so there is only one score for each match.
+
+**Checks**: wins, draws and losses counted again from the PGN files, the same; all games of each match are distinct; every mate in the PGN is one. Eight games of match A were played again on `beast`, the same as on `sob` in moves, cycles and answers. In C the seconds that the card was told were worked out again from the core's times by another program, in fractions and not in whole seconds: 25,300 of 25,351 within one second, the others two apart. `core.bin` `ef9447991953...`, `core_sim` `5b3cc9fd2bc4...` in all three; the card's simulator was built on each machine from the same source.
+
+A on `sob`, 8 workers, 26 minutes; C and B on `beast`, 16 workers, 13 and 47 minutes, all at `nice` 19.
+
+Files, not in the repository, under `core/build/chesscard/`: `match-a/`, `match-b/`, `match-c/`, the trials, the games played again, each with `games.pgn` and `result.json`; `scripts/`.
+
+    CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.861 chesscard:15:1.5 --openings core/match/openings_chesscard.txt --offset 0 --count 200 --workers 8 --play-on --out DIR
+    CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:177344640:uneven:0.878 chesscard:244:1.5 --openings core/match/openings_chesscard.txt --offset 430 --count 100 --workers 16 --play-on --out DIR
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.861 chesscard:15:1.5:credit --openings core/match/openings_chesscard.txt --offset 215 --count 200 --workers 16 --play-on --out DIR
