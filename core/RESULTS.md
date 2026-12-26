@@ -3157,3 +3157,39 @@ The core's levels disagree in both rows, so these intervals understate the doubt
 Files of the six counted matches and the two trials, not in the repository: `core/build/rating/lev-*`, each with `games.pgn` and `result.json`, beside them log, load and times; `play-levels.sh`, `queue-levels.sh`, `queue-tournament.sh`, `levels.py`; the plumbing games `same-sob`. All 1,000 counted games are distinct.
 
     python3 core/match/rating.py core/build/rating/lev-col-1 core/build/rating/lev-col-0
+
+## 2026-12-26: the delivered core against Quirkafleeg C64 1.4.0: rules, written before any counted game
+
+Quirkafleeg (Anders Strange, 2026, freeware) is a new chess program for an unexpanded C64. Its author measured 91.7% against Colossus 4.0 (60 games, a C model of the engine) and 56.5% against LEO VII.5 (400 games, program against program). Two matches are played against it. No pass mark: the results stand whatever they are, and nothing in our engine is changed for them.
+
+- **Our engine**: the delivered image, `core.bin` `ef9447991953...`, run by `core_sim` `5b3cc9fd2bc4...`, without the book. Spec `asm:IMAGE:L:uneven:SHARE`: usual time U = SHARE x L, up to 2U in trouble. The rule for that is the simulator's, not the core's.
+- **Quirkafleeg**: the released file `quirkafleeg-c64-v1.4.0.prg`, MD5 `11171eef80f3...`, unmodified, in VICE 3.7.1 `x64sc`, PAL (985,248 Hz), warp. It is used as a person uses it: keys on the C64's keyboard, all else read from its screen (`quirkafleeg.py`). Nothing in its memory is written.
+- **Its settings**, each read from the screen after it was set and again at the start of every search: book off, pondering off, sound off, level. **Screen off while it thinks: on**, its faster setting; that is seen by VICE at every search. Neither side thinks on the other's time.
+- **The opening is entered in its own game**, for both sides: after `s` and RETURN from the initial position it waits; F1 lets it play the side to move. Its board is compared with ours at the start of each of its searches and after each of its moves.
+- **Its time**: cycles by VICE's counter from the moment it switches the screen off to the moment it switches it on. Not in it: from our move on its board to the start, about 40,000 cycles, and from the end to its own move on the board, about 100,000, in sum 0.14 s a move. So the count is slightly in its favour. What its own clock charges is recorded beside it. Our time is all that `core_sim` counts for a move.
+- **Its clock at the tournament level** also runs for some seconds of 7,200 a side while the opening is entered; the moves of the opening count among its 40.
+
+**The time is undisturbed**: 65 of its searches (50 at 15 s, 15 at the tournament level) were run again from a snapshot of VICE taken at their start, plain and with the monitor reading its memory many times during the search, seven also without warp: 137 of 137 with the same board after them and the same cycles. **No randomness was found in its play**: a game of 129 half-moves was played three times, with the same moves each time. The cycles of the same search differ by up to about 3,000 from one run to another, because our key does not come at the same moment of a picture.
+
+| | Its level | L | Openings, both colours | Games | Spare |
+|---|---|---|---|---|---|
+| **match A** | `quirkafleeg:15`, 15 s a move in the mean, its default | 14,000,000 | 0 to 199 | 400 | 200 to 214 |
+| **match B** | `quirkafleeg:tournament`, 40 moves in 2 hours, then 20 an hour | 177,344,640 (180 s) | 215 to 314 | 200 | 315 to 324 |
+| trial A, trial B | the same | the same | 325 to 336, 337 to 348 | 24 each | |
+| second trials, if due | the same | the same | 349 to 360, 361 to 372 | 24 each | |
+| A or B once more, if due | the same | the same | 373 to 572, 588 to 687 | 400, 200 | 573 to 587, 688 to 697 |
+
+**Openings**: `openings_quirkafleeg.txt`, new, 700 lines by `make_openings.py` with seed 20261238, Stockfish 19 `0f83d24cc46d...`. No line ends in a position that ends a line of another set in `match/`; 37 end in one that stands inside such a line. `openings_final.txt` is not touched.
+
+**SHARE** is set by the trials, by cycles alone; their scores are given and decide nothing. The trials begin with 0.897. From a trial with share s: m, our mean cycles a move, and X, its mean cycles a move. SHARE for the match is **s x 0.97 x X / m**, cut to three decimals. If that is more than 5% from s, the trial is played once more, on the openings of the second trial, with the new share, and the same formula applied to it gives the last value.
+
+**Equal time**: our mean cycles a move over the match are at most Quirkafleeg's. If they are over, the match is reported as not at equal time, with both numbers, and is played once more with less time on the openings kept for that; SHARE then comes by the same formula from the match itself. That is the only ground for playing a match again. The runner compares the totals; they are given too.
+
+**End of a game**: `--play-on`, no rule on material. Mate, stalemate, threefold repetition, fifty moves, bare material, or a draw at 300 half-moves, by python-chess. What Quirkafleeg says of the end is recorded and compared.
+
+**Faults**: a game without a usable move of Quirkafleeg is void in the runner, which replaces its opening, both games, by the next spare one; over 5% replaced and the match is void. Every such game is reported and played again. If the fault is the driver's, it is mended before counting goes on, and all is counted that was valid. If it is Quirkafleeg's (a hang, an illegal move, a loss on its own clock), the score is given both ways: without the opening, and with that game as its loss. An illegal move or a crash of our core counts as a loss and makes the match invalid as evidence.
+
+**Reported**: wins, draws, losses; the score with its 95% interval by pairs of games; Elo with the interval; as White and as Black; how the games ended; the time of both; faults; what is unequal. **"Stronger" is said only if the whole interval is over 50%, "weaker" if it is under, else the match is undecided.** No game is left out and no match is played again for its score.
+
+    python3 core/match/run_match.py asm:IMAGE:14000000:uneven:SHARE quirkafleeg:15 --openings core/match/openings_quirkafleeg.txt --offset 0 --count 200 --workers 12 --play-on --out DIR
+    python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE quirkafleeg:tournament --openings core/match/openings_quirkafleeg.txt --offset 215 --count 100 --workers 12 --play-on --out DIR
