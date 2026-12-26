@@ -159,6 +159,7 @@ class Vice(c64program.Vice):
 
 class ChessXLGame(ProgramGame):
     hold = 0.04
+    playing = False         # it has a side
 
     def __init__(self, opening: list[str], level: str = "20", vice=lambda: Vice(PRG)) -> None:
         self.level, self.budget = LEVELS[level][0], LEVELS[level][1] * CPU_HZ
@@ -238,15 +239,19 @@ class ChessXLGame(ProgramGame):
         self._press("the side to move", lambda look: look.row(TURN) == TO_MOVE[after.turn], "t")
         if self.pieces.read(look := self.vice.look()) != after.board_fen():
             self._fail("the position is not as it was set up", look)
-        self._press("the game", lambda look: look.status == "YOUR MOVE", "p")
+        self._press("the game", lambda look: look.status == "YOUR MOVE" or self._begun(look), "p")
         self.log.append(f"set up {after.fen()}")
-        self._start()
+        if not self.playing:
+            self._start()
+        elif not self._sees(self._begun, 40):       # it goes on with the side that it had
+            self._fail("it does not go on")
 
     def _start(self) -> None:
         """It plays the side to move. Not twice: that would give the side back."""
         for _ in range(3):
             self.vice.tap("m", hold=self.hold)
             if self._sees(self._begun, 40):
+                self.playing = True
                 return
         self._fail("it does not play")
 

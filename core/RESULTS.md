@@ -3354,3 +3354,18 @@ The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, wh
     python3 core/match/run_match.py asm:IMAGE:147000000:uneven:SHARE chessxl:180 --openings core/match/openings_chessxl.txt --offset 215 --count 100 --workers N --play-on --out DIR
 
 **The first trial was begun twice.** Its first attempt (openings 650 and 651, SHARE 0.897, 1 game drawn and 1 lost in the pair that was finished) was made void by the runner when Chess XL said DRAW after 254 half-moves. That was no fault of its, but a rule that we did not know; the rule above was changed for it, before any counted game. The attempt's scores are not used.
+
+**None of the 800 openings is in its book**: after each of them Chess XL was given the side to move, and it thought in 800 of 800. So all are used as they are. (From 1.e4 e5 it does answer from its book, and with different moves.)
+
+**Proof that the time is undisturbed**: 57 of its searches (41 at level 4, 16 at level 10) were run again from a snapshot of VICE taken at their start, plain and with the monitor reading the screen many times during the search, some of level 4 also without warp. 115 of 121 have the same board after them and the same cycles, to the cycle. The other 6 are the first search of two games, which begins while our key M is still held: the same move, and up to 41,000 cycles more or less (0.2%). Three games at level 4 (89, 46 and 61 of its moves) were played twice, the second time on a busier machine: the same moves each time, and the cycles of a search within 5,200, but for one that differed by 353,000 (1.8% of it).
+
+**Trials at level 4 (20 SEC), and SHARE for match A** (before any counted game; no crash, illegal move, fault or replaced opening):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | Chess XL's, X | k = m / (s x X) |
+|---|---|---|---|---|---|
+| 650 to 661 | 0.897 | +15 =4 -5 | 16,444,819 | 17,067,069 | 1.0742 |
+| 662 to 673 | 0.884 | +19 =2 -3 | 15,983,376 | 17,131,578 | 1.0554 |
+
+0.95 / 1.0648 = 0.8922. **So match A is played with SHARE 0.892, U = 15,164,000.** Expected duration, from the trials (125 s a game and worker): 105 minutes with 8 workers on `beast`.
+
+**The first trial at level 10 (3 MIN) is begun again** (openings 674 to 685, SHARE 0.897). Its first attempt was made void after 3 pairs, +3 =0 -3, by a fault of our driver: our core took a rook on b8, the position was set up in Chess XL's editor, and the driver then pressed M; but Chess XL goes on with the side that it had, and M gave it the other one. The driver saw that the board was not ours and reported it. It is mended, with a test; the trials at level 4 had no such promotion. The attempt's numbers are not used.

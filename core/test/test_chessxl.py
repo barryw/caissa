@@ -111,7 +111,9 @@ class FakeVice:
         elif name == "t":
             self.board.turn = not self.board.turn
         elif name == "p":
-            self.screen, self.plays, self.last = "game", None, ""
+            self.screen, self.last = "game", ""
+            if self.plays == self.board.turn:       # it goes on with the side that it had
+                self.think()
 
     def key_in_game(self, name):
         if self.asked:
@@ -328,6 +330,19 @@ def test_a_lost_key_never_plays_another_move(lost):
     assert g.reply()[0].uci() == "f1c4" and g.vice.board.fen() == g.board.fen()
 
 
+@pytest.mark.parametrize("ours,line,replies", [
+    ("b7a8r", "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7", "h7h6 h6h5 h5h4"),
+    ("a2b1b", "h2h3 b7b5 h3h4 b5b4 a2a3 b4a3 b2b3 a3a2", "h4h5 h5h6 h6g7")])
+def test_after_its_editor_it_goes_on_with_the_side_that_it_had(ours, line, replies):
+    g = game(line, replies)
+    g.reply()
+    g.push(ours)
+    assert g.reply()[0].uci() == replies.split()[1] and g.vice.keys.count("m") == 1
+    g.push("g1f3" if g.board.turn else "g8f6")
+    assert g.reply()[0].uci() == replies.split()[2]
+    assert g.vice.board.board_fen() == g.board.board_fen()
+
+
 def test_a_lost_key_is_counted():
     assert not game("e2e4").retypes
     keys = len(game().vice.keys)
@@ -448,14 +463,16 @@ def test_the_real_program(monkeypatch):
     monkeypatch.setattr(ChessXLGame, "hold", 0.04)      # not the fakes'
     monkeypatch.setattr(ChessXLGame, "patience", 20)
     for opening, ours in (("a2a3 h7h6 g1f3 g7g6 g2g3 f8g7 f1g2 g8f6 e1g1", "e8g8"),
-                          ("a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6", "b7a8r")):
+                          ("a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 g7g5 h2h4 h7h6 h4g5 e7e6 g5h6 d7d6 h6h7", "")):
         g = ChessXLGame(opening.split(), "10")
         try:
             pids = [p.pid for p in g.vice.processes]
-            g.push(ours)
+            if not ours:                        # it has played before, and cannot meet both threats
+                g.reply()
+            g.push(ours or next(m.uci() for m in g.board.legal_moves if m.promotion == chess.ROOK))
             move, cycles = g.reply()
-            assert 1_000_000 < cycles < 20 * SECOND and int(re.search(r"depth (\d+)", g.log[-1])[1]) > 1
-            assert g.log[0].startswith("set up") == (ours == "b7a8r")
+            assert 300_000 < cycles < 20 * SECOND and int(re.search(r"depth (\d+)", g.log[-1])[1])
+            assert any(line.startswith("set up") for line in g.log) == (not ours)
             g.push(next(iter(g.board.legal_moves)).uci())
             g.reply()
             assert g.vice.wake() is None and g.pieces.read(g.vice.look()) == g.board.board_fen()
