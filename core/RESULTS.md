@@ -3387,3 +3387,12 @@ The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, wh
 - Unequal: our time is spread unevenly by the host and not by the core. A move of Chess XL ends at 20.8 s at the latest, one of ours at 30.7 s.
 
 **VICE with one drawing thread, from here on.** `beast` was overloaded: each `x64sc` drew with 32 threads of Mesa's llvmpipe. Match A was played so throughout. The trials at 3 minutes a move and all of match B run with `LP_NUM_THREADS=1`: 11 threads instead of 73, and 105% of a core instead of 127% to 155%. Checked before with 8 finished games of the first trial (openings 650 to 653), played again with the variable and once more without it. All three times they have the same moves and the same cycles of our core. Chess XL's cycles differ from run to run by up to 5,400 a search, or 6,500 once, because our keys do not come at the same moment; a few searches differ by 85,000 to 470,000 (2.4% at most), and that as much between the two runs without the variable as between one with it and one without.
+
+**Trials at level 10 (3 MIN), and SHARE for match B** (before any counted game of it; no crash, illegal move, fault or replaced opening; `LP_NUM_THREADS=1`):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | Chess XL's, X | k = m / (s x X) |
+|---|---|---|---|---|---|
+| 674 to 685 | 0.897 | +12 =7 -5 | 133,787,780 | 152,183,652 | 0.9801 |
+| 686 to 697 | 0.969 | +16 =2 -6 | 145,729,954 | 150,210,653 | 1.0012 |
+
+0.95 / 0.9906 = 0.9589. **So match B is played with SHARE 0.958, U = 140,826,000.** Expected duration, from the trials (950 s a game and worker): 4.4 hours with 12 workers on `beast`, 6.6 with 8. Neither side has a tournament clock there: Chess XL has none, so our core gets none, and the result is one at equal mean time, not one under tournament rules.
