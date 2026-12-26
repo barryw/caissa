@@ -3300,3 +3300,54 @@ The margin is 5% and not 3%: against Quirkafleeg k changed from one trial to the
     python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE:clock:40/7200+20/3600 leo:tournament --openings core/match/openings_leo.txt --offset 215 --count 100 --workers 18 --play-on --out DIR
 
 **The first trial at the tournament level, without a clock for the core, does not count for SHARE and is reported here** (openings 674 to 685, SHARE 0.897): +13 =2 -5 in the 10 openings that were finished, m 165,573,171, X 173,943,192, k 1.0612. The runner made it void, as two openings (681, 683) were replaced. The fault was our driver's: from 100 minutes on LEO's clock shows other characters than digits, and the driver read a wrong time from that, or none, which it called a fault. It is mended (`b7e1e65`); the clock on the screen is only recorded and was never used for anything. Both openings were begun again with the mended driver, 681 +1 =1 -0 and 683 +2 =0 -0. By the clock, our core would have overstepped in 3 of these 24 games, LEO in none (least left at a control: 189.7 s).
+
+## 2026-12-26: the delivered core against Chess XL 1.1.2 (C64, no REU, neural network), both without a tournament clock: rules, written before any counted game
+
+Chess XL 1.1.2 (Elborix, Wrong Epoch, 2026-12-25, free) is a chess program for the C64 with a neural network for its evaluation. Two matches are played against the form for an unexpanded C64. Its author says that the one for a RAM expansion (REU) plays better; **that one was not played**, because our core runs on an unexpanded C64. No pass mark: the results stand whatever they are, and nothing in our engine is changed for them.
+
+- **Our engine**: the delivered image, `core.bin` `ef9447991953...`, run by `core_sim` `5b3cc9fd2bc4...`, without the book. Spec `asm:IMAGE:L:uneven:SHARE`: usual time U = SHARE x L, up to 2U in trouble. The rule for that is the simulator's, not the core's.
+- **Chess XL**: the released file `chess64_no_REU.prg`, SHA-256 `fc1dc4f2efba...`, unmodified, in VICE 3.7.1 `x64sc`, PAL (985,248 Hz), warp. It is used as a person uses it: keys on the C64's keyboard, all else read from its screen (`chessxl.py`). Nothing in its memory is written. Of its papers only the README was read, and not its source, which is public.
+- **Its settings**, read from its menu after they were set: play as HUMANS, level, ponder off. **Its screen is dark while it thinks** (key K), its faster setting; that is seen in every search. Neither side thinks on the other's time. Its key S for the sound shows nothing; the same nine searches with and without it took the same time and gave the same moves, so it is left alone.
+- **Its book cannot be switched off.** It says "BOOK MOVE" where it uses it, and picks among several moves. So the openings have to leave it: after each opening of this set it was asked for a move, and one that it answers from its book is not used (how many: below, before the first counted game). Should a book move still come in a game, the game counts, the number is reported, and the score is given without those games too.
+- **The opening is entered in its own game**: as HUMANS it takes the moves of both sides, and M lets it play the side to move. Its board is compared with ours after each move of the opening, at the start of each of its searches and after each of its moves, and the move that its panel names with the one on its board.
+- **Its time**: cycles by VICE's counter from the moment that "THINKING" is drawn to the moment that it is wiped off. Not in it: from our last key to "THINKING", about 160,000 cycles, and the drawing of its move, about 60,000. In sum the count is slightly in its favour. It has no clock on its screen. Our time is all that `core_sim` counts for a move.
+- **It has no tournament clock, only a level in seconds a move, so our core plays without a clock too.** Equal time is the mean time a move, over the whole match, and nothing else.
+- **Promotion**: Chess XL offers a queen or a knight, for both sides. If our core takes a rook or a bishop, that position is set up in Chess XL's own editor, and it plays on from there; the game goes on with the piece that our core chose. No earlier position can come again after a pawn move, so its game loses nothing by that but what it keeps in memory from its last search. Each such case is in the log and is counted. In 1,000 games against Quirkafleeg our core did it 19 times.
+
+**The levels**, measured in uncounted games (openings of another set):
+
+| Its level | Games | Its mean a move |
+|---|---|---|
+| 3 (10 SEC) | 2 | 8.0 and 9.0 s |
+| **4 (20 SEC)** | 5 | 16.5 to 18.3 s |
+| 9 (2 MIN) | 1 | 103 s |
+| **10 (3 MIN)** | 3 | 143, 146 and 157 s |
+| 11 (5 MIN) | 1 | 248 s |
+
+The named seconds are the most that a move takes; it often stops before. Nearest to 15 s is level 4, nearest to 180 s is level 10.
+
+| | Its level | L | Openings, both colours | Games | Spare |
+|---|---|---|---|---|---|
+| **match A** | `chessxl:20`, level 4 | 17,000,000 | 0 to 199 | 400 | 200 to 214 |
+| **match B** | `chessxl:180`, level 10 | 147,000,000 | 215 to 314 | 200 | 315 to 324 |
+| A once more, if due | as A | the same | 325 to 524 | 400 | 525 to 539 |
+| B once more, if due | as B | the same | 540 to 639 | 200 | 640 to 649 |
+| trials A | as A | the same | 650 to 661, 662 to 673 | 24 each | |
+| trials B | as B | the same | 674 to 685, 686 to 697 | 24 each | |
+
+**Openings**: `openings_chessxl.txt`, new, 800 lines by `make_openings.py` with seed 20261251, Stockfish 19 `0f83d24cc46d...`. No line ends in a position that ends a line of another set in `match/`; 32 end in one that stands inside such a line. `openings_final.txt` is not touched.
+
+**SHARE** is set by the trials, by cycles alone; their scores are given and decide nothing. For a trial or match with share s let k = m / (s x X), with m our mean cycles a move and X its mean cycles a move. Both trials of a level are always played, the first with s = 0.897, the second with s = 0.95 / k of the first. **SHARE for the match is 0.95 / (the mean of both k)**. All are cut to three decimals. The margin is 5%, as against LEO, where k of the match was within 1% of the mean of the trials; the 3% against Quirkafleeg was too small.
+
+**Equal time**: our mean cycles a move over the match are at most Chess XL's. If they are over, the match is reported as not at equal time, with both numbers, and is played once more with less time on the openings kept for that, with SHARE = 0.95 / k of the match itself. That is the only ground for playing a match again. The runner compares the totals; they are given too.
+
+**End of a game**: `--play-on`, no rule on material. Mate, stalemate, threefold repetition, fifty moves, bare material, or a draw at 300 half-moves, by python-chess. What Chess XL says of the end is recorded and compared.
+
+**Faults**: a game without a usable move of Chess XL is void in the runner, which replaces its opening, both games, by the next spare one; over 5% replaced and the match is void. Every such game is reported and played again. If the fault is the driver's, it is mended before counting goes on, and all is counted that was valid. If it is Chess XL's (a hang, an illegal move, a draw that is none), the score is given both ways: without the opening, and with that game as its loss. An illegal move or a crash of our core counts as a loss and makes the match invalid as evidence.
+
+**The time is undisturbed**, and nothing random was found but the choice from its book: see the proof below, before the first counted game.
+
+**Reported**: wins, draws, losses; the score with its 95% interval by pairs of games; Elo with the interval; as White and as Black; how the games ended; the time of both; its depth; faults; what is unequal. **"Stronger" is said only if the whole interval is over 50%, "weaker" if it is under, else the match is undecided.** No game is left out and no match is played again for its score.
+
+    python3 core/match/run_match.py asm:IMAGE:17000000:uneven:SHARE chessxl:20 --openings core/match/openings_chessxl.txt --offset 0 --count 200 --workers N --play-on --out DIR
+    python3 core/match/run_match.py asm:IMAGE:147000000:uneven:SHARE chessxl:180 --openings core/match/openings_chessxl.txt --offset 215 --count 100 --workers N --play-on --out DIR
