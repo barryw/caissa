@@ -2869,3 +2869,27 @@ It is to read "about N on the scale of Stockfish's levels, as its makers measure
 
 **The trial and one change, before any counted game.** 24 games in 392 s, all ended by mate, no fault, Stockfish at 1,431 nodes/ms and never late; +16 =0 -8, not counted. **The core's mean was 14,085,298 cycles a move, over the 14,000,000 that it is to keep to**: played out to mate against another opponent it takes the longer time more often than against itself, where SHARE was set (13,658,179).
 So SHARE is lowered from 0.897 to **0.866** for both matches of the core. That is 0.897 x 13,600,000 / 14,085,298; the target lies 400,000 under the limit because a mean over 24 games may be off by some 200,000 (estimated). A move then takes 12,124,000 cycles as a rule and at most 24,248,000. The reason is the cycles alone, and less time can only make the core weaker. Side A is `asm:core/build/final2/core:14000000:uneven:0.866`; all other rules stand. No second trial. From this one a match of 200 games takes roughly 45 minutes.
+
+## 2026-12-25: the same core at tournament time, 3 minutes a move, against levels 4 and 5: the rules, written before any counted game
+
+Asked for while the matches of the entry before were running, and before any of their results was known. Does the engine reach 2000 on this scale at the time of a tournament game, 40 moves in 2 hours? No pass mark; the results stand whatever they are.
+
+**Side A**: the same `core.bin` `42ea0bdf592d...`, no book, uneven time, `asm:core/build/final2/core:177344640:uneven:SHARE`. 177,344,640 cycles are 180 s of a PAL C64 at 985,248 cycles a second. The mean of a move is to be at most that, and a single move is never over 2 x SHARE x 177,344,640. Mean and largest move are given in cycles and seconds; if the mean is over, the result is called one at that mean and not at 3 minutes.
+
+**The opponent** is that of match 2: Stockfish 19 `0f83d24cc46d...` at a whole `Skill Level`, `UCI_LimitStrength` false, 1 thread, 16 MB, no book, **120 s + 1 s a game. Its clock is not lengthened with ours**, because its makers measured the levels at that clock: the rating belongs to it. So the times are not equal and are not meant to be.
+Level 4 is 1922.9 (error 25.9), level 5 is 2203.7 (error 25.3) and draws its move after depth 6, from the same table of the makers' commit a08b8d4e9711c2.
+
+**The matches, each once**, both colours, `beast`, 12 workers, `nice` 19, `--play-on`, openings of `openings_tournament.txt` (new, seed 20261236, 240, none of which ends in a position of another set):
+
+| | Match | Openings | Games |
+|---|---|---|---|
+| T1 | core v level 4 | 0 to 99 | 200 |
+| T2 | core v level 5 | 100 to 199 | 200 |
+
+**The trial** before them, not counted: level 4, openings 200 to 211, 24 games, SHARE 0.897, for time, memory and the mean of a move. If that mean is at most 98% of 177,344,640, SHARE stands; if not, it becomes 0.897 x 0.97 x 177,344,640 / mean, rounded down to three decimals, without a second trial. The score decides nothing.
+
+**Valid** and **the rating** are as in the entry before, by `match/rating.py` over T1 and T2 at the makers' ratings: one number with its 95% by pairs, and each level alone. These matches are not mixed with those at 14M cycles. If the levels disagree (p under 0.05), the result is stated as the range between the two levels alone.
+
+- **"2000" is claimed only if the lower end of the 95% interval is at least 2000.** If only the middle is, it reads "about N, 2000 not shown". If the levels disagree, it is claimed only if the lower of the two levels alone has it at the lower end of its own interval as well.
+- The time a move belongs in every sentence with this rating: "about N at 3 minutes a move on a C64".
+- The makers' errors and their +- 100 to the CCRL list are in no interval. No FIDE rating and no rating among people.
