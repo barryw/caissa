@@ -31,7 +31,8 @@ from pathlib import Path
 
 import chess
 
-CPU_HZ = 985_248
+from clock import CPU_HZ, OverTime
+
 PRG = Path(os.environ.get("QUIRKAFLEEG") or
            Path(__file__).resolve().parents[1] / "build/quirkafleeg/quirkafleeg-c64-v1.4.0.prg")
 PRG_MD5 = "11171eef80f3c6588fdbd0b3935dc770"
@@ -39,7 +40,7 @@ PRG_MD5 = "11171eef80f3c6588fdbd0b3935dc770"
 LEVELS = {"15": ("15 s per move", 300), "tournament": ("40/2h + 20/1h", 7200)}
 BLUE = 6                                # the border when the screen will be off, until the first search
 GOES_ON = ("YOUR MOVE", "CHECK")
-OVER = ("CHECKMATE", "STALEMATE", "DRAW", "TIME")
+OVER = ("CHECKMATE", "STALEMATE", "DRAW")
 HOLD = 0.03                             # seconds that a key is held, and then not
 PATIENCE = 20                           # seconds for anything that is no search
 START = chess.Board().board_fen()
@@ -448,6 +449,9 @@ class QuirkafleegGame:
             return said[-1] != "THINKING..." and said[-1] == said[-2]       # not half written
         look = self._wait("a legal move", moved)
         status = said[-1]
+        if "TIME" in status:
+            self.log.append(f"lost on time, it says {status}, {cycles} cycles for this move")
+            raise OverTime(self.log[-1])
         if self.pieces.read(look) not in after:
             self._fail(f"it says {status}", look)
         move = after[self.pieces.read(look)]

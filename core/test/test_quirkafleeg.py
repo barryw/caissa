@@ -273,17 +273,35 @@ def test_a_mate_that_it_does_not_see_is_a_fault():
         g.reply()
 
 
-@pytest.mark.parametrize("says", ["TIME", "CHECKMATE", "BLACK: TIME", "DRAW: REPET.", "DRAW: 50 MV.", "STALEMATE", "SETUP: WHITE"])
+@pytest.mark.parametrize("says", ["OUT", "CHECKMATE", "DRAW: REPET.", "DRAW: 50 MV.", "STALEMATE", "SETUP: WHITE"])
 def test_an_end_that_is_none_is_a_fault_at_once_with_its_word(says):
     with pytest.raises(QuirkafleegFault, match=f"it says {says}, ply 3"):
         game("e2e4 e7e5", "g1f3", says=says).reply()
 
 
-def test_time_without_a_move_is_a_fault_at_once_with_its_word(monkeypatch):
+@pytest.mark.parametrize("moved", [True, False])
+@pytest.mark.parametrize("says", ["TIME", "WHITE: TIME"])
+def test_its_loss_on_time_is_scored_as_one(moved, says, monkeypatch):
     monkeypatch.setattr(quirkafleeg, "PATIENCE", 1000)
-    g = game("e2e4 e7e5", "g1f3", says="TIME")
+    monkeypatch.setattr(engines, "require_quirkafleeg", lambda: None)
+    monkeypatch.setattr(engines, "x64sc", lambda: "x64sc")
+
+    def make(opening, level):
+        g = game(" ".join(opening), "g1f3", level, says=says)
+        if not moved:
+            g.vice.spoil = g.vice.board.pop
+        return g
+    monkeypatch.setattr(engines, "QuirkafleegGame", make)
+    played = play_game(engines.make_engine("quirkafleeg:tournament"), Fake([]), "e2e4 e7e5".split())
+    assert (played["result"], played["forfeit"], played["forfeit_colour"]) == ("0-1", "time", chess.WHITE)
+    assert played["white_answers"][-1].startswith(f"lost on time, it says {says}")
+
+
+def test_an_unknown_word_without_a_move_is_a_fault_at_once(monkeypatch):
+    monkeypatch.setattr(quirkafleeg, "PATIENCE", 1000)
+    g = game("e2e4 e7e5", "g1f3", says="OUT")
     g.vice.spoil = g.vice.board.pop
-    with pytest.raises(QuirkafleegFault, match="it says TIME, ply 2"):
+    with pytest.raises(QuirkafleegFault, match="it says OUT, ply 2"):
         g.reply()
 
 
