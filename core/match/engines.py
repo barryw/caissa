@@ -1,7 +1,8 @@
 """Engines the match runner can pit against each other.
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
-model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE] | stockfish:ELO[:SECONDS+INCREMENT] |
+model:BINARY:NODES[:option=value,...] |
+asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]] | stockfish:ELO[:SECONDS+INCREMENT] |
 stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ from pathlib import Path
 
 import chess
 
+from clock import Clock
 from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
 from make_openings import STOCKFISH
 from match_fast import FASTCOLOSSUS     # colossus.py puts its folder on the path
@@ -283,11 +285,14 @@ class AsmEngine(ModelEngine):
     more, which is a crash. The opening is set up and not counted, as for Colossus.
 
     With SHARE a move takes SHARE * CYCLES as a rule, less when nothing changes and up to twice
-    that in trouble: says_stop in core_sim.c. SHARE is to be set so that the mean is CYCLES."""
+    that in trouble: says_stop in core_sim.c. SHARE is to be set so that the mean is CYCLES.
+
+    With a clock too, e.g. 40/7200+20/3600, see clock.py, it is less when time is short, so that no move can
+    overstep. If one did, that is a loss on time."""
 
     unit = "cycles"
 
-    def __init__(self, image: str, cycles: int, share: float | None = None) -> None:
+    def __init__(self, image: str, cycles: int, share: float | None = None, rules: str | None = None) -> None:
         if share is not None and not share > 0:
             raise ValueError(f"no share of the time: {share}")
         super().__init__(str(Path(image).with_name("core_sim")), 0, {})
@@ -296,11 +301,28 @@ class AsmEngine(ModelEngine):
         self.binary = image + ".bin"
         self.limit = f"cycles {cycles}" if share is None else f"uneven {round(cycles * share)}"
         self.timeout = max(MOVE_TIMEOUT, cycles // 100_000)
+        self.rules, self.clock = rules, None
+        if rules is not None:
+            Clock(rules, 0)                     # a bad one stops the match before play
+            self.wanted = round(cycles * share)
+            self.settings = f"clock {rules}, usual time {self.wanted} cycles"
 
     def new_game(self, opening, fen=None):
         super().new_game(opening, fen)
-        self.answers = []
+        self.answers, self.clock = [], None
         self._position()
+
+    def _search(self):
+        if self.rules is None:
+            return super()._search()
+        if self.clock is None:                  # the side to move is ours, with as many moves in the opening
+            self.clock = Clock(self.rules, len(self.board.move_stack) // 2)
+        usual = self.clock.usual(self.wanted)
+        self.limit = f"uneven {usual}"
+        move, cost = super()._search()
+        self.clock.charge(cost)
+        self.answers[-1] += f" usual {usual} left {self.clock.left}"
+        return move, cost
 
     def _answered(self, reply):
         self.answers.append(" ".join(reply))
@@ -401,8 +423,9 @@ def make_engine(spec: str) -> Engine:
         return ModelEngine(binary, int(nodes), dict(p.split("=", 1) for p in pairs))
     if kind == "asm":
         even, uneven, share = rest.partition(":uneven:")
+        share, clock, rules = share.partition(":clock:")
         image, cycles = even.rsplit(":", 1)
-        return AsmEngine(image, int(cycles), float(share) if uneven else None)
+        return AsmEngine(image, int(cycles), float(share) if uneven else None, rules if clock else None)
     if kind == "stockfish":
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
