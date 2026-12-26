@@ -1,9 +1,11 @@
-"""The Final ChessCard (TASC, 1989) as an engine: chesscard:SECONDS[:BROM].
+"""The Final ChessCard (TASC, 1989) as an engine: chesscard:SECONDS[:BROM[:credit]].
 
 Its program runs in chesscard.c. The ROMs are not ours and not in the repository: CHESSCARD_ROMS names a directory
 in which they are looked for by their SHA-1, whatever the files are called. SECONDS is its level "seconds per move"; its
 book is off, and it does not think on our time. Cost is cycles of a PAL C64 in the time that the card took, so that it
 can be held against an engine on the C64; the card itself has 5 MHz.
+The C64's program gives the card more than its level against an opponent who uses less: that is left out here, but for
+":credit".
 """
 from __future__ import annotations
 
@@ -36,20 +38,37 @@ def find_rom(version: str) -> Path:
                             f"CHESSCARD_ROMS={folder or ''}")
 
 
+class Credit:
+    """The clock that the C64's program keeps for the card's opponent, in whole seconds, and what it makes of it for the
+    card. As seen in MAME, right for 438 of 439 searches: test_chesscard.py."""
+
+    def __init__(self, level: int, saved: int) -> None:
+        self.level, self.saved = level, saved
+        self.aim = level + saved // 8       # seconds for the card's next search
+
+    def moved(self, used: int) -> None:
+        """The opponent has moved. That move does not count yet for the search that it begins."""
+        self.aim = self.level + self.saved // 8
+        self.saved = max(0, self.saved + self.level - used)
+
+
 class ChesscardEngine(ModelEngine):
     unit = "cycles"
 
-    def __init__(self, seconds: str, brom: str = DEFAULT_BROM) -> None:
+    def __init__(self, seconds: str, brom: str = DEFAULT_BROM, credit: str = "") -> None:
         self.seconds = int(seconds)
         if not 1 <= self.seconds <= 9999:       # what the C64's window takes
             raise ValueError(f"no level of {seconds} seconds a move")
+        if credit not in ("", "credit"):
+            raise ValueError(f"{credit!r} is not credit")
+        self.with_credit = bool(credit)
         rom = find_rom(brom)
         if not SIMULATOR.is_file():
             raise FileNotFoundError(f"{SIMULATOR} is not there: make build/chesscard in core")
         super().__init__(str(SIMULATOR), 0, {})
         self.command = [self.binary, str(rom)]
         self.runner, self.binary = self.binary, str(rom)
-        self.settings = f"BROM {brom}, {self.seconds} seconds per move, no book, easy mode"
+        self.settings = f"BROM {brom}, {self.seconds} seconds per move, no book, easy mode" + ", credit" * self.with_credit
 
     def new_game(self, opening, fen=None):
         if fen:
@@ -57,15 +76,32 @@ class ChesscardEngine(ModelEngine):
         super().new_game(opening)
         self.answers = []
         self.pause = 0
+        self.frames = 0         # of the game, by the time of both sides
+        self.credit = None
+
+    def _credit_of(self, opponent: chess.Color) -> Credit:
+        """At the first move after the opening. For the opening the opponent is taken to have used no time."""
+        moves = len(self.board.move_stack)
+        return Credit(self.seconds, self.seconds * ((moves + 1) // 2 if opponent == chess.WHITE else moves // 2))
 
     def push(self, uci, cost=0):
+        frames = cost // FRAME
+        if self.with_credit:
+            self.credit = self.credit or self._credit_of(self.board.turn)
+            self.credit.moved((self.frames + frames) // 50 - self.frames // 50)
+        self.frames += frames
         super().push(uci, cost)
         # The card's clock ticks once a second while we think, so when we stop decides how long its first second is.
-        self.pause = cost // FRAME % 50
+        self.pause = frames % 50
 
     def _search(self):
-        self.limit = f"seconds {self.seconds} pause {self.pause} board {self._sound_board()}"
+        seconds = self.seconds
+        if self.with_credit:
+            self.credit = self.credit or self._credit_of(not self.board.turn)
+            seconds = self.credit.aim
+        self.limit = f"seconds {seconds} pause {self.pause} board {self._sound_board()}"
         uci, cost = super()._search()
+        self.frames += cost // FRAME
         return self._with_piece(uci), cost
 
     def _sound_board(self) -> str:
@@ -97,4 +133,4 @@ class ChesscardEngine(ModelEngine):
         return f"{uci[:3]}{last + 1}{PROMOTIONS[(int(uci[3]) - 1) ^ last]}"
 
     def _answered(self, reply):
-        self.answers.append(" ".join(reply))
+        self.answers.append(" ".join(reply) + (f" asked {self.credit.aim}" if self.with_credit else ""))

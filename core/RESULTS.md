@@ -3279,3 +3279,17 @@ Two matches against the card of the entry before. No pass mark: the results stan
 **So match A is played with SHARE 0.861, U = 12,054,000, and match B with SHARE 0.878, U = 155,708,594.** The scores of the trials have no part in it.
 
 **Where**: the trials and match A on `sob`, 8 workers at `nice` 19, match B on `beast`, at most 12 workers. Before match B one finished pair of match A is played again on `beast`; its moves and cycles have to be those of `sob`.
+
+## 2026-12-26: match C, the delivered core against The Final ChessCard with its time credit, at UNEQUAL time in the card's favour: rules, written before any counted game
+
+Matches A and B leave out the time that the C64's program gives the card on top of its level. This match puts it in. **It is at unequal time, in the card's favour, by rule**, and stands beside match A; it does not replace it, whatever either gives. Match A was finished when this was written (+270 =45 -85); its score is not the reason. All is as in the rules of match A but for what follows.
+
+- **The card**: `chesscard:15:1.5:credit`. The clock of the card's opponent begins at 0, gets 15 s with each of our moves, those of the opening too, loses the seconds that we used and does not go under 0. The card is told to aim at 15 s and an eighth of that clock as it stood before the move just played, and to take at most four times that, each of the two bytes multiplied alone and the carry forgotten, as the C64 does it.
+- **Checked against MAME**: given the seconds that the opponent used in the ten games there, the driver's clock gives the seconds that the C64 sent in 438 of 439 searches (`core/test/chesscard_credit.txt`, `test_chesscard.py`). The other is the first search after the opening of one game, with the card to move first: the C64 sent 18 s where the driver has 20, because it had not yet counted the last move of the opening. In the other game that began so it had.
+- **What a real game would have otherwise**: for the moves of the opening, and for moving a piece on the C64, our side is charged nothing. A person needs some seconds for each, and those lessen the credit. So the card gets a little more here than it would at a C64.
+- **Our engine**: as in match A, with the same SHARE, 0.861. It gets nothing for the card's longer time.
+- **Openings** 215 to 414 of `openings_chesscard.txt`, kept for a repeat of match A, which is not due; both colours, 400 games; spare 415 to 429. There is no trial for the time, since none is to be made equal. Openings 750 to 753 are played first to see that the option works, and count for nothing.
+- **Reported besides**: the mean time of both, the seconds that the card was told to aim at, and the difference to match A with its interval, the two taken as independent. **"Stronger" is said only if the whole interval is over 50%, and with the words "at unequal time in the card's favour".**
+- It is played on `beast`, at most 12 workers at `nice` 19.
+
+    CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.861 chesscard:15:1.5:credit --openings core/match/openings_chesscard.txt --offset 215 --count 200 --workers 12 --play-on --out DIR

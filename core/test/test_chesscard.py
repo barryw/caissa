@@ -444,6 +444,89 @@ def test_a_pause_as_long_as_the_opponents_last_part_of_a_second(engine, monkeypa
         "go seconds 3 pause 7 board rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w 2"]
 
 
+def test_the_credit_as_the_c64_sent_it_in_mame():
+    """Ten games: the level, the seconds that the opponent had left over after the opening, who moved first then, the
+    seconds that the opponent used for each move, and those that the C64 then sent the card to aim at."""
+    searches, others = 0, []
+    for line in (CORE / "test/chesscard_credit.txt").read_text().splitlines():
+        game, level, saved, first, *rest = line.split()
+        used, sent = ([int(n) for n in part.split()] for part in " ".join(rest).removeprefix("used").split("sent"))
+        credit = chesscard.Credit(int(level), int(saved))
+        aims = [credit.aim] if first == "card" else []
+        for seconds in used:
+            credit.moved(seconds)
+            aims.append(credit.aim)
+        searches += len(sent)
+        assert len(sent) <= len(aims)
+        others += [(game, i, was, ours) for i, (was, ours) in enumerate(zip(sent, aims)) if was != ours]
+    # In that one the C64 had not yet counted the last move of the opening. In P9, the other in which the card
+    # moved first, it had.
+    assert searches == 439 and others == [("P5", 0, 18, 20)]
+
+
+def test_the_credit_never_falls_under_nothing():
+    credit = chesscard.Credit(15, 10)
+    credit.moved(100)
+    assert credit.aim == 16
+    credit.moved(0)
+    assert credit.aim == 15
+    credit.moved(0)
+    assert credit.aim == 16
+
+
+def test_the_engine_with_credit(engine, monkeypatch):
+    made = engines.make_engine("chesscard:24:1.5:credit")
+    sent = []
+    try:
+        for opening, moves in ((["e2e4"], ["d2d4", "g1f3", "b1c3"]), (["e2e4", "e7e5", "g1f3", "d7d5"], ["b8c6", "c8g4"])):
+            made.new_game(opening)
+            send = type(made)._send
+            monkeypatch.setattr(made, "_send", lambda line: (sent.append(line), send(made, line)))
+            made.go()
+            for move, seconds in zip(moves, (8, 100, 0)):
+                made.push(move, seconds * 50 * FRAME)
+                made.go()
+        aims = [int(line.split()[2]) for line in sent if line.startswith("go")]
+        # one move of the opening is worth 24 s, two are worth 48; an eighth of what is left over comes on top
+        assert aims == [24 + 24 // 8, 24 + 24 // 8, 24 + 40 // 8, 24, 24 + 48 // 8, 24 + 48 // 8, 24 + 64 // 8]
+        assert [int(a.split()[-1]) for a in made.answers] == aims[-3:] and " asked 30" in made.answers[0]
+        assert "credit" in made.settings
+    finally:
+        made.close()
+
+
+def test_the_credit_counts_the_ticks_of_one_clock(engine, monkeypatch):
+    """The C64's seconds go on through both sides' moves: 0.6 s of ours are a second or none."""
+    made = engines.make_engine("chesscard:24:1.5:credit")
+    used = []
+    monkeypatch.setattr(chesscard.Credit, "moved", lambda self, seconds: used.append(seconds))
+    made.new_game(["e2e4", "e7e5"])
+    monkeypatch.setattr(engines.ModelEngine, "_search", lambda self: (next(replies), 20 * FRAME))
+    replies = iter(("a7a6", "a6a5"))
+    for move in ("d2d4", "d4d5", "g1f3"):
+        made.push(move, 30 * FRAME)     # from 0 to 30, from 50 to 80, from 100 to 130
+        if move != "g1f3":
+            made.go()
+    assert used == [0, 0, 0]
+    made.new_game(["e2e4", "e7e5"])
+    made.push("d2d4", 60 * FRAME)       # from 0 to 60
+    replies = iter(("a7a6",))
+    made.go()
+    made.push("d4d5", 30 * FRAME)       # from 80 to 110
+    assert used[3:] == [1, 1]
+
+
+def test_without_credit_nothing_changes(engine):
+    engine.new_game(["e2e4"])
+    engine.go()
+    engine.push("d2d4", 0)
+    engine.go()
+    assert engine.limit.startswith("seconds 3 ") and "asked" not in engine.answers[-1]
+    assert "credit" not in engine.settings
+    with pytest.raises(ValueError, match="credit"):
+        engines.make_engine("chesscard:3:1.5:more")
+
+
 def test_the_piece_of_a_promotion(engine):
     engine.board = chess.Board("4k3/8/8/8/8/8/p5K1/1N6 b - - 0 1")
     assert [engine._with_piece(m) for m in ("a2b1", "a2b2", "a2b3", "a2b4", "a2a4", "e8e7")] == [

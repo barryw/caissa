@@ -2,7 +2,7 @@
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
 model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE] | stockfish:ELO[:SECONDS+INCREMENT] |
-stockfish:skillLEVEL[:SECONDS+INCREMENT] | chesscard:SECONDS[:BROM]
+stockfish:skillLEVEL[:SECONDS+INCREMENT] | chesscard:SECONDS[:BROM[:credit]]
 """
 from __future__ import annotations
 
