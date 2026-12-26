@@ -3369,3 +3369,21 @@ The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, wh
 0.95 / 1.0648 = 0.8922. **So match A is played with SHARE 0.892, U = 15,164,000.** Expected duration, from the trials (125 s a game and worker): 105 minutes with 8 workers on `beast`.
 
 **The first trial at level 10 (3 MIN) is begun again** (openings 674 to 685, SHARE 0.897). Its first attempt was made void after 3 pairs, +3 =0 -3, by a fault of our driver: our core took a rook on b8, the position was set up in Chess XL's editor, and the driver then pressed M; but Chess XL goes on with the side that it had, and M gave it the other one. The driver saw that the board was not ours and reported it. It is mended, with a test; the trials at level 4 had no such promotion. The attempt's numbers are not used.
+
+**Match A, about 16.5 s a move, Chess XL without an REU, no tournament clock: the core scored 75.1%, +279 =43 -78** (openings 0 to 199, SHARE 0.892, 400 games, 106 minutes on `beast` with 8 workers; 95% by pairs 71.3% to 78.9%; +192 Elo, +158 to +229). The whole interval is over 50% and our mean time is under Chess XL's: **at this level the core, with its time spread unevenly by the host, is stronger than the form of Chess XL for an unexpanded C64**. The form for an REU, stronger by its author's word, was not played.
+
+| Match A | Moves | Cycles in all | Mean | Median | Most |
+|---|---|---|---|---|---|
+| core | 23,552 | 383,252,240,145 | 16,272,599 | 15,062,155 | 30,234,839 |
+| Chess XL | 23,451 | 401,571,072,427 | 17,123,836 | 19,729,637 | 20,519,166 |
+
+- We used 5.0% less time a move. k was 1.0653, as the mean of the trials (1.0648).
+- As White 144-18-38, as Black 135-25-40 (wins, draws, losses). 357 games ended by mate, 18 by threefold, 14 by bare material, 7 at 254 half-moves, 2 by stalemate, 2 by fifty moves.
+- **The 7 games at Chess XL's limit of 254 half-moves** (24, 62, 124, 155, 166, 182 and 183 by opening) count as draws. In three of them neither side had a pawn (24, 124, 182). In three the core was ahead: a rook and three pawns against a rook and one (62), a queen and two pawns against a rook and a knight (155), a rook and two pawns against a rook (183). In 166 Chess XL was ahead, a rook and a pawn on its last step against a rook.
+- No fault, no opening replaced, no illegal move or crash; 400 distinct games, counted again from the PGN with the same result. No move came from its book. What Chess XL said of the end agreed with python-chess each time that it spoke; once, with bare material after its own move, it said nothing.
+- In 180 cases a key had to be typed again, in the openings or for a last move, and never before one of its 23,451 searches, where a key too many could have cut the search short.
+- Our core took a rook instead of a queen in 4 games (20, 81, 112, 161, each as White). They were set up in Chess XL's editor, as the rule says.
+- Depth: Chess XL 4.6 in the mean, median 5, from its panel; our core 5.1, median 5. The two count differently.
+- Unequal: our time is spread unevenly by the host and not by the core. A move of Chess XL ends at 20.8 s at the latest, one of ours at 30.7 s.
+
+**VICE with one drawing thread, from here on.** `beast` was overloaded: each `x64sc` drew with 32 threads of Mesa's llvmpipe. Match A was played so throughout. The trials at 3 minutes a move and all of match B run with `LP_NUM_THREADS=1`: 11 threads instead of 73, and 105% of a core instead of 127% to 155%. Checked before with 8 finished games of the first trial (openings 650 to 653), played again with the variable and once more without it. All three times they have the same moves and the same cycles of our core. Chess XL's cycles differ from run to run by up to 5,400 a search, or 6,500 once, because our keys do not come at the same moment; a few searches differ by 85,000 to 470,000 (2.4% at most), and that as much between the two runs without the variable as between one with it and one without.
