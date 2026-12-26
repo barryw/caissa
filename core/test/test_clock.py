@@ -104,6 +104,23 @@ def test_the_spec_with_a_clock(monkeypatch):
             engines.make_engine(wrong)
 
 
+@pytest.mark.parametrize("opening, white, black", [("e2e4 e7e5", 1, 1), ("e2e4 e7e5 g1f3", 2, 1)])
+def test_an_opening_of_odd_length_has_one_move_more_of_white(monkeypatch, opening, white, black):
+    opening = opening.split()
+    for side, played in ((True, white), (False, black)):
+        engine, _ = asm(monkeypatch, f"asm:x/core:177344640:uneven:0.9:clock:{RULES}", lambda usual: usual)
+        engine.new_game(opening)
+        if engine.board.turn != side:
+            engine.push(min(m.uci() for m in engine.board.legal_moves))
+        engine.go()
+        assert engine.clock.to_go == 40 - played - 1
+        cost = [HOURS // 60] * (40 - played)            # to the control, and not one move more
+        game = {"opening": 0, "a_white": side, "white_costs": cost, "black_costs": cost}
+        assert clock.report({"games": [game]}, [opening], RULES)["a"]["controls"] == 1
+        game["white_costs"] = game["black_costs"] = cost[1:]
+        assert clock.report({"games": [game]}, [opening], RULES)["a"]["controls"] == 0
+
+
 def test_without_a_clock_nothing_is_changed(monkeypatch):
     engine, sent = asm(monkeypatch, "asm:x/core:14000000:uneven:0.9", lambda usual: 5)
     engine.new_game([])
