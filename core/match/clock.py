@@ -67,7 +67,8 @@ def at_controls(rules: str, played: int, costs: list[int]) -> list[int]:
 
 
 def report(result: dict, openings: list[list[str]], rules: str) -> dict:
-    """Of both sides, whether they played by this clock or not. least: seconds at a control."""
+    """Of both sides, whether they played by this clock or not. least: seconds at a control. A move that the
+    match scored as a loss on time was not made, so its cost is not in the result: the forfeit tells of it."""
     said = {}
     for side in "ab":
         least, controls, over = [], 0, []
@@ -75,10 +76,13 @@ def report(result: dict, openings: list[list[str]], rules: str) -> dict:
             white = game["a_white"] == (side == "a")
             opening = len(openings[game["opening"]])
             clock = Clock(rules, (opening + 1) // 2 if white else opening // 2)
+            late = game.get("forfeit") == "time" and game["forfeit_by"] == side
             try:
                 for cost in game["white_costs" if white else "black_costs"]:
                     clock.charge(cost)
             except OverTime:
+                late = True
+            if late:
                 over.append((game["opening"], "white" if white else "black"))
             least += clock.at_controls
             controls += len(clock.at_controls)

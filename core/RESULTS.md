@@ -3523,9 +3523,9 @@ Matches A and B leave out the time that the C64's program gives the card on top 
 
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.861 chesscard:15:1.5:credit --openings core/match/openings_chesscard.txt --offset 215 --count 200 --workers 16 --play-on --out DIR
 
-## 2026-12-26: match C, the delivered core against Quirkafleeg C64 1.4.0, both on a tournament clock: 67.5%
+## 2026-12-26: match C, the delivered core against Quirkafleeg C64 1.4.0, both on a tournament clock, the core's kept by the host: 67.5%
 
-By the rules above. The match is valid and at equal time by those rules, and the whole interval is over 50%: **the delivered core, with uneven time and a clock kept by the host, is stronger than Quirkafleeg at 40 moves in 2 hours, then 20 an hour, with both sides bound by that clock**, without books and without thinking on the other's time.
+By the rules above. The match is valid and at equal time by those rules, and the whole interval is over 50%: **the delivered core, with uneven time and a clock kept by the host, is stronger than Quirkafleeg at 40 moves in 2 hours, then 20 an hour, with both sides bound by that clock**, without books and without thinking on the other's time. The moves of the opening cost the core no time and Quirkafleeg 1 to 6 s.
 
 | | Openings, SHARE | W | D | L | Score | 95%, by pairs | Elo | As White | As Black |
 |---|---|---|---|---|---|---|---|---|---|

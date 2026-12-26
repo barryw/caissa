@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
 import clock  # noqa: E402
 import engines  # noqa: E402
 from clock import CPU_HZ, Clock, OverTime  # noqa: E402
-from run_match import play_game, run_match, summary  # noqa: E402
+from run_match import no_evidence, play_game, run_match, summary  # noqa: E402
 from test_match import IMAGE, Random, core, play  # noqa: E402,F401
 
 RULES = "40/7200+20/3600"
@@ -104,6 +104,23 @@ def test_the_spec_with_a_clock(monkeypatch):
             engines.make_engine(wrong)
 
 
+@pytest.mark.parametrize("opening, white, black", [("e2e4 e7e5", 1, 1), ("e2e4 e7e5 g1f3", 2, 1)])
+def test_an_opening_of_odd_length_has_one_move_more_of_white(monkeypatch, opening, white, black):
+    opening = opening.split()
+    for side, played in ((True, white), (False, black)):
+        engine, _ = asm(monkeypatch, f"asm:x/core:177344640:uneven:0.9:clock:{RULES}", lambda usual: usual)
+        engine.new_game(opening)
+        if engine.board.turn != side:
+            engine.push(min(m.uci() for m in engine.board.legal_moves))
+        engine.go()
+        assert engine.clock.to_go == 40 - played - 1
+        cost = [HOURS // 60] * (40 - played)            # to the control, and not one move more
+        game = {"opening": 0, "a_white": side, "white_costs": cost, "black_costs": cost}
+        assert clock.report({"games": [game]}, [opening], RULES)["a"]["controls"] == 1
+        game["white_costs"] = game["black_costs"] = cost[1:]
+        assert clock.report({"games": [game]}, [opening], RULES)["a"]["controls"] == 0
+
+
 def test_without_a_clock_nothing_is_changed(monkeypatch):
     engine, sent = asm(monkeypatch, "asm:x/core:14000000:uneven:0.9", lambda usual: 5)
     engine.new_game([])
@@ -116,13 +133,50 @@ def test_an_overstep_loses_and_is_told_loudly(monkeypatch, tmp_path):
     game = play_game(engine, Random(), ["e2e4", "e7e5"])
     assert (game["result"], game["forfeit"]) == ("0-1", "time") and "over" in game["reason"]
 
-    class Late(Random):
-        def go(self):
-            raise OverTime("move 40 is 1 cycles over")
-    result = run_match("late", "other", [["e2e4", "e7e5"]], 0, 1, workers=1, out=tmp_path,
-                       make=lambda spec: Late() if spec == "late" else Random())
+    result = overstep(tmp_path, f"asm:x/core:177344640:uneven:0.9:clock:{RULES}")
     assert result["l"] == 2 and result["forfeits"]["a"]["time"] == 2 and result["forfeits"]["b"] == {"illegal": 0, "crash": 0}
-    assert "LOST ON TIME" in summary(result) and result["end_reasons"] == {"time": 2}
+    said = summary(result)
+    assert "INVALID" in said and "LOST ON TIME" in said and "the clock of the host" in said and no_evidence(result)
+    assert result["end_reasons"] == {"time": 2} and result["sprt"] == "invalid"
+
+
+def overstep(out, spec):
+    """A match in which the side of that spec loses each game on time at its second move."""
+    class Late(Random):
+        def new_game(self, *args):
+            super().new_game(*args)
+            self.moves = 0
+
+        def go(self):
+            self.moves += 1
+            if self.moves == 2:
+                raise OverTime("1 cycles over")
+            return super().go()
+    return run_match(spec, "other", [["e2e4", "e7e5"]], 0, 1, workers=1, sprt_bounds=(0, 300), out=out,
+                     make=lambda name: Late() if name == spec else Random())
+
+
+@pytest.mark.parametrize("spec", ["quirkafleeg:tournament", "leo:tournament"])
+def test_a_program_that_loses_by_its_own_clock_has_just_lost(tmp_path, spec):
+    result = overstep(tmp_path, spec)
+    said = summary(result)
+    assert result["l"] == 2 and result["forfeits"]["a"]["time"] == 2 and not no_evidence(result)
+    assert "INVALID" not in said and "clock of the host" not in said
+    assert "LOST ON TIME" in said and "counted as its loss" in said and result["sprt"] == "continue"
+
+
+def test_the_other_faults_of_a_program_with_a_clock_are_still_faults():
+    result = {"a": "asm:x/core:1:uneven:1:clock:40/7200", "b": "leo:tournament",
+              "forfeits": {"a": {"illegal": 0, "crash": 0}, "b": {"illegal": 0, "crash": 1, "time": 3}}}
+    assert no_evidence(result) == {"b": {"crash": 1}}
+
+
+@pytest.mark.parametrize("spec", [f"asm:x/core:177344640:uneven:0.9:clock:{RULES}", "leo:tournament"])
+def test_the_report_has_a_move_that_lost_on_time(tmp_path, spec):
+    """Its cost is not in the result, as no such move was made."""
+    said = clock.report(overstep(tmp_path, spec), [["e2e4", "e7e5"]], RULES)
+    assert said["a"]["oversteps"] == 2 and sorted(said["a"]["games_over"]) == [(0, "black"), (0, "white")]
+    assert said["b"]["oversteps"] == 0
 
 
 def test_the_core_on_a_short_clock(core):  # noqa: F811

@@ -7,7 +7,8 @@
 Scores are from A's side. Engine specs: see engines.py. Writes games.pgn and
 result.json into DIR, which must not hold any yet. A crash (timeouts included) or
 illegal move by either side is scored as a loss but makes the run invalid as
-evidence, and so does a loss on time of a side that the host gives a clock. If both sides count
+evidence, and so does a loss on time of a side that the host gives a clock (":clock:" in its spec), as
+that clock is to make one impossible. A program that keeps its own clock has just lost. If both sides count
 cycles and A used more than B over the match, the run is not at equal time. Exits 2 if the run is
 void, invalid or not at equal time. On an unexpected error it still writes the results so far, marked
 void, and then fails.
@@ -218,17 +219,27 @@ def _cost(values: list[int]) -> dict:
             "mean": round(statistics.fmean(values)), "max": max(values)}
 
 
+def no_evidence(r: dict) -> dict:
+    """The forfeits that make the run no evidence, by side. A loss on time by the program's own clock is a
+    result as any other; by a clock of the host it is a fault, as that keeps every move within the time."""
+    faults = {side: {kind: n for kind, n in kinds.items() if n and (kind != "time" or ":clock:" in r[side])}
+              for side, kinds in r["forfeits"].items()}
+    return {side: kinds for side, kinds in faults.items() if kinds}
+
+
 def summary(r: dict) -> str:
     """The result without the per-game detail, led by anything that spoils it."""
     lines = []
     if r["void"]:
         lines.append(f"VOID: {r['void_reason']}")
-    if any(n for side in r["forfeits"].values() for n in side.values()):
-        lines.append(f"INVALID: crashes, illegal moves or losses on time {json.dumps(r['forfeits'])}; "
+    if faults := no_evidence(r):
+        lines.append(f"INVALID: crashes, illegal moves or losses on time {json.dumps(faults)}; "
                      "this result is not evidence of strength. Fix them and rerun.")
-    late = {side: n["time"] for side, n in r["forfeits"].items() if n.get("time")}
-    if late:
-        lines.append(f"LOST ON TIME: {json.dumps(late)} games; the clock of the host is to make that impossible.")
+    for side, kinds in r["forfeits"].items():
+        if kinds.get("time"):
+            lines.append(f"LOST ON TIME: {side} in {kinds['time']} games; "
+                         + ("the clock of the host is to make that impossible." if ":clock:" in r[side] else
+                            "by its own clock, so each is counted as its loss."))
     if r["equal_time"] is False:
         lines.append(f"NOT AT EQUAL TIME: {r['a_cost']['total']} cycles against {r['b_cost']['total']}; "
                      "this result is not evidence. Lower the limit of A.")
@@ -379,7 +390,7 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     # fewer openings than planned.
     if not void and len(replaced) > MAX_REPLACED * len(pairs):
         void = f"{len(replaced)} replaced against {len(pairs)} openings scored"
-    spoiled = void or any(n for side in forfeits.values() for n in side.values())
+    spoiled = void or no_evidence({"a": a, "b": b, "forfeits": forfeits})
     a_costs, b_costs, games = [], [], []
     for pair in pairs:
         for game in pair["games"]:
@@ -433,8 +444,7 @@ def main() -> None:
                   args.count, args.workers, args.sprt, args.out,
                   openings_file=args.openings, by_material=not args.play_on)
     print(summary(r))
-    forfeited = any(n for side in r["forfeits"].values() for n in side.values())
-    sys.exit(2 if r["void"] or forfeited or r["equal_time"] is False else 0)
+    sys.exit(2 if r["void"] or no_evidence(r) or r["equal_time"] is False else 0)
 
 
 if __name__ == "__main__":
