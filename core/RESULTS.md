@@ -3207,3 +3207,10 @@ The first trial was begun twice. In the first attempt one of its games could not
 `beast` has other work of its own; all is played there with 12 workers at `nice` 19. Cycles do not depend on the load.
 
 **Match A as first played is not at equal time** (openings 0 to 199, SHARE 0.859, 400 games, 53 minutes): our mean is 13,288,720 cycles a move, Quirkafleeg's 13,249,459, so we used 0.3% more. The margin of 3% from the trial was too small. The score was +220 =47 -133, 60.9%. By the rule it is reported and does not count as the result at equal time; the match is played once more, on openings 373 to 572, with SHARE by the same formula from this match: 0.859 x 0.97 x 13,249,459 / 13,288,720 = **0.830**, U = 11,620,000. Written before the first game of the repeat. The score has no part in it.
+
+| Match A, first time, not at equal time | Moves | Cycles in all | Mean | Median | Most |
+|---|---|---|---|---|---|
+| core | 25,577 | 339,885,586,000 | 13,288,720 | 11,925,874 | 23,962,005 |
+| Quirkafleeg | 25,537 | 338,351,424,088 | 13,249,459 | 11,891,752 | 32,708,106 |
+
+60.9% has the 95% interval 56.4% to 65.4% by pairs, +77 Elo (+45 to +110); as White 109-25-66, as Black 111-22-67. 353 games ended by mate, 16 by threefold, 12 by fifty moves, 9 by bare material, 7 at 300 half-moves, 3 by stalemate. No fault, no opening replaced, no illegal move or crash; 400 distinct games.
