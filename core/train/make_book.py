@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import heapq
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from itertools import count
@@ -30,8 +31,10 @@ from threading import local
 import chess
 import chess.engine
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
+from make_openings import STOCKFISH  # noqa: E402
+
 MODEL = Path(__file__).resolve().parents[1] / "build/curve/model"
-STOCKFISH = "/opt/homebrew/bin/stockfish"
 ENTRIES = 409
 OWN_NODES, REPLY_NODES, WITHIN = 200_000, 2_000, 60
 WORKERS = 8

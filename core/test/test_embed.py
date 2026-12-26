@@ -2,6 +2,7 @@
 bytes. python-chess says what is right. All of a game runs inside core_sim, see play_games there; longer in
 make test-exact. And the opening book, see check_book there and train/make_book.py. The interface itself, log
 and flags included: test_host_interface in test_core.py."""
+import os
 import re
 import shutil
 import subprocess
@@ -131,6 +132,18 @@ def test_games_as_python_chess_knows_them(image, tmp_path):
     assert count == 31 and moves > 2000 and searches > 50 and all(states), states
 
 
+def test_an_image_built_again_for_other_places_is_as_a_new_one(image, tmp_path):
+    """In the same directory: the two commands of EMBEDDING.md, and one that moves nothing but the table and WORK."""
+    places = ("BASE=0x3000 TT=0xC000 BOOK=1", "BASE=0x4000 WORK=0x3000 TT=0xC000 BOOK=1",
+              "BASE=0x4000 WORK=0xC000 TT=0x3000 BOOK=1")
+    for n, variables in enumerate(places):
+        for where in (tmp_path / "again", tmp_path / str(n)):
+            made = make("core-image", f"IMAGE={where}", *variables.split())
+            assert made.returncode == 0, made.stdout + made.stderr
+        for name in ("core.bin", "core.sym"):
+            assert (tmp_path / "again" / name).read_bytes() == (tmp_path / str(n) / name).read_bytes(), variables
+
+
 def ask_the_book(image, every):
     """What core_sim says of the image's book, and that it is all there; the most cycles of an answer."""
     result = subprocess.run([BUILD / "core_sim", image, "--book", str(every)], capture_output=True, text=True)
@@ -182,6 +195,12 @@ def test_the_book_is_made_from_self_play():
     assert len({place for place, _ in entries}) == len(entries)
     for workers in (1, 5):
         assert make_book.pack(make_book.build(6, workers)) == b"\6\0" + data[2:32]
+
+
+def test_the_book_is_graded_by_the_stockfish_that_is_named():
+    said = subprocess.run([sys.executable, "-c", "import make_book; print(make_book.STOCKFISH)"], cwd=CORE / "train",
+                          env={**os.environ, "STOCKFISH": "/a/stockfish"}, capture_output=True, text=True)
+    assert said.stdout == "/a/stockfish\n", said.stderr
 
 
 def test_the_match_with_and_without_the_book():

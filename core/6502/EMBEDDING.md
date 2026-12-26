@@ -1,0 +1,308 @@
+# The chess core in your own C64 program
+
+The core is a block of 6502 code and data that plays chess. Your program, the host, loads it, writes what it wants into a block of parameters, calls an entry of a jump table and reads the answer. The core draws nothing, reads no keys, and calls neither KERNAL nor BASIC.
+
+- `host/example.c` and `host/example.bas` are complete hosts. `make -C core hosts` builds both and puts them on a disk with the core, `build/6502/hosts.d64`.
+- `include/caissa_core.h` is the interface for C.
+- `api.s` is the exact contract; this text explains it.
+
+Every number here was measured, in a simulator that counts cycles, or in VICE where that is said. **Nothing here has been tried on a real C64.** Where it says "at most", that is the most measured, not a proven bound, unless it is called a limit.
+
+## What it needs
+
+An NMOS 6502, 6510 or 8500, for the core uses undocumented opcodes, and this memory. The addresses are those of the default build:
+
+| Address | Bytes | |
+|---|---|---|
+| `$0002`-`$005A` | 89 | zero page, only while a call runs; your bytes are back when it returns |
+| stack | 48 | limit, with the return address of your `JSR`; what your callback and interrupts use comes on top |
+| `$2000`-`$775B` | 22,364 | the image: code and tables; it ends at `$7FFE`, 24,575 bytes, with the opening book |
+| `$8000`-`$8FFF` | 4,096 | working memory; it holds the game between calls |
+| `$9000`-`$9FFF` | 4,096 | table of positions already searched; 2 KB or none is possible |
+
+All of it must be RAM that the processor sees during a call: not under BASIC, KERNAL or I/O while these are switched in. The core does not need them and never switches them. Outside its own memory and what you point it to it reads nothing from `$A000` on, except the byte at `$B7A0`, and one more below `$C000` if the zero page begins at `$79` to `$98`. It ignores both, so whatever is there does no harm.
+
+**The image must lie in RAM, because the core writes in it:** the parameter block, operands of its own instructions, and 128 bytes at BASE + `$3800`. Nothing of that but the parameter block has to be kept between calls.
+
+`core.bin` has no load address. `core.prg`, which `make hosts` makes, has one, so that `LOAD"CORE",8,1` puts it in its place.
+
+## The header
+
+| From BASE | |
+|---|---|
+| `$20` | `CAISSA` in ASCII; look for it before the first call |
+| `$26` | 1, the version of this interface |
+| `$27`, `$29` | addresses of working memory and table, 2 bytes each |
+| `$2B` | size of the table in KB, times 4 |
+| `$2C` | where the zero page begins |
+| `$2D` | length of the image, 2 bytes |
+
+## The calls
+
+`JSR` to BASE plus the entry. Registers are not used: A, X and Y hold anything on return, and the flags are as they were.
+
+| Entry | Call | Reads | Does |
+|---|---|---|---|
+| `$00` | `init` | | new game, usual position |
+| `$03` | `set_fen` | `in` | new game from a text |
+| `$06` | `set_board` | `in` | new game from 70 bytes |
+| `$09` | `make` | `move`, `log`, `log_max` | plays a move of either side, if it is legal |
+| `$0C` | `take_back` | `log`, `callback` | takes back the last move |
+| `$0F` | `legal` | | writes the legal moves and the state of the game |
+| `$12` | `state` | | the same |
+| `$15` | `search` | limits, `callback`, `flags` | finds a move, and does not play it |
+| `$18` | `stop` | | ends the search that runs |
+
+A game is: `init`; then for each half-move `make` with the move of the player, or `search` and `make` with `best`; after each `state`, to see whether the game is over.
+
+**Only `stop` may be called while another call runs**, from an interrupt or the callback. Leave the parameter block alone until the call returns, but for reading what a search reports.
+
+## The parameter block
+
+64 bytes at BASE + `$40`, low bytes first. The names are those of `caissa_core.h`.
+
+| Place | Name | Bytes | Written by | |
+|---|---|---|---|---|
+| 0 | `status` | 1 | core | how the call went; means nothing while it runs |
+| 1 | `flags` | 1 | host | bit 0: use the opening book, if the image has one |
+| 2 | `in` | 2 | host | address of the text or bytes for a new position |
+| 4 | `move` | 2 | host | for `make` |
+| 6 | `jiffies` | 2 | host | limit of a search: time; needs a callback |
+| 8 | `nodes` | 4 | host | limit: positions searched |
+| 12 | `depth` | 1 | host | limit: half-moves looked ahead; 32 is the most |
+| 13 | `callback` | 2 | host | address of your routine; none if the high byte is 0 |
+| 15 | `log` | 2 | host | where `make` writes the moves of the game; none if the high byte is 0 |
+| 17 | `log_max` | 2 | host | how many moves, of 2 bytes each, have room there |
+| 19 | `best` | 2 | core | the move; 0 if there is no legal one |
+| 21 | `score` | 2 | core | signed, about hundredths of a pawn, for the side to move |
+| 23 | `nodes_done` | 4 | core | positions searched |
+| 27 | `depth_done` | 1 | core | depth completed. While a search runs, 0 means: leave the three before it alone |
+| 28 | `game_state` | 1 | core | by `legal` and `state` |
+| 29 | `count` | 1 | core | number of legal moves |
+| 30 | `list` | 2 | core | their address; there until the next call |
+| 32 | `log_count` | 2 | core | moves in the log |
+| 34 | `stopped` | 1 | core | not 0: a `stop` waits; you may write 0 when no call runs |
+| 35 | `valid` | 1 | core | 0: there is no position |
+| 36 | `trouble` | 1 | core | not 0: the score is falling, and the search is not done with it |
+| 37 | | 27 | | reserved |
+
+A limit of 0 is none. A search with several ends at the first that is reached. `jiffies` without a callback is refused, whatever the other limits are.
+
+A **square** is 16 * rank + file, both from 0: a1 is `$00`, h1 `$07`, a8 `$70`. A **move** is the square it leaves, then the square it reaches, with the piece that a pawn becomes in the two spare bits: 0 queen, `$08` rook, `$80` bishop, `$88` knight. Mask the second byte with `$77` to get the square. Castling is the move of the king by two files.
+
+A **score** of 30000 - n means that the side to move mates in n half-moves, n - 30000 that it is mated.
+
+| `status` | |
+|---|---|
+| 0 | done |
+| 1 | bad position: refused, and now there is none |
+| 2 | bad move: not legal, nothing changed |
+| 3 | no move to take back, the log has not all of them, or `log` is not set |
+| 4 | no position: call `init`, `set_fen` or `set_board` first |
+| 5 | search refused: neither nodes nor depth nor a callback, so it would never end; or `jiffies` without a callback |
+
+| `game_state` | |
+|---|---|
+| 0 | the game goes on |
+| 1 | check |
+| 2 | checkmate |
+| 3 | stalemate |
+| 4 | draw: the position is there for the third time |
+| 5 | draw: fifty moves without a capture or a move of a pawn |
+| 6 | draw: nobody can mate |
+
+In a draw from 4 on the core plays on if you ask it to.
+
+## Positions
+
+`set_fen` takes a FEN in **ASCII** that ends with a 0 byte, 255 characters at most. White's pieces are the codes `$41` to `$5A`, which the C64's keyboard gives without SHIFT. Black's are `$61` to `$7A`; the letters typed with SHIFT are `$C1` to `$DA`, so subtract `$60`. The side to move, `w` or `b`, and the file of an en passant square are small letters too. All six fields must be there, the two numbers at the end as well: `... w KQkq - 0 1`.
+
+`set_board` takes 70 bytes: 64 pieces from a8 to h8, then the ranks below, down to h1. Each is 0 or 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king, and 8 more for Black. Then come the side to move (0 White); the castling rights (bit 0 White short, 1 White long, 2 and 3 the same for Black); the square an en passant capture goes to, or `$FF`; the half-moves since a capture or pawn move; the number of the move, 2 bytes.
+
+Neither may lie in the core's zero page, and nor may the log.
+
+## Ending a search
+
+**Use an interrupt that calls `stop`.** It costs the search nothing. The core never blocks interrupts and never changes the I flag. `stop` only sets a flag and may come at any moment:
+
+```
+        lda time_is_up          ; yours, outside the core's zero page
+        beq 1f
+        lda #0                  ; once is enough
+        sta time_is_up
+        jsr $2018               ; stop; changes C, N and Z
+1:
+```
+
+The search needs a limit all the same, or it is refused: `depth` = 32 is as good as none. After it returns, disarm your timer and **then write 0 to `stopped`**. A `stop` that comes too late would otherwise end the next search as soon as that knows a legal move, even in a new game.
+
+**The callback** is the other way. The core calls it with `JSR` when a search begins, and at least every 50,000 cycles (a limit; 36,072 measured), usually several times for each position searched. It returns A = 0, or anything else to end the search, and in X and Y the time in jiffies, low and high byte, if `jiffies` is set. It may change A, X, Y and all flags but I. It makes the search about 7% slower (3,680 cycles for a position instead of 3,437).
+
+**How soon it ends**: once the search knows a legal move, at most 100,000 cycles after the order (a limit), a tenth of a second. Set your timer that much early. In the first moments of a search it may know none yet, and there is no bound: 88,910 cycles from the first instruction in the positions tested first, but 275,000 in a valid position made to be slow. With the book in use the look into it comes first and adds up to 20,000 cycles: in one set of positions the most went from 91,735 to 105,767.
+
+What your interrupts, the callback and the screen take comes on top of all these.
+
+## Interrupts, the callback and the zero page
+
+While a call runs, `$02` to `$5A` belong to the core. **An interrupt and the callback must use nothing there.** Everything else in the zero page stays yours.
+
+- **RUN/STOP with RESTORE** makes the KERNAL go to BASIC at once, also in the middle of a call. The core's bytes are then in `$02` to `$5A`, and those of BASIC or of your program are lost. RESTORE comes by the vector at `$0318`, and `SEI` does not hold it off. Point that to an `RTI` while calls run, and put the old address back at the end. Change only one of its two bytes, for RESTORE may come between two writes and would jump to a mixed address. The KERNAL's own address is `$FE47`, and there is an `RTI` at `$FEC1` (KERNAL 901227-03): so `example.c` writes only the low byte, and in BASIC `POKE 792,193` does it and `POKE 792,71` undoes it. **That is right only while the vector holds the KERNAL's own address.** If a cartridge, a fastloader or a monitor has moved it, set both bytes to an `RTI` of your own and put both back, best while nothing can cause an NMI. If RUN/STOP is down when the call returns, BASIC breaks off before that second POKE, and RESTORE stays off until you type it. During a call RESTORE alone and RUN/STOP alone do no harm.
+- **The KERNAL's interrupt** may go on: its variables begin at `$90`. If you move the zero page, keep it below that: ZP from `$02` to `$37`.
+- **A C compiler works in the zero page too.** Compiled code is fine before and after a call, but not during one. So write the callback and interrupts in assembly, as `example.c` does, or build an image with a ZP that your compiler leaves alone. The second was not tried here.
+- **Compilers may put variables there.** llvm-mos does, unless you give it `-mlto-zp=0`. A log, a FEN or a counter of your interrupt that lands in the core's bytes is lost.
+
+## Time
+
+| | Cycles at most | |
+|---|---|---|
+| `legal`, `state` | 56,662 | 166 legal moves; 23,321 in crowded positions made by chance |
+| `make` | 33,626 | |
+| `init` | 30,235 | |
+| `set_board` | 27,212 | |
+| `set_fen` | 31,006 | 90,212 for a text full of leading zeros |
+| `take_back` | 1,502,063 | after 300 half-moves, about 1.5 seconds; it plays the game again from its start, so a short game takes less. It calls the callback once for each move, but cannot be ended |
+
+These calls do not look at `stop`, and only `take_back` uses the callback.
+
+**The screen takes time.** The numbers above are without it. For 100 nodes from the usual position the simulator needs 323,918 cycles, and VICE exactly as many with screen and interrupts off. With the screen on and the KERNAL's interrupt running VICE needs about 347,400 on PAL and 350,500 on NTSC, 7 to 8% more. The time also depends on what is left in the table from a game before: 340,182 cycles after the same search in the same place.
+
+## Levels
+
+**By time**, for a player who wants a strong opponent. In 200 positions from games, a cycle of the C64 being 1/985,248 second, without screen and interrupts:
+
+| Time | Jiffies | Nodes | Depth | Depth in 90% of the positions |
+|---|---|---|---|---|
+| 5 s | 300 | 1,453 | 4 | 2 to 6 |
+| 30 s | 1,800 | 8,338 | 5 | 4 to 8 |
+| 60 s | 3,600 | 16,542 | 6 | 5 to 8 |
+| 120 s | 7,200 | 32,620 | 7 | 5 to 9 |
+
+Set the time with your interrupt and `depth` = 32, or with `jiffies` and a callback, as `example.c` does.
+
+**By depth**, for beginners. `depth` = 1 looks at its own move and the captures after it, `depth` = 2 also at the reply. How strong these are was not measured. In 1,000 positions from games:
+
+| `depth` | Median | 95% | Most |
+|---|---|---|---|
+| 1 | 0.2 s | 0.8 s | 3.0 s |
+| 2 | 0.8 s | 2.7 s | 9.5 s |
+| 3 | 2.1 s | 6.4 s | 35.5 s |
+
+At such a level the core always answers the same game with the same moves. `nodes` beside `depth` keeps the longest searches short.
+
+`RESULTS.md` has the matches that say how strong the core is.
+
+## What a search reports, and uneven time
+
+After each iteration, that is each depth completed, `best`, `score`, `nodes_done` and `depth_done` hold what the search would answer if it ended there. An interrupt may read them, for example to show the move it thinks of.
+
+- **While the search runs, if `depth_done` is 0, leave the others alone**: there is none yet, or they are being written. If it is not 0, all four belong together.
+- **After it has returned with status 0 all four are the final answer, whatever `depth_done` is.** It is 0 if the search ended before its first iteration did: with 10 nodes from the usual position the answer is g1f3, score 27, depth 0. `best` is 0 only if there is no legal move.
+- The final answer may have a better move than the last report, with the same depth. So play `best` as it is after the return, not what you saw before.
+- A move from the opening book comes with score, nodes and depth 0. That score is no evaluation, so do not show it as one; `nodes_done` = 0 with a move in `best` is how to tell.
+- **Write 0 to `depth_done` before you call `search`** if an interrupt goes by it. In the first 2,100 cycles the depth of the search before is still there.
+- `trouble` is not 0 while the score is falling: at that depth no move has yet reached the score expected. It is 0 when no search runs.
+
+With this a host can stop early when nothing changes and think longer in trouble. In 2,000 games against the same core with even time, and slightly less time in all, this rule won 24 Elo (+10 to +38):
+
+```c
+static uint16_t usual, limit, old_best;     /* times in jiffies */
+static int16_t old_score;
+static uint8_t old_depth, same;
+
+/* Just before caissa_search. */
+void begin_uneven(uint16_t jiffies)
+{
+    usual = limit = jiffies;
+    old_best = old_score = old_depth = same = 0;
+    CAISSA->depth_done = 0;
+}
+
+/* In every interrupt while the search runs; if it says 1, call stop, and do not ask again.
+ * now: the jiffies since the search began, and 8 more, which the search may need to end. */
+uint8_t says_stop(uint16_t now)
+{
+    uint8_t depth = CAISSA->depth_done;
+
+    if (depth && depth != old_depth) {      /* another iteration has ended */
+        same = CAISSA->best == old_best ? same + 1 : 0;
+        limit = usual;
+        if (depth > 2 && (!same || CAISSA->score < old_score - 30)) limit = 2 * usual;
+        else if (same >= 2 && now >= usual / 2) return 1;
+        old_best = CAISSA->best;
+        old_score = CAISSA->score;
+        old_depth = depth;
+    }
+    if (CAISSA->trouble) limit = 2 * usual;
+    return now >= limit;
+}
+```
+
+A move takes up to twice the usual time. In those games `usual` was 0.897 of the even side's time, and then both used about the same. This is C to be read: as part of an interrupt it has to be in assembly, or apart from the core's zero page, like anything else there. It is the rule of `says_stop` in `sim/core_sim.c`. The games were played shortly before the reports were made safe to read at any moment; `RESULTS.md` says why that did not change the result.
+
+## The game: log, take-back, saving
+
+`make` writes each move to `log`, if `log` is set and there is room: 2 bytes a half-move, so 600 bytes for 300. Set `log` and `log_max` before the first move. If one move finds no room, `take_back` gives status 3 until the next new position. It does so too while `log` is not set, and then changes nothing. You may move the log between calls, with its moves, but not change them. It must not lie in the core's memory or from `$D000` on.
+
+`take_back` takes back one half-move; call it twice to give the player another try. It empties the table, so the next search does not depend on what was thought before.
+
+**To save a game**, between calls:
+
+1. the 4,096 bytes of working memory,
+2. 4 bytes from place 32 of the parameter block on: `log_count`, `stopped`, `valid`,
+3. the log, 2 * `log_count` bytes,
+4. if you like, the table.
+
+**To load it**, put these back and set the fields that the host writes again, `log` and `log_max` among them. The image may be a fresh one from the disk, but it must be the same build. Without the table fill its memory with 0; the next moves may then differ from those the core would have played.
+
+**To drop a game**, call `init`, `set_fen` or `set_board`. To leave your program, do nothing: the core has no interrupt, no open file and no vector to give back.
+
+## Building an image for other addresses
+
+    make -C core core-image IMAGE=build/mine BASE=0x0900 TT_KB=2 ZP=0x20 BOOK=1
+
+makes `core.bin` and `core.sym` in `core/build/mine`. It needs llvm-mos (`MOS=` is its `bin` directory).
+
+| Variable | Default | |
+|---|---|---|
+| `BASE` | `0x2000` | the image; begins a page |
+| `WORK` | BASE + `0x6000` | working memory; begins a page |
+| `TT` | WORK + `0x1000` | the table; begins a page |
+| `TT_KB` | 4 | 4, 2 or 0. At equal nodes a node takes 1.8% longer with 2 and 3.9% longer with 0; what it costs in strength was not measured |
+| `ZP` | `0x02` | first of the 89 bytes of zero page |
+| `BOOK` | 0 | 1 adds an opening book, 2,047 bytes. It has one answer for each position, so it brings no variety, and in the match played for it it brought no strength |
+| `STORAGE_MOVES` | 448 | leave it |
+
+The image counts with room to grow, 22,528 bytes, or 24,576 with the book, and must end below `$A000`. WORK and TT may also lie at `$C000` to `$CFFF`. The linker refuses whatever overlaps or lies under ROM or I/O.
+
+**With the defaults of WORK and TT only a low BASE fits**, for all three lie one after the other below `$A000`. With the book it is the same, but for the last line:
+
+| `BASE` up to | |
+|---|---|
+| `0x2000` | nothing to give |
+| `0x2800` | with `TT_KB=2` |
+| `0x3000` | with `TT_KB=0`, or if you give TT, for example `TT=0xC000` |
+| `0x4800`, with the book `0x4000` | if you give WORK and TT; WORK alone is enough with `TT_KB=0` |
+
+There is room for only one of WORK and a table of 4 KB at `$C000`. These work:
+
+    make -C core core-image IMAGE=build/mine BASE=0x3000 TT=0xC000 BOOK=1
+    make -C core core-image IMAGE=build/mine BASE=0x4000 WORK=0x3000 TT=0xC000 BOOK=1
+
+The second is image `$4000` to `$9FFF`, working memory `$3000` to `$3FFF`, table `$C000` to `$CFFF`, so `$0801` to `$2FFF` is your program's.
+
+In C define `CAISSA_BASE` as your BASE before you include the header. The example hosts are for the default addresses.
+
+## From C and from BASIC
+
+`example.c` is for `mos-c64-clang` of the llvm-mos SDK; the header was tried with no other compiler. Each call is a function that sets its input and returns the status:
+
+```c
+CAISSA->nodes = 1000;
+if (caissa_init() == CAISSA_DONE && caissa_search() == CAISSA_DONE) caissa_make(CAISSA->best);
+```
+
+The offsets of the fields are checked when it compiles. The program must end below BASE; the `Makefile` shows how to let the linker watch that.
+
+In BASIC, `POKE 55,0:POKE 56,32:CLR` keeps BASIC below `$2000`. A `LOAD` in a program starts it again from its first line, so `example.bas` looks for the name of the core first. Read the drive number into a variable before `LOAD`: `LOAD"CORE",PEEK(186),1` looks for a tape, for BASIC sets that byte to 1 before it reads it.
+
+`python3 core/test/vice_check.py` runs both hosts in VICE, PAL and NTSC, and compares every result with the model.

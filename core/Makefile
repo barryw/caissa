@@ -115,7 +115,7 @@ $(IMAGE)/constants.inc: $(IMAGE)/gen_tables
 $(IMAGE)/%.o: $(ASM)/%.s $(ASM)/layout.inc $(IMAGE)/constants.inc $(IMAGE)/variables
 	$(ASSEMBLE)
 $(IMAGE)/book.o: $(ASM)/book.bin
-$(IMAGE)/tables.o: $(IMAGE)/tables.s
+$(IMAGE)/tables.o: $(IMAGE)/tables.s $(IMAGE)/variables
 	$(ASSEMBLE)
 
 # Without --mos-force-pcrel-reloc, llvm-mc cuts the distance of a branch that is too long and
@@ -134,6 +134,31 @@ $(IMAGE)/core.elf: $(CORE_OBJECTS) $(ASM)/link.ld
 $(IMAGE)/core.bin: $(IMAGE)/core.elf
 	$(MOS)/llvm-nm $< | sort -u > $(IMAGE)/core.sym
 	$(MOS)/llvm-objcopy -O binary $< $@
+
+# The example hosts of 6502/host and a disk with them and the core, for the default addresses. Needed: mos-c64-clang
+# of the llvm-mos SDK (CC64=), and petcat and c1541 of VICE. LOAD"EXAMPLE",8 or LOAD"BASIC",8, then RUN.
+# test/vice_check.py runs both.
+CC64 ?= mos-c64-clang
+.PHONY: hosts
+hosts: $(IMAGE)/hosts.d64
+
+# As the KERNAL loads it: the address first, low byte 0.
+$(IMAGE)/core.prg: $(IMAGE)/core.bin
+	{ printf "\\000\\$$(printf %03o $$(($(BASE) / 256)))"; cat $<; } > $@.tmp && mv $@.tmp $@
+
+# The linker reads fits.ld too, and says so if program and variables reach the core. The two -l keep the zero page of
+# BASIC and return to it at the end; without them a C64 program of llvm-mos ends in a loop.
+$(IMAGE)/example.prg: $(ASM)/host/example.c $(ASM)/include/caissa_core.h Makefile $(IMAGE)/variables
+	echo 'ASSERT(__heap_start <= $(BASE), "example.c is too long: it reaches the core")' > $(IMAGE)/fits.ld
+	$(CC64) -Os -Wall -Wextra -mlto-zp=0 -DCAISSA_BASE=$(BASE) -I$(ASM)/include $< $(IMAGE)/fits.ld \
+	    -l:save-basic.o -lexit-custom -o $@
+
+$(IMAGE)/basic.prg: $(ASM)/host/example.bas
+	petcat -w2 -f -o $@ -- $<
+
+$(IMAGE)/hosts.d64: $(IMAGE)/example.prg $(IMAGE)/basic.prg $(IMAGE)/core.prg
+	c1541 -format "caissa core,64" d64 $@ -write $< example -write $(IMAGE)/basic.prg basic \
+	    -write $(IMAGE)/core.prg core
 
 # shadow is for an image with TT_KB=4; its table is the model's, so the other sizes have their own.
 SHADOWS := build/6502/shadow build/6502/shadow-tt0 build/6502/shadow-tt2
