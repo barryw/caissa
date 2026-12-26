@@ -304,9 +304,10 @@ class ModelEngine(Engine):
         if self.proc:
             try:                                # tolerates a dead process
                 self.proc.communicate("quit\n", timeout=5)
-            except subprocess.TimeoutExpired:
+            except (subprocess.TimeoutExpired, BrokenPipeError):
                 self.proc.kill()
-                self.proc.communicate()
+                self.proc.wait()
+                self.proc.stdout.close()
             self.proc = None
 
 

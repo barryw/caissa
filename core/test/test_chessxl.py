@@ -69,6 +69,8 @@ class FakeVice:
     book: tuple[str, ...] = ()  # moves that come from its book
     says = None                 # instead of what is so
     turned = False              # Black is at the bottom
+    slow = 0                    # so many stops from P or M to its search, with the old screen
+    between = None              # or with this word
     memory: list[str] = []      # what its menu says of an REU
 
     def __init__(self):
@@ -85,7 +87,7 @@ class FakeVice:
     def tap(self, *names, hold=0):
         assert not self.resting and len(names) == 1
         name = names[0]
-        assert not (self.now and self.now[0] in ("THINKING", "T")), "a key while it thinks"
+        assert not self.todo and not (self.now and self.now[0] in ("THINKING", "T")), "a key while it thinks"
         self.keys.append(name)
         if len(self.keys) in self.lose:
             return
@@ -125,7 +127,8 @@ class FakeVice:
             self.screen, self.last = "game", ""
             self.turned = self.plays == chess.WHITE     # the side that it does not play is at the bottom
             if self.plays == self.board.turn:       # it goes on with the side that it had
-                self.think()
+                self.think(EDITOR)
+                self.todo[:0] = [self.now if self.between is None else (self.between, *self.now[1:])] * self.slow
 
     def key_in_game(self, name):
         if self.asked:
@@ -138,6 +141,7 @@ class FakeVice:
             assert self.plays is None, "M twice"
             self.plays = self.board.turn
             self.think()
+            self.todo[:0] = [self.now] * self.slow
         elif name == "Escape":
             self.screen = "menu"
         elif name in "abcdefgh":
@@ -163,8 +167,9 @@ class FakeVice:
         if self.plays == self.board.turn and not self.board.is_game_over() and not self.board.is_repetition(3):
             self.think()
 
-    def think(self):
+    def think(self, shown="BLANK: ANY KEY"):
         before, uci = self.board.copy(), self.replies.pop(0)
+        self.now = (shown, "", True, before)
         word = "BOOK MOVE" if uci in self.book else "THINKING"
         self.todo = [(" OUR MOVE", "", True, before), (word[0], "DEPTH 0", True, before)]
         if self.stuck:
@@ -374,6 +379,60 @@ def test_after_its_editor_it_goes_on_with_the_side_that_it_had(ours, line, repli
     assert g.vice.board.board_fen() == g.board.board_fen()
 
 
+PROMOTES = "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7", "h7h6 h6h5"
+
+
+def test_a_slow_start_of_its_search_gets_no_second_key():
+    """A key while it thinks makes it move at once."""
+    g = game(*PROMOTES, slow=50)
+    g.reply()
+    g.push("b7a8r")
+    assert g.reply()[0].uci() == "h6h5" and [g.vice.keys.count(key) for key in "mp"] == [1, 1]
+    assert g.retypes == 0 and not any("again" in line for line in g.log)
+
+
+def test_a_promotion_inside_an_opening_does_not_make_it_play():
+    g = game(PROMOTES[0] + " h7h6 b7a8r h6h5 g1f3", "h5h4")
+    assert g.vice.keys.count("m") == 0 and g.reply()[0].uci() == "h5h4" and g.vice.keys.count("m") == 1
+
+
+def test_a_key_that_has_arrived_is_waited_for():
+    g = game(*PROMOTES, slow=190, between="")
+    g.reply()
+    g.push("b7a8r")
+    g.vice.slow, g.patience = 250, 5
+    assert g.reply()[0].uci() == "h6h5" and g.vice.keys.count("p") == 1 and g.retypes == 0
+
+
+@pytest.mark.parametrize("key", ["m", "p"])
+def test_a_lost_key_before_its_search_is_typed_again_and_told(key):
+    probe = game(*PROMOTES)
+    probe.reply()
+    probe.push("b7a8r")
+    probe.reply()
+    g = game(*PROMOTES, slow=50, lose=(probe.vice.keys.index(key) + 1,))
+    g.reply()
+    g.push("b7a8r")
+    assert g.reply()[0].uci() == "h6h5" and g.vice.keys.count(key) == 2 and g.retypes == 1
+    assert f"{key} typed again" in g.log and sum(line.endswith("typed again 1") for line in g.log) == 1
+
+
+def test_a_short_search_with_a_choice_is_told(monkeypatch):
+    monkeypatch.setattr(chessxl, "SHORT", 13 * SECOND)
+    g = game("e2e4 e7e5", "g1f3")
+    g.reply()
+    assert g.log[0].endswith(" depth 4 short")
+
+
+def test_castling_that_the_editor_would_give_back_is_a_fault():
+    """After its editor a king and a rook at home may castle, whatever was before."""
+    g = game("a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6 h2h3 h8h7 h3h4 h7h8 h1h2", "g7g6")
+    g.reply()
+    g.push("b7a8r")
+    with pytest.raises(ChessXLFault, match="castling"):
+        g.reply()
+
+
 def test_its_board_may_be_turned():
     board = chess.Board("r3k2r/8/8/3qQ3/8/8/8/R3K1NR w KQkq - 0 1")
     look = draw(board, cursor=chess.B7, turned=True)
@@ -533,7 +592,7 @@ def test_the_real_program(monkeypatch):
                 g.reply()
             g.push(ours or next(m.uci() for m in g.board.legal_moves if m.promotion == chess.ROOK))
             move, cycles = g.reply()
-            assert 300_000 < cycles < 20 * SECOND and int(re.search(r"depth (\d+)", g.log[-1])[1])
+            assert 2_000_000 < cycles < 20 * SECOND and int(re.search(r"depth (\d+)", g.log[-1])[1]) > 2
             assert any(line.startswith("set up") for line in g.log) == (not ours)
             g.push(next(iter(g.board.legal_moves)).uci())
             g.reply()
@@ -558,22 +617,35 @@ def test_the_real_program(monkeypatch):
         g.close()
 
 
-def test_the_real_program_turns_its_board(monkeypatch):
-    """The core as Black takes a rook, twice: the second time its board is turned in its editor too."""
+@pytest.mark.parametrize("play,require,lose", [
+    (ChessXLGame, "require_files", False), (ChessXLGame, "require_files", True),
+    (ChessXLReuGame, "require_reu_files", False), (ChessXLReuGame, "require_reu_files", True)])
+def test_the_real_program_goes_on_after_its_editor(play, require, lose, monkeypatch):
+    """The core as Black takes a rook and a bishop: its board is turned after the first, its searches are whole,
+    also if a P is lost."""
     try:
-        chessxl.require_files()
+        getattr(chessxl, require)()
     except ChessXLMissing as missing:
         pytest.skip(str(missing))
     monkeypatch.setattr(ChessXLGame, "hold", 0.04)      # not the fakes'
     monkeypatch.setattr(ChessXLGame, "patience", 20)
-    g = ChessXLGame("b1c3 a7a5 b2b4 a5b4 a2a3 b4a3 c1b2 a3b2 g2g4 h7h5 h2h3 h5g4 d2d3 g4h3 f2f3 h3h2".split(), "10")
+    g = play("b1c3 a7a5 b2b4 a5b4 a2a3 b4a3 c1b2 a3b2 g2g4 h7h5 h2h3 h5g4 d2d3 g4h3 f2f3 h3h2".split(), "10")
+    tap, typed = g.vice.tap, []
+
+    def lossy(*names, hold):
+        typed.append(names[0])
+        if not (lose and names == ("p",) and typed.count("p") == 1):
+            tap(*names, hold=hold)
     try:
         g.reply()
-        for _ in range(2):
-            g.push(next(m.uci() for m in g.board.legal_moves if m.promotion == chess.ROOK))
-            g.reply()
-        g.push(next(iter(g.board.legal_moves)).uci())       # and a move is typed on the turned board
-        g.reply()
+        g.vice.tap = lossy
+        for piece in (chess.ROOK, chess.BISHOP, None):          # and a move is typed on the turned board
+            g.push(next(m.uci() for m in g.board.legal_moves if m.promotion == piece))
+            choice = g.board.legal_moves.count() > 1
+            cycles = g.reply()[1]
+            assert not choice or cycles > 2_000_000 and int(re.search(r"depth (\d+)", g.log[-1])[1]) > 2, g.log
+        again = g.log.count("p typed again")            # one may be lost without our help too
+        assert typed.count("p") == 2 + again and again >= lose
         g.vice.wake()
         assert g.vice.look().turned and g.pieces.read(g.vice.look()) == g.board.board_fen()
     finally:

@@ -51,7 +51,9 @@ MENU, CELLS, PICTURE, VIC = 0xC000, 0xD000, 0xE000, 0xD000   # the text, the col
 PANEL = 26                              # its first column
 TURN, LAST, STATUS, DEPTH = 6, 8, 13, 15        # rows
 DRAWN = [PICTURE + row * 320 + PANEL * 8 for row in (STATUS, DEPTH)]    # written last in a letter
+SHORT = 400_000                         # cycles: a search with a choice of moves that is under it is told
 MAX_PLIES = 254                         # then it says DRAW, whatever the position
+EDITOR = "1-6=PNBRQK"
 OVER = ("CHECKMATE", "STALEMATE", "DRAW")
 TO_MOVE = {chess.WHITE: "WHITE TO MOVE", chess.BLACK: "BLACK TO MOVE"}
 WHITE_INK = 1
@@ -250,7 +252,7 @@ class ChessXLGame(ProgramGame):
     def _edit(self, move: chess.Move, after: chess.Board) -> None:
         """The position after the move, set up in its editor."""
         self._press("its menu", lambda look: look.in_menu, "Escape")
-        self._press("its editor", lambda look: not look.in_menu and look.status == "1-6=PNBRQK", "e")
+        self._press("its editor", lambda look: not look.in_menu and look.status == EDITOR, "e")
         for square, key in ((move.from_square, "7"), (move.to_square, str(move.promotion))):
             for way, there in ((("Left", "Right"), chess.square_file), (("Down", "Up"), chess.square_rank)):
                 for _ in range(20):
@@ -263,24 +265,39 @@ class ChessXLGame(ProgramGame):
             piece = after.piece_at(square)
             self._press(f"{piece} on {chess.square_name(square)}", lambda look: look.sprite(0) == square
                         and self.pieces.at(look, square) == piece, key)
-        self._press("the side to move", lambda look: look.row(TURN) == TO_MOVE[after.turn], "t")
-        if self.pieces.read(look := self.vice.look()) != after.board_fen():
+        if self.vice.look().row(TURN) != TO_MOVE[after.turn]:
+            self._once("t", lambda look: look.row(TURN) == TO_MOVE[after.turn], EDITOR)
+        look = self.vice.look()
+        if self.pieces.read(look) != after.board_fen() or look.row(TURN) != TO_MOVE[after.turn]:
             self._fail("the position is not as it was set up", look)
-        self._press("the game", lambda look: look.status == "YOUR MOVE" or self._begun(look), "p")
+        placed = chess.Board(after.fen())       # what may castle by the places alone, as after its editor
+        placed.castling_rights = chess.BB_CORNERS
+        if placed.clean_castling_rights() != after.castling_rights:
+            self._fail("its editor gives back a right of castling", look)
         self.log.append(f"set up {after.fen()}")
-        if not self.playing:
-            self._start()
-        elif not self._sees(self._begun, 40):       # it goes on with the side that it had
-            self._fail("it does not go on")
+        # If it plays, it goes on with the side that it had.
+        self._once("p", self._begun if self.playing else lambda look: look.status == "YOUR MOVE", EDITOR)
 
     def _start(self) -> None:
         """It plays the side to move. Not twice: that would give the side back."""
-        for _ in range(3):
-            self.vice.tap("m", hold=self.hold)
-            if self._sees(self._begun, 40):
-                self.playing = True
+        self._once("m", self._begun, "YOUR MOVE", "BLANK: ANY KEY")
+        self.playing = True
+
+    def _once(self, key: str, true, *before: str) -> None:
+        """A key after which it may think, when one more would make it move at once. It is typed again only if,
+        after a long time, one of the words that stood there before it still does. A look goes on by one stop of
+        VICE at the most, and they are up to 10 from the key to the search. A key is lost now and then, when VICE
+        stands at such a stop while it is down."""
+        for _ in range(10):
+            self.vice.tap(key, hold=self.hold)
+            if self._sees(true, 200):
                 return
-        self._fail("it does not play")
+            if self.vice.look().status not in before:       # it has arrived
+                self._wait(f"what {key} is for", true)
+                return
+            self.retypes += 1
+            self.log.append(f"{key} typed again")
+        self._fail(f"{key} does nothing")
 
     def _drawn(self, what: str, true, began: int | None = None) -> tuple[int, Look]:
         """The clock when a letter that is watched has been drawn and true(look), and that look."""
@@ -303,7 +320,7 @@ class ChessXLGame(ProgramGame):
     def reply(self) -> tuple[chess.Move, int]:
         """Its move (also pushed on self.board) and the cycles it thought."""
         before = self.retypes
-        if self._hand_over() and not self._begun(self.vice.look()):     # as it does after _edit()
+        if self._hand_over():
             self._start()
         self.depth, self.dark = 0, False
         began, look = self._drawn("its search", self._begun)
@@ -311,11 +328,12 @@ class ChessXLGame(ProgramGame):
             self._fail("its board is not ours", look)
         book = look.status[:1] == "B"
         ended, look = self._drawn("its move", lambda look: not self._begun(look), began)
-        cycles = ended - began
+        cycles, choice = ended - began, self.board.legal_moves.count() > 1
         if not (self.dark or book) and cycles > CPU_HZ:
             self._fail("its screen was not dark", look)
         move, look = self._their_move(lambda look: look.status == "YOUR MOVE" or look.status.startswith(OVER))
         self.log.append(f"move {move.uci()} cycles {cycles} depth {self.depth}" + " book" * book
+                        + " short" * (choice and not book and cycles < SHORT)
                         + f" typed again {self.retypes - before}" * (self.retypes > before)
                         + ("" if look.status == "YOUR MOVE" else f" says {look.status}"))
         self._agree(move, look)
