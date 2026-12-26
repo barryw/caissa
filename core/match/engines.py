@@ -2,7 +2,7 @@
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
 model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE] | stockfish:ELO[:SECONDS+INCREMENT] |
-stockfish:skillLEVEL[:SECONDS+INCREMENT]
+stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament
 """
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ import chess
 from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
 from make_openings import STOCKFISH
 from match_fast import FASTCOLOSSUS     # colossus.py puts its folder on the path
+from quirkafleeg import LEVELS, PRG, QuirkafleegFault, QuirkafleegGame, x64sc
+from quirkafleeg import require_files as require_quirkafleeg
 
 CORE = Path(__file__).resolve().parents[1]
 SRC = CORE.parent / "src"
@@ -66,6 +68,9 @@ class Engine:
 
     def push(self, uci: str, cost: int = 0) -> None:
         self.board.push_uci(uci)
+
+    def end(self, uci: str) -> None:
+        """The opponent's move that ended the game."""
 
     def counters(self) -> dict[str, int]:
         return {}
@@ -119,6 +124,53 @@ class ColossusEngine(Engine):
     def close(self):
         if self.game:
             self._done = self.counters()
+            self.game.close()
+            self.game = None
+
+
+class QuirkafleegEngine(Engine):
+    """The released program in VICE. Cost is cycles, see quirkafleeg.py; a new VICE for each game."""
+
+    void_errors = (QuirkafleegFault, OSError)
+    unit = "cycles"
+
+    def __init__(self, level: str) -> None:
+        if level not in LEVELS:
+            raise ValueError(f"no such level of Quirkafleeg: {level}")
+        require_quirkafleeg()
+        self.level, self.binary, self.runner = level, PRG, x64sc()
+        self.settings = f"Quirkafleeg C64 1.4.0, {LEVELS[level][0]}, book off, pondering off, screen off, sound off"
+        self.game, self._retypes = None, 0
+
+    def new_game(self, opening, fen=None):
+        if fen:
+            raise ValueError("Quirkafleeg can only start from the initial position")
+        self.close()
+        self.game = QuirkafleegGame(opening, self.level)
+
+    @property
+    def board(self):
+        return self.game.board
+
+    @property
+    def answers(self):
+        return self.game.log if self.game else []
+
+    def go(self):
+        return self.game.reply()
+
+    def push(self, uci, cost=0):
+        self.game.push(uci)
+
+    def end(self, uci):
+        self.game.end(uci)
+
+    def counters(self):
+        return {"retypes": self._retypes + (self.game.retypes if self.game else 0)}
+
+    def close(self):
+        if self.game:
+            self._retypes = self.counters()["retypes"]
             self.game.close()
             self.game = None
 
@@ -355,4 +407,6 @@ def make_engine(spec: str) -> Engine:
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
         return StockfishEngine(strength, float(seconds), float(increment))
+    if kind == "quirkafleeg":
+        return QuirkafleegEngine(rest)
     raise ValueError(f"unknown engine spec {spec!r}")

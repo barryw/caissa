@@ -120,8 +120,10 @@ def play_game(white, black, opening: list[str], fen: str | None = None,
                 streak = min(streak, 0) - 1
             else:
                 streak = 0
-            if not game_end(board, streak):
-                colour = board.turn
+            colour = board.turn
+            if game_end(board, streak):
+                call(colour, "end", move.uci())
+            else:
                 call(colour, "push", move.uci(), cost)
     except Void:
         raise
