@@ -3157,3 +3157,65 @@ The core's levels disagree in both rows, so these intervals understate the doubt
 Files of the six counted matches and the two trials, not in the repository: `core/build/rating/lev-*`, each with `games.pgn` and `result.json`, beside them log, load and times; `play-levels.sh`, `queue-levels.sh`, `queue-tournament.sh`, `levels.py`; the plumbing games `same-sob`. All 1,000 counted games are distinct.
 
     python3 core/match/rating.py core/build/rating/lev-col-1 core/build/rating/lev-col-0
+
+## 2026-12-26: The Final ChessCard as an opponent: 431 of 432 moves as the whole cartridge plays them; BROM 1.5 has 60.75% against 3.6
+
+`chesscard:SECONDS[:BROM]` in the matches is The Final ChessCard for the C64 (TASC, 1989): its own program ROM in `match/chesscard.c`, a simulator of the card alone, with its G65SC02 at 5 MHz, its 8 KB of RAM and the mailbox to the C64. What the C64's program says there was found by watching the mailbox. The ROMs are not in the repository. No counted game of the core against it has been played.
+
+**Against the whole cartridge** in MAME 0.285, a PAL C64 with the C64's own program for the card (CROM 1.3e), ten games against our model, book off, "easy mode" (no thinking on our time):
+
+| BROM | Level | Games | Moves of the card | The same move, score, depth and state | Time a move, MAME and ours, in the mean |
+|---|---|---|---|---|---|
+| 1.5 | 15 s | 4 | 145 | 145 | within 0.04 s in each game |
+| 1.5 | 180 s | 1, broken off | 16 | 16 | 0.007 s apart |
+| 3.6 | 15 s | 4 | 255 | 254 | within 0.02 s in each game |
+| 3.6 | 180 s | 1, broken off | 16 | 16 | 0.025 s apart |
+
+- **Single moves** differ by at most 0.18 s in time, one by 0.94 s. **The one other move** is the same move with score 0.67 and depth 3 for 0.70 and 2, in a search of 0.8 s for which the C64 had allowed 0 s at most, see below.
+- **What the simulator was given**: the times that the C64 had sent, and where its one-second clock stood, both from MAME's log. In a match they are ours: the level alone, and a clock that runs on while the other side thinks.
+- **All bytes again**: with MAME's bytes to the card at their cycles, the simulated card gave the same answers, 500,484 of 500,485 bytes over the ten games, with no more than 9 cycles of 5 MHz between them and no drift. The other one is a byte of a report on its thinking that the card was writing anew just as it was asked for.
+- **The processor** passes Dormann's functional test and his 65C02 extended test without the codes that a 65SC02 lacks, and the documented codes of SingleStepTests' `synertek65c02`, 10,000 cases each, cycles included. It is compared with MAME and not with a real card.
+
+**What was found on the way, and how it is played here:**
+
+- **The C64's program forgets a carry.** It sends the card a time to aim at and a longest one, meant as four times that, but multiplies each byte alone. At 180 s a move the longest is 208 s and not 720 s, at 64 s it is 0. The simulator does the same, because that is the product.
+- **It gives the card an eighth of the time that the opponent has left over by its clock.** That is left out here: the card has the seconds of its level, as against an opponent who uses all of its own. In MAME, where our model answered at once, the card had much more, 31 to 57 s a move at level 15.
+- **The card ends a game as drawn** after 99 half-moves without a pawn move or a capture, and after 250 half-moves in any case. The referee here goes on, so the card gets the board as a new position. It then does not know what could repeat, nor of a capture en passant in its first move. In the trial below six games of 200 went beyond 250 half-moves.
+- **No book and no thinking on our time, in effect**: with the book on, BROM 1.5 answers 1.e4 in 0.2 s at depth 0, with it off in 16 s at depth 5. BROM 3.6 answers the same in the same time with the book on or off. In 60 s after its move the card runs 21 addresses of its program and changes 3 bytes with "easy mode", and over 5,400 addresses and 860 bytes without.
+
+**Time a move by level**, C64 seconds of 985,248 cycles; level 15 from the 200 games below, the others from 8 games each of 1.5 against 3.6:
+
+| Level | Longest, as sent | BROM 1.5: moves, mean | median | most | BROM 3.6: mean | median | most |
+|---|---|---|---|---|---|---|---|
+| 5 s | 20 s | 532, 5.2 | 4.8 | 21.2 | 6.0 | 5.8 | 21.0 |
+| 10 s | 40 s | 630, 11.0 | 9.9 | 40.9 | 11.2 | 10.8 | 40.5 |
+| 14 s | 56 s | 502, 15.4 | 14.8 | 56.9 | 14.8 | 14.4 | 57.3 |
+| **15 s** | 60 s | 12,714, **15.3** | 14.4 | 61.1 | 15.0 | 15.0 | 61.3 |
+| 16 s | 64 s | 663, 17.1 | 16.6 | 65.1 | 16.4 | 15.9 | 65.1 |
+| 30 s | 120 s | 564, 30.2 | 28.6 | 120.9 | 29.0 | 28.1 | 120.3 |
+| 60 s | 240 s | 629, 56.5 | 54.5 | 239.6 | 57.3 | 56.5 | 240.6 |
+| 180 s | 208 s | 498, 152.8 | 171.3 | 208.9 | 148.7 | 161.4 | 208.7 |
+| 191 s | 252 s | 444, 161.5 | 172.7 | 252.6 | 158.4 | 166.0 | 252.6 |
+| 240 s | 192 s | 456, 170.1 | 192.3 | 192.7 | 164.8 | 192.1 | 192.9 |
+| **244 s** | 208 s | 462, **177.0** | 208.1 | 208.7 | 175.5 | 207.8 | 208.9 |
+| 248 s | 224 s | 481, 186.5 | 223.9 | 224.7 | 182.6 | 215.7 | 224.7 |
+| 255 s | 252 s | 365, 207.4 | 251.8 | 252.6 | 194.6 | 232.4 | 252.8 |
+
+**Nearest to a mean of 15 s is level 15** (15.3 s with BROM 1.5), **and to 180 s, of those measured, level 244** (177.0 s with BROM 1.5; 248 gives 186.5 s). Level 180 gives 153 s, because of the forgotten carry. Above 63 s the mean does not simply grow with the level. The means from 8 games are rough.
+
+**BROM 1.5 against 3.6**, level 15, openings 0 to 99 of `openings_tune.txt`, both colours, played to the end, once, on `sob`, 16 minutes:
+
+| | W | D | L | Score | 95%, by pairs | Wilson | Elo | As White | As Black |
+|---|---|---|---|---|---|---|---|---|---|
+| **1.5 against 3.6** | 108 | 27 | 65 | **60.75%** | 54.0% to 67.5% | 53.8% to 67.3% | +76 (+28 to +127) | 52-13-35 | 56-14-30 |
+
+- **So BROM 1.5 is the one for the match**, and the default. It is also the image that MAME knows.
+- **Not at equal time by the runner's rule**: 1.5 used 191.9G cycles and 3.6 188.0G, 2.0% more for 1.5. Both had the same level, and 2% of time is, by estimate, worth a few Elo at most.
+- 200 distinct games, no crash or illegal move. 173 ended by mate, 17 by threefold, 6 by bare material, 3 by fifty moves, 1 at 300 half-moves.
+- An earlier trial of 8 games at level 10 had two crashes, both of the driver, at the draws that the card declares by itself. That was mended before this trial; the 8 games were played again without one.
+
+**Plumbing, no evidence**: 8 games of the delivered core (`ef9447991953...`, 14,000,000 cycles, SHARE 0.934) against the card at level 15, 4 against each BROM, +6 =1 -1, no crash or illegal move. SHARE is not set for this opponent.
+
+Files, not in the repository, on `sob` under `task17/`: `run/P1` to `P10` with MAME's logs, `m/` with `games.pgn` and `result.json` of each level, `m/v15v36` and `m/plumb*`.
+
+    CHESSCARD_ROMS=DIR python3 core/match/run_match.py chesscard:15:1.5 chesscard:15:3.6 --openings core/match/openings_tune.txt --offset 0 --count 100 --workers 8 --play-on --out DIR
