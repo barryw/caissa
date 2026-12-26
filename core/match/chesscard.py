@@ -22,6 +22,7 @@ BROMS = {"1.5": "a9912f82364bb424df9eced39fb709b3ba8a7f9e",
          "3.6": "fa8170606313adeaadad3bbf1ca18cae567e4207"}
 DEFAULT_BROM = "1.5"
 FRAME = 312 * 63            # cycles
+MOST_WITH_CREDIT = 506      # level; with 150 moves of an opponent who uses no time, a game of 300 half-moves
 PROMOTIONS = "qrbn"
 KING_OF = {chess.A1: chess.E1, chess.H1: chess.E1, chess.A8: chess.E8, chess.H8: chess.E8}      # by corner
 
@@ -40,11 +41,13 @@ def find_rom(version: str) -> Path:
 
 class Credit:
     """The clock that the C64's program keeps for the card's opponent, in whole seconds, and what it makes of it for the
-    card. As seen in MAME, right for 438 of 439 searches: test_chesscard.py."""
+    card. As seen in MAME, right for all 439 searches: test_chesscard.py."""
 
-    def __init__(self, level: int, saved: int) -> None:
+    def __init__(self, level: int, saved: int, cards: int) -> None:
         self.level, self.saved = level, saved
-        self.aim = level + saved // 8       # seconds for the card's next search
+        # Seconds for the card's next search. One that no move of the opponent begins, but the "move" key, goes by the
+        # card's own clock.
+        self.aim = level + cards // 8
 
     def moved(self, used: int) -> None:
         """The opponent has moved. That move does not count yet for the search that it begins."""
@@ -62,6 +65,8 @@ class ChesscardEngine(ModelEngine):
         if credit not in ("", "credit"):
             raise ValueError(f"{credit!r} is not credit")
         self.with_credit = bool(credit)
+        if credit and self.seconds > MOST_WITH_CREDIT:
+            raise ValueError(f"{seconds} seconds a move with credit can come to more than the 9999 of the simulator")
         rom = find_rom(brom)
         if not SIMULATOR.is_file():
             raise FileNotFoundError(f"{SIMULATOR} is not there: make build/chesscard in core")
@@ -80,9 +85,11 @@ class ChesscardEngine(ModelEngine):
         self.credit = None
 
     def _credit_of(self, opponent: chess.Color) -> Credit:
-        """At the first move after the opening. For the opening the opponent is taken to have used no time."""
-        moves = len(self.board.move_stack)
-        return Credit(self.seconds, self.seconds * ((moves + 1) // 2 if opponent == chess.WHITE else moves // 2))
+        """At the first move after the opening, for which both sides are taken to have used no time."""
+        black = len(self.board.move_stack) // 2
+        white = len(self.board.move_stack) - black
+        saved, cards = (white, black) if opponent == chess.WHITE else (black, white)
+        return Credit(self.seconds, self.seconds * saved, self.seconds * cards)
 
     def push(self, uci, cost=0):
         frames = cost // FRAME

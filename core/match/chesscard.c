@@ -235,7 +235,8 @@ static void set_up(const char *board, char side) {
  * how many moves the 50 have had. The time for this is not counted.
  *
  * The C64's program adds an eighth of the time that the opponent has left over by its own clock, at SECONDS a move.
- * That is left out: the card always has the SECONDS of its level, as against an opponent who uses all of its own. */
+ * That is not done here: SECONDS are what the card is told, whether chesscard.py gives it those of the level alone or
+ * adds the credit. */
 static void think(unsigned seconds, unsigned pause, const char *board, char side, int from) {
     static uint8_t bytes[6];        /* move and times; a command without a move has the one before, as from the C64 */
     for (; pause; pause--) next_frame();

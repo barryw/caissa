@@ -445,27 +445,24 @@ def test_a_pause_as_long_as_the_opponents_last_part_of_a_second(engine, monkeypa
 
 
 def test_the_credit_as_the_c64_sent_it_in_mame():
-    """Ten games: the level, the seconds that the opponent had left over after the opening, who moved first then, the
-    seconds that the opponent used for each move, and those that the C64 then sent the card to aim at."""
-    searches, others = 0, []
+    """Ten games: the level, the seconds that the opponent and the card had left over after the opening, who moved first
+    then, the seconds that the opponent used for each move, and those that the C64 then sent the card to aim at."""
+    searches = 0
     for line in (CORE / "test/chesscard_credit.txt").read_text().splitlines():
-        game, level, saved, first, *rest = line.split()
+        game, level, saved, cards, first, *rest = line.split()
         used, sent = ([int(n) for n in part.split()] for part in " ".join(rest).removeprefix("used").split("sent"))
-        credit = chesscard.Credit(int(level), int(saved))
+        credit = chesscard.Credit(int(level), int(saved), int(cards))
         aims = [credit.aim] if first == "card" else []
         for seconds in used:
             credit.moved(seconds)
             aims.append(credit.aim)
+        assert sent and sent == aims[:len(sent)], game
         searches += len(sent)
-        assert len(sent) <= len(aims)
-        others += [(game, i, was, ours) for i, (was, ours) in enumerate(zip(sent, aims)) if was != ours]
-    # In that one the C64 had not yet counted the last move of the opening. In P9, the other in which the card
-    # moved first, it had.
-    assert searches == 439 and others == [("P5", 0, 18, 20)]
+    assert searches == 439
 
 
 def test_the_credit_never_falls_under_nothing():
-    credit = chesscard.Credit(15, 10)
+    credit = chesscard.Credit(15, 10, 0)
     credit.moved(100)
     assert credit.aim == 16
     credit.moved(0)
@@ -478,7 +475,8 @@ def test_the_engine_with_credit(engine, monkeypatch):
     made = engines.make_engine("chesscard:24:1.5:credit")
     sent = []
     try:
-        for opening, moves in ((["e2e4"], ["d2d4", "g1f3", "b1c3"]), (["e2e4", "e7e5", "g1f3", "d7d5"], ["b8c6", "c8g4"])):
+        for opening, moves in ((["e2e4", "e7e5", "d2d4"], ["g1f3", "b1c3", "f1c4"]),
+                               (["e2e4", "e7e5", "g1f3", "d7d5"], ["b8c6", "c8g4"])):
             made.new_game(opening)
             send = type(made)._send
             monkeypatch.setattr(made, "_send", lambda line: (sent.append(line), send(made, line)))
@@ -487,8 +485,9 @@ def test_the_engine_with_credit(engine, monkeypatch):
                 made.push(move, seconds * 50 * FRAME)
                 made.go()
         aims = [int(line.split()[2]) for line in sent if line.startswith("go")]
-        # one move of the opening is worth 24 s, two are worth 48; an eighth of what is left over comes on top
-        assert aims == [24 + 24 // 8, 24 + 24 // 8, 24 + 40 // 8, 24, 24 + 48 // 8, 24 + 48 // 8, 24 + 64 // 8]
+        # A move of the opening is worth 24 s; an eighth of what is left over comes on top. The first search is started
+        # by the "move" key: it goes by the card's own clock, with one move of the opening and not two.
+        assert aims == [24 + 24 // 8, 24 + 48 // 8, 24 + 64 // 8, 24, 24 + 48 // 8, 24 + 48 // 8, 24 + 64 // 8]
         assert [int(a.split()[-1]) for a in made.answers] == aims[-3:] and " asked 30" in made.answers[0]
         assert "credit" in made.settings
     finally:
@@ -514,6 +513,17 @@ def test_the_credit_counts_the_ticks_of_one_clock(engine, monkeypatch):
     made.go()
     made.push("d4d5", 30 * FRAME)       # from 80 to 110
     assert used[3:] == [1, 1]
+
+
+def test_a_level_too_long_for_credit(engine):
+    # 150 moves of the opponent in 300 half-moves, none of which took any time: the simulator takes 9999 s
+    credit = chesscard.Credit(506, 506 * 150, 0)
+    credit.moved(0)
+    assert credit.aim <= 9999 < 507 + 507 * 150 // 8
+    engines.make_engine("chesscard:506:1.5:credit").close()
+    engines.make_engine("chesscard:507:1.5").close()
+    with pytest.raises(ValueError, match="507.*credit"):
+        engines.make_engine("chesscard:507:1.5:credit")
 
 
 def test_without_credit_nothing_changes(engine):
