@@ -2948,3 +2948,16 @@ No match above was played by the delivered image. Two are played now, each once,
 
 **What counts**: all 200 and 400 games. A stall of Colossus replaces its opening by the next spare one, both games, and is reported; over 5% replaced and the match is void. An illegal move or a crash makes a match invalid as evidence; the cause is found first and nothing is repeated without a ruling. Adjudication as in all matches here: a side at least 500 ahead in material for 10 half-moves in a row wins, 300 half-moves are a draw. How many wins came that way is given for both sides.
 Given are score, 95% interval by pairs, Wilson's, Elo to Colossus, cycles of both sides. On `sob` (Ryzen 3900X), at most 18 workers, `nice` 19.
+
+**The trials, and SHARE** (before any counted game; no crash or illegal move):
+
+| | Openings | SHARE | Score of the core | m | Colossus for each move of the core, 95% by games | Target | SHARE by the rule |
+|---|---|---|---|---|---|---|---|
+| `colossus` | 240 to 279 | 0.897 | +75 =4 -1 | 13,211,879 | 15.65M (15.26M to 16.09M) | 13,757,189 | **0.934** |
+| `colossus:strongest` | 210 to 239 | 0.897 | +52 =5 -3 | 182,735,901 | 211.09M (204.99M to 217.79M) | 198,873,751 | 0.976, 8.8% more, so once again |
+| the same again | 210 to 240 without 222 and 236 | 0.976 | +55 =0 -3 | 198,486,199 | 217.15M (210.93M to 223.77M) | 198,873,751 | **0.977** |
+
+**The third trial is void as a match by the runner's rule**: 2 of 30 openings stalled, over 5%, and 29 were scored. It is used for SHARE all the same: the rule needs only the cycles, which stalls do not touch. Said here because the rules above did not foresee it.
+Both stalls, played again, came again, and are Colossus's: its search stands still at 95,127 (opening 222, ply 45, while it thought on our time) and at 43,978 positions (opening 236, ply 24), its clocks too, and nothing had changed 600M cycles later. It is the hang found in the entry "Colossus at its strongest". The driver reported the first as "d4f4 not accepted", for a hung Colossus takes no key. In match 1 more than 5 such openings of 100 make it void; that rule stays.
+
+**So: match 1 with SHARE 0.977, U = 196,377,000; match 2 with 0.934, U = 13,076,000.**
