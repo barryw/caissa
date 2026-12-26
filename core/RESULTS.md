@@ -3436,3 +3436,21 @@ Match C stands beside match A above, which was against the form for an unexpande
 | 442 to 453 | 0.893 | +13 =3 -8 | 16,491,330 | 16,957,055 | 1.0891 |
 
 0.95 / 1.0761 = 0.8828. **So match C is played with SHARE 0.882, U = 14,994,000.** Expected duration, from the trials (about 150 s a game and worker): 70 to 80 minutes with 14 workers on `beast`.
+
+**Match C, about 17 s a move, Chess XL with a 16 MB REU and the core on an unexpanded C64, no tournament clock: the core scored 76.6%, +279 =55 -66** (openings 0 to 200 without 28, SHARE 0.882, 400 games, 68 minutes on `beast` with 14 workers; 95% by pairs 73.1% to 80.2%; +206 Elo, +174 to +243). The whole interval is over 50% and our mean time is under Chess XL's: **at this level the core, with its time spread unevenly by the host, is stronger than Chess XL with a 16 MB REU, its big book and its endgame tables, although the hardware is unequal in Chess XL's favour**.
+
+| Match C | Moves | Cycles in all | Mean | Median | Most |
+|---|---|---|---|---|---|
+| core | 23,886 | 384,408,581,365 | 16,093,468 | 14,881,530 | 29,907,820 |
+| Chess XL, REU | 23,786 | 404,484,571,651 | 17,005,153 | 19,483,752 | 20,490,766 |
+
+- We used 5.4% less time a move. k was 1.0730 (trials 1.0761).
+- As White 135-25-40, as Black 144-30-26 (wins, draws, losses). 345 games ended by mate, 28 by threefold, 18 by bare material, 4 at 254 half-moves, 3 by fifty moves, 2 by stalemate.
+- The 4 games at 254 half-moves count as draws. In two neither side had a pawn (172, 185). In the other two the core was ahead: a bishop and two pawns against a bishop and one (120), a bishop and three pawns against a bishop and one (166).
+- 400 distinct games, counted again from the PGN with the same result; no illegal move or crash. What Chess XL said of the end agreed with python-chess each time. **No move came from its book**: the openings leave it, and it never came back to it. So the match says nothing of what the book is worth to it.
+- Against match A, 75.1% (71.3% to 78.9%), no difference is shown: the openings and SHARE differ, and the intervals overlap nearly whole. Its author says that the form with an REU plays better; this match does not show it, and with the book out of play it is no fair test of that.
+- Depth: Chess XL 5.0 in the mean (4.6 without an REU), our core 5.1, medians 5.
+- Our core took a rook instead of a queen in 3 counted games (22, 37, 170, each as White), set up in Chess XL's editor. One key was typed again before a search of Chess XL's; that search ran its whole time.
+- Unequal, besides the hardware: our time is spread unevenly by the host and not by the core. A move of Chess XL ends at 20.8 s at the latest, one of ours at 30.4 s.
+
+**Opening 28 was void, by a fault of our driver**, and the runner replaced it by the first spare one, 200. Our core, as Black, promoted to a rook; the position was set up in Chess XL's editor, and after that Chess XL, playing White, shows its board from Black's side. The driver read it the wrong way up, saw that it was not our board and stopped. The program does so with and without an REU; in the games before, all such promotions had been White's. The driver now reads which way the board stands, with tests, one with the real program. No other game of match A or C had the case. **Rule, written before opening 28 is played again**: both its games are played once more with the mended driver, whatever comes of it. The score above, with the spare opening, stays the result of match C, and the score with 28 in place of 200 is given beside it. Should match B, which began with the old driver and goes on with it, meet the same case, it is treated in the same way.
