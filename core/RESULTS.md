@@ -3427,3 +3427,12 @@ Match C stands beside match A above, which was against the form for an unexpande
     CHESSXL_REU=PATH/chess64_REU.prg python3 core/match/run_match.py asm:IMAGE:17000000:uneven:SHARE chessxl:20:reu --openings core/match/openings_chessxl_reu.txt --offset 0 --count 200 --workers N --play-on --out DIR
 
 `beast` plays it from an exported copy of the commit, with `LP_NUM_THREADS=1`, beside match B.
+
+**Trials at level 4 (20 SEC) with the REU, and SHARE for match C** (before any counted game of it; no crash, illegal move, fault or replaced opening, no book move):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | Chess XL's, X | k = m / (s x X) |
+|---|---|---|---|---|---|
+| 430 to 441 | 0.892 | +18 =3 -3 | 15,956,326 | 16,826,814 | 1.0631 |
+| 442 to 453 | 0.893 | +13 =3 -8 | 16,491,330 | 16,957,055 | 1.0891 |
+
+0.95 / 1.0761 = 0.8828. **So match C is played with SHARE 0.882, U = 14,994,000.** Expected duration, from the trials (about 150 s a game and worker): 70 to 80 minutes with 14 workers on `beast`.
