@@ -19,7 +19,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from vice_caissa import _Monitor        # noqa: E402
+from vice_colossus import _Monitor      # noqa: E402
 
 MOS = pathlib.Path.home() / "Git/llvm-mos/build/bin"
 SIM = ROOT / "core/6502/sim"

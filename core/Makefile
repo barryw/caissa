@@ -297,3 +297,13 @@ c-test-san: $(C_TESTS:$(B)/%=run-san_%)
 
 run-%: $(B)/%
 	@$<
+
+# By name, never a directory: matches, training data and images made with IMAGE= are in build/ too.
+.PHONY: clean
+clean:
+	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard
+	rm -f $(foreach e,$(DEFAULT) $(OTHERS),$(addprefix build/$(e)/,model test_* san_test_* run_timing tables.inc \
+	    kernel.o kernel.elf kernel.bin kernel.sym kernel.size))
+	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) build/6502/search_for_shadow.c $(addprefix $(IMAGE)/,variables \
+	    gen_tables tables.s constants.inc core.elf core.bin core.sym core.prg fits.ld example.prg example.prg.elf \
+	    basic.prg hosts.d64)

@@ -4,9 +4,8 @@
  * Cycle counts follow the canonical NMOS table.  Indexed reads that cross a
  * page boundary cost +1; RMW and store forms of those modes do not (they always
  * pay the fixed cost).  Taken branches cost +1, +1 more if the branch crosses a
- * page.  This matches the .NET sim6502 the engine is validated against closely
- * enough that, with no cycle-based timeout, move/eval/zobrist output is
- * identical; exact cycle totals are not part of the correctness gate.
+ * page.  core/6502/sim/nmos6502.c adds the undocumented opcodes of the Caissa
+ * core, and core/test/vice_opcodes.py compares them with VICE.
  */
 #include "cpu6502.h"
 

@@ -1,19 +1,11 @@
 /* fastcolossus.c -- run real Colossus 4.0 on the fast cpu6502 functional core.
  *
- * WHY: headless VICE warp is realtime (~1 MHz: depth-6 Caissa move = 225s), too
- * slow to tune against. The same 6502 binary on cpu6502.c runs ~100x faster
- * (3.25s). Caissa already runs there (caissa_cli); this puts COLOSSUS there too,
- * so a Caissa-vs-Colossus game runs in seconds instead of overnight.
+ * VICE in warp mode is too slow for matches of hundreds of games.
  *
- * Colossus needs a full C64 environment (the bare flat-RAM core Caissa uses is
- * not enough): KERNAL/BASIC ROM, $01 banking, CIA1 timers + the 60Hz jiffy IRQ,
- * VIC raster. We layer that over cpu6502.c via its read/write hooks and load a
- * VICE-captured ready-state snapshot (build/colossus_extract/runtime/ready*).
- *
- * This is a PORT of the (deleted, C#) ColossusRawRunner onto cpu6502.c. That C#
- * runner had a never-root-caused fidelity bug (1.e4 -> illegal/odd replies);
- * cpu6502.c is a different, clean-room core, so the first question is empirical:
- * does 1.e4 -> e7e5 (correct -> ship) or f7f6 (bug -> differential-trace vs VICE)?
+ * Colossus needs a full C64 environment, not flat RAM: KERNAL/BASIC ROM, $01
+ * banking, CIA1 timers + the 60Hz jiffy IRQ, VIC raster. We layer that over
+ * cpu6502.c via its read/write hooks and load a VICE-captured ready-state
+ * snapshot (build/colossus_extract/runtime/ready*, see docs/colossus.md).
  *
  * Build:  cc -O2 -I ../fast6502_bridge fastcolossus.c ../fast6502_bridge/cpu6502.c -o fastcolossus
  * Run:    ./fastcolossus            # injects 1.e4, runs, dumps Colossus's reply

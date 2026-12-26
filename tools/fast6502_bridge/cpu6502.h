@@ -2,18 +2,14 @@
  * cpu6502.h - Fast functional NMOS 6502/6510 core (clean-room).
  *
  * Single-step interpreter over a flat 64K memory array.  Implements the full
- * set of *documented* NMOS opcodes that ca65 emits, with standard cycle counts
+ * set of *documented* NMOS opcodes, with standard cycle counts
  * (including the +1 page-cross penalties on indexed reads and the +1/+2 on
- * taken branches).  ADC/SBC are implemented in binary; decimal mode is honoured
- * for flag-correctness only if the D flag is ever set (the chess engine never
- * uses it), so this stays a drop-in for the .NET sim6502 which the engine is
- * validated against.
+ * taken branches).  ADC/SBC honour decimal mode, which only Colossus uses.
  *
  * The only state the bridge needs is exposed directly: registers, flags, the
  * memory array, and a 64-bit cycle counter.  step() executes exactly one
  * instruction and returns the opcode that was executed so the caller can do
- * JSR/RTS nesting and BRK detection identically to sim6502's IsJsr/IsRts/IsBrk
- * (which inspect the opcode at PC *before* the step).
+ * JSR/RTS nesting and BRK detection.
  */
 #ifndef CPU6502_H
 #define CPU6502_H
@@ -26,10 +22,10 @@ struct cpu6502_s {
     uint8_t  a, x, y, sp;
     uint8_t  status;     /* NV-BDIZC */
     uint8_t  mem[65536];
-    uint64_t cycles;     /* running total, like sim6502's CycleCount */
+    uint64_t cycles;     /* running total */
 
     /* Optional banked-memory hooks. NULL (the default) = flat mem[], the fast
-     * Caissa path -- byte-identical behaviour, gate stays bit-exact. When set,
+     * path the Caissa core takes. When set,
      * every CPU memory access EXCEPT the always-RAM stack (page 1) routes here,
      * so a full C64 environment (ROM/IO/CIA banking) can be layered for running
      * Colossus on this core. */

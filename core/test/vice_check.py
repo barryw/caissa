@@ -28,7 +28,7 @@ from test_embed import code
 from test_shadow import BUILD, CORE, make
 
 sys.path.insert(0, str(CORE.parent / "tools"))
-from vice_caissa import _Monitor        # noqa: E402
+from vice_colossus import _Monitor      # noqa: E402
 
 HOSTS = BUILD / "hosts.d64"
 MODEL = CORE / "build/curve/model"
