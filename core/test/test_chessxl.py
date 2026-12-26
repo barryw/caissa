@@ -1,3 +1,4 @@
+import hashlib
 import re
 import shutil
 import subprocess
@@ -11,7 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
 import chessxl  # noqa: E402
 import engines  # noqa: E402
-from chessxl import ChessXLFault, ChessXLGame, ChessXLMissing, Look  # noqa: E402
+from chessxl import ChessXLFault, ChessXLGame, ChessXLMissing, ChessXLReuGame, Look  # noqa: E402
 from run_match import play_game  # noqa: E402
 from test_leo import LETTERS, ROM, code  # noqa: E402
 from test_match import Fake  # noqa: E402
@@ -61,6 +62,7 @@ class FakeVice:
     bright = False              # it does not darken the screen
     book: tuple[str, ...] = ()  # moves that come from its book
     says = None                 # instead of what is so
+    memory: list[str] = []      # what its menu says of an REU
 
     def __init__(self):
         self.board, self.level, self.side, self.line = chess.Board(), 2, 0, 0
@@ -215,7 +217,7 @@ class FakeVice:
         board = self.board
         if self.screen == "menu":
             return draw(board, menu=[f"     PLAY AS ......  {SIDES[self.side]}", f"     LEVEL ........ {LEVELS[self.level]}",
-                                     f"     PONDER .......  {'ON' if self.ponder else 'OFF'}"])
+                                     f"     PONDER .......  {'ON' if self.ponder else 'OFF'}", *self.memory])
         if self.screen == "editor":
             return draw(board, EDITOR, cursor=self.cursor)
         if self.now:
@@ -232,9 +234,9 @@ def quick(monkeypatch):
     monkeypatch.setattr(ChessXLGame, "patience", 0.1)
 
 
-def game(opening="", replies="", level="20", **settings):
+def game(opening="", replies="", level="20", play=ChessXLGame, **settings):
     fake = type("Set", (FakeVice,), {"replies": replies.split(), **settings})
-    return ChessXLGame(opening.split(), level, vice=fake)
+    return play(opening.split(), level, vice=fake)
 
 
 def test_every_position_is_read_from_the_dots():
@@ -270,6 +272,25 @@ def test_every_setting_is_made_and_seen():
     assert (SIDES[g.vice.side], LEVELS[g.vice.level], g.vice.ponder, g.vice.blank) == \
         ("HUMANS", "10 ( 3 MIN)", False, True)
     assert g.vice.warps == [False, True] and g.vice.watched == chessxl.DRAWN
+
+
+WITH_REU = ["      REU  16 MB  262144 ENTRIES", "      BIG BOOK, ENDGAME TABLES"]
+
+
+def test_the_form_with_an_reu_is_the_same_game_if_it_says_what_it_found():
+    g = game("e2e4 e7e5", "g1f3", play=ChessXLReuGame, memory=WITH_REU)
+    assert g.reply()[0].uci() == "g1f3"
+    for memory in (["      NO REU: 256 ENTRIES"], WITH_REU[:1], ["      REU  512 KB  8192 ENTRIES", WITH_REU[1]]):
+        with pytest.raises(ChessXLFault, match="does not say"):
+            game(play=ChessXLReuGame, memory=memory)
+
+
+def test_the_reu_and_its_contents_are_options_of_vice(monkeypatch):
+    seen = []
+    monkeypatch.setattr(chessxl.Vice, "__init__", lambda self, *more: seen.append(more))
+    chessxl.ChessXLGame.new_vice(), chessxl.ChessXLReuGame.new_vice()
+    assert seen == [(chessxl.PRG,), (chessxl.REU_PRG, "-reu", "-reusize", "16384", "-reuimage",
+                                     str(chessxl.REU_IMAGE), "+reuimagerw")]
 
 
 @pytest.mark.parametrize("key", ["Down", "Return", "F1", "k"])
@@ -452,6 +473,21 @@ def test_specs_and_missing_files(monkeypatch, tmp_path):
     monkeypatch.setattr(chessxl.c64program.shutil, "which", lambda name: name)
     with pytest.raises(ChessXLMissing, match="not version 1.1.2"):
         engines.make_engine("chessxl:20")
+    for spec in ("chessxl:21:reu", "chessxl:20:rom", "chessxl:20:", "leo:15:reu"):
+        with pytest.raises(ValueError):
+            engines.make_engine(spec)
+    monkeypatch.setattr(chessxl, "REU_PRG", tmp_path / "reu.prg")
+    monkeypatch.setattr(chessxl, "REU_IMAGE", tmp_path / "none.reu")
+    (tmp_path / "reu.prg").write_bytes(b"the program")
+    monkeypatch.setattr(chessxl, "REU_PRG_SHA256", hashlib.sha256(b"the program").hexdigest())
+    with pytest.raises(ChessXLMissing, match="none.reu"):
+        engines.make_engine("chessxl:20:reu")
+    (tmp_path / "none.reu").write_bytes(b"its data")
+    with pytest.raises(ChessXLMissing, match="none.reu is not version 1.1.2"):
+        engines.make_engine("chessxl:20:reu")
+    monkeypatch.setattr(chessxl, "REU_IMAGE_SHA256", hashlib.sha256(b"its data").hexdigest())
+    engine = engines.make_engine("chessxl:20:reu")
+    assert engine.play is ChessXLReuGame and engine.max_plies == 254 and "16 MB REU" in engine.settings
 
 
 def test_the_real_program(monkeypatch):
@@ -494,3 +530,21 @@ def test_the_real_program(monkeypatch):
             g.vice.look()
     finally:
         g.close()
+
+
+def test_the_real_program_with_an_reu(monkeypatch):
+    """Its big book after 1.e4 e5, a search, and mate."""
+    try:
+        chessxl.require_reu_files()
+    except ChessXLMissing as missing:
+        pytest.skip(str(missing))
+    monkeypatch.setattr(ChessXLGame, "hold", 0.04)      # not the fakes'
+    monkeypatch.setattr(ChessXLGame, "patience", 20)
+    for opening, said in (("e2e4 e7e5", " depth 0 book"), ("f2f3 e7e5 g2g4", " says CHECKMATE"),
+                          ("c2c3 g7g6 f2f4 f7f5 a2a4 h7h5", "")):
+        g = ChessXLReuGame(opening.split(), "10")
+        try:
+            cycles = g.reply()[1]
+            assert g.log[-1].endswith(said) and (said or 4 * SECOND < cycles < 20 * SECOND)
+        finally:
+            g.close()

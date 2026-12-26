@@ -1,5 +1,6 @@
-"""Play one game against Chess XL 1.1.2 for the C64 without an REU (the form with the network), the released
-program, in VICE.
+"""Play one game against Chess XL 1.1.2 for the C64 (the form with the network), the released program, in VICE:
+ChessXLGame without an REU, ChessXLReuGame with one of 16 MB and the contents that come with the program for it (a
+big opening book, endgame tables, a transposition table of 262,144 entries in place of 256).
 
 It is used as a person uses it, see c64program.py. Its menu is a screen of text; its board and panel are a
 picture of 320 x 200 dots, with the cursor and the marks as sprites over it; the letters are those of the C64,
@@ -13,9 +14,10 @@ in its editor instead, and it plays on from that: no earlier position can come a
 
 Time: from the moment that "THINKING" (or "BOOK MOVE") is drawn to the moment that it is wiped off. VICE stops at
 both and tells its cycle counter. Not in it: from our last key to "THINKING" (about 160,000 cycles) and the
-drawing of its move (about 60,000).
+drawing of its move (about 60,000). The clock runs on while a transfer of the REU stops the CPU.
 
-The program is not in the repository: core/build/chessxl/chess64_no_REU.prg or CHESSXL=PATH.
+The program is not in the repository: core/build/chessxl/chess64_no_REU.prg or CHESSXL=PATH, and
+core/build/chessxl-reu/chess64_REU.prg or CHESSXL_REU=PATH with chessxl_REU_16MB.reu beside it.
 """
 from __future__ import annotations
 
@@ -33,8 +35,13 @@ from c64program import ProgramFault as ChessXLFault
 from c64program import ProgramMissing as ChessXLMissing
 from leo import LETTERS, alphabet
 
-PRG = Path(os.environ.get("CHESSXL") or Path(__file__).resolve().parents[1] / "build/chessxl/chess64_no_REU.prg")
+BUILD = Path(__file__).resolve().parents[1] / "build"
+PRG = Path(os.environ.get("CHESSXL") or BUILD / "chessxl/chess64_no_REU.prg")
 PRG_SHA256 = "fc1dc4f2efba410bb71f4e062825d994bdc3b64da2041a01a268d8895ec25737"
+REU_PRG = Path(os.environ.get("CHESSXL_REU") or BUILD / "chessxl-reu/chess64_REU.prg")
+REU_PRG_SHA256 = "82c18f079674372049b1585a7aeb6c48ca4f6dc3c3fd19a83fec5f51c21bc85a"
+REU_IMAGE = REU_PRG.with_name("chessxl_REU_16MB.reu")
+REU_IMAGE_SHA256 = "33b4e1a86478d140d143f7bda6d59e467af7cf59a37263fc312b55399ffc1be6"
 # What its menu says of a level, by the seconds that it names, and the seconds of the C64 after which a search
 # counts as hung.
 LEVELS = {name: (said, 10 * int(name) + 300) for name, said in (
@@ -52,6 +59,11 @@ WHITE_INK = 1
 
 def require_files() -> None:
     c64program.require_files("Chess XL", "1.1.2", PRG, PRG_SHA256)
+
+
+def require_reu_files() -> None:
+    c64program.require_files("Chess XL", "1.1.2", REU_PRG, REU_PRG_SHA256)
+    c64program.require_files("Chess XL", "1.1.2", REU_IMAGE, REU_IMAGE_SHA256)
 
 
 @dataclass
@@ -160,14 +172,21 @@ class Vice(c64program.Vice):
 class ChessXLGame(ProgramGame):
     hold = 0.04
     playing = False         # it has a side
+    memory: tuple[str, ...] = ()        # what its menu has to say that it found
 
-    def __init__(self, opening: list[str], level: str = "20", vice=lambda: Vice(PRG)) -> None:
+    def __init__(self, opening: list[str], level: str = "20", vice=None) -> None:
         self.level, self.budget = LEVELS[level][0], LEVELS[level][1] * CPU_HZ
-        super().__init__(opening, vice)
+        super().__init__(opening, vice or self.new_vice)
+
+    @staticmethod
+    def new_vice() -> Vice:
+        return Vice(PRG)
 
     def _set_up(self) -> None:
         self.vice.learn()
         self._wait("the program", lambda look: look.setting("LEVEL"), 60)
+        if not self._sees(lambda look: all(f" {found} " in str(look) for found in self.memory), 40):
+            self._fail(f"it does not say {self.memory}")
         wanted = {"PLAY AS": "HUMANS", "LEVEL": self.level, "PONDER": "OFF"}
         for number, (name, value) in enumerate(wanted.items()):
             if number:
@@ -315,3 +334,11 @@ class ChessXLGame(ProgramGame):
             self.log.append(f"end says {'nothing, it thinks' if self._begun(look) else look.status}")
         except (ChessXLFault, OSError) as fault:
             self.log.append(f"end fault: {fault}")
+
+
+class ChessXLReuGame(ChessXLGame):
+    memory = ("REU  16 MB  262144 ENTRIES", "BIG BOOK, ENDGAME TABLES")
+
+    @staticmethod
+    def new_vice() -> Vice:
+        return Vice(REU_PRG, "-reu", "-reusize", "16384", "-reuimage", str(REU_IMAGE), "+reuimagerw")

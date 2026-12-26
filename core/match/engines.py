@@ -3,7 +3,7 @@
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
 model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]] | stockfish:ELO[:SECONDS+INCREMENT] |
 stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament | leo:15 | leo:tournament |
-chessxl:SECONDS, a level by the seconds that it names
+chessxl:SECONDS[:reu], a level by the seconds that it names
 """
 from __future__ import annotations
 
@@ -20,8 +20,10 @@ from c64program import ProgramFault, x64sc
 from chessxl import LEVELS as CHESSXL_LEVELS
 from chessxl import MAX_PLIES as CHESSXL_PLIES
 from chessxl import PRG as CHESSXL_PRG
-from chessxl import ChessXLGame
+from chessxl import REU_PRG as CHESSXL_REU_PRG
+from chessxl import ChessXLGame, ChessXLReuGame
 from chessxl import require_files as require_chessxl
+from chessxl import require_reu_files as require_chessxl_reu
 from clock import Clock
 from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
 from leo import LEVELS as LEO_LEVELS
@@ -150,12 +152,18 @@ class ProgramEngine(Engine):
 
     def __init__(self, name: str, level: str) -> None:
         # Looked up here, not in a table of the module: the tests replace them.
-        levels, require, self.binary, self.play, title, more = {
+        programs = {
             "quirkafleeg": (LEVELS, require_quirkafleeg, PRG, QuirkafleegGame, "Quirkafleeg C64 1.4.0", ", screen off"),
             "leo": (LEO_LEVELS, require_leo, LEO_PRG, LeoGame, "CalcSim Chess C64 2026.9, LEO VIII.1 NN8", ""),
             "chessxl": (CHESSXL_LEVELS, require_chessxl, CHESSXL_PRG, ChessXLGame, "Chess XL C64 1.1.2, no REU, network",
                         ", screen off"),
-        }[name]
+            "chessxl:reu": (CHESSXL_LEVELS, require_chessxl_reu, CHESSXL_REU_PRG, ChessXLReuGame,
+                            "Chess XL C64 1.1.2, 16 MB REU with its book and endgame tables, network", ", screen off"),
+        }
+        level, colon, form = level.partition(":")
+        if name + colon + form not in programs:
+            raise ValueError(f"no such form of {name}: {form}")
+        levels, require, self.binary, self.play, title, more = programs[name + colon + form]
         if level not in levels:
             raise ValueError(f"no such level of {name}: {level}")
         require()

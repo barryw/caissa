@@ -55,8 +55,8 @@ class Vice:
     PROMPT = re.compile(rb"\(C:\$[0-9a-f]{4}\) $")
     STOP = re.compile(rb"Stop on store [0-9a-f]{4}\).*\n\.C:.* A:([0-9A-F]{2}) .* (\d+)\s*\n")
 
-    def __init__(self, program: Path) -> None:
-        self.program, self.processes, self.socket, self.display = program, [], None, None
+    def __init__(self, program: Path, *options: str) -> None:
+        self.program, self.options, self.processes, self.socket, self.display = program, options, [], None, None
         self.buffer, self.stops, self.running = b"", [], True
         self.home = tempfile.TemporaryDirectory(prefix="c64program-")
         try:
@@ -87,7 +87,7 @@ class Vice:
         self.vice = self._popen(
             [x64sc(), "-default", "-pal", "-warp", "+sound", "-remotemonitor", "-remotemonitoraddress",
              f"ip4://127.0.0.1:{port}", "-keepmonopen", "-jamaction", "1", "-autostartprgmode", "1",
-             "-autostart", str(self.program)], env={**os.environ, **directories, "DISPLAY": name})
+             *self.options, "-autostart", str(self.program)], env={**os.environ, **directories, "DISPLAY": name})
         limit = time.monotonic() + 60
         while not self.socket:
             try:
