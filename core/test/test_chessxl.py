@@ -1,0 +1,462 @@
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import chess
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
+import chessxl  # noqa: E402
+import engines  # noqa: E402
+from chessxl import ChessXLFault, ChessXLGame, ChessXLMissing, Look  # noqa: E402
+from run_match import play_game  # noqa: E402
+from test_leo import LETTERS, ROM, code  # noqa: E402
+from test_match import Fake  # noqa: E402
+
+LEVELS = [f"{n:2} ({said})" for n, said in enumerate(
+    " 2 SEC, 5 SEC,10 SEC,20 SEC,30 SEC,45 SEC,60 SEC,90 SEC, 2 MIN, 3 MIN, 5 MIN,10 MIN,15 MIN,30 MIN".split(","), 1)]
+SIDES = ["WHITE", "BLACK", "HUMANS", "WATCH"]
+SECOND = chessxl.CPU_HZ
+EDITOR = "1-6=PNBRQK"
+
+
+def frame(square):
+    return 0x20 + 24 * chess.square_file(square), 0xDA - 24 * chess.square_rank(square)
+
+
+def draw(board, status="YOUR MOVE", depth="", last="", lit=True, cursor=chess.E2, picked=None, menu=None, turn=None):
+    """Its screen: the menu, or rows of text and 3 x 3 cells for a square."""
+    text, cells, picture, vic = bytearray(b" " * 1000), bytearray(b"\x0c" * 1000), bytearray(8000), bytearray(47)
+    vic[0x11] = 0x0B | 0x10 * lit | 0x20 * (menu is None)
+    for row, line in enumerate(menu or []):
+        text[40 * row:40 * row + len(line)] = line.encode()
+    for row, line in ((6, turn or chessxl.TO_MOVE[board.turn]), (8, last), (13, status), (15, depth)):
+        for n, letter in enumerate(line):
+            at = 8 * (40 * row + 26 + n)
+            picture[at:at + 8] = ROM[8 * code(letter):8 * code(letter) + 8]
+    for square, piece in board.piece_map().items():
+        at = (7 - square // 8) * 120 + 1 + 3 * (square % 8)
+        for n in range(9):
+            cell = at + n // 3 * 40 + n % 3
+            cells[cell] = 0x1C if piece.color else 0x0C
+            picture[8 * cell:8 * cell + 8] = bytes([0x10 + piece.piece_type] * 8)
+    for number, square in ((0, cursor), (1, picked)):
+        if square is not None:
+            vic[0x15] |= 1 << number
+            vic[2 * number:2 * number + 2] = frame(square)
+    return Look(bytes(text), bytes(cells), bytes(picture), bytes(vic), LETTERS)
+
+
+class FakeVice:
+    """The program as its README and its screen show it, without a C64. replies are its moves; keys whose
+    number is in lose do not arrive. todo is what the screen will show at each stop, one by one."""
+
+    replies: list[str] = []
+    lose: tuple[int, ...] = ()
+    spoil = None                # called with the board after its move is made
+    stuck = False               # it never ends a search
+    bright = False              # it does not darken the screen
+    book: tuple[str, ...] = ()  # moves that come from its book
+    says = None                 # instead of what is so
+
+    def __init__(self):
+        self.board, self.level, self.side, self.line = chess.Board(), 2, 0, 0
+        self.ponder, self.blank, self.plays, self.closed, self.resting = True, False, None, False, False
+        self.screen, self.cursor, self.picked, self.file, self.asked = "menu", chess.E2, None, None, None
+        self.time, self.keys, self.stops, self.todo, self.replies = 1000, [], [], [], list(self.replies)
+        self.warps, self.watched, self.now, self.last = [], [], None, ""
+
+    # what the driver uses
+    def learn(self):
+        pass
+
+    def tap(self, *names, hold=0):
+        assert not self.resting and len(names) == 1
+        name = names[0]
+        assert not (self.now and self.now[0] in ("THINKING", "T")), "a key while it thinks"
+        self.keys.append(name)
+        if len(self.keys) in self.lose:
+            return
+        getattr(self, "key_in_" + self.screen)(name)
+
+    def key_in_menu(self, name):
+        if name == "Down":
+            self.line += 1
+        elif name == "Return" and self.line == 0:
+            self.side = (self.side + 1) % 4
+        elif name == "Return" and self.line == 1:
+            self.level = (self.level + 1) % len(LEVELS)
+        elif name == "Return" and self.line == 2:
+            self.ponder = not self.ponder
+        elif name == "F1":
+            self.screen, self.now = "game", None
+        elif name == "e":
+            self.screen, self.now = "editor", None
+            self.board = chess.Board(self.board.fen())
+
+    def key_in_editor(self, name):
+        file, rank = chess.square_file(self.cursor), chess.square_rank(self.cursor)
+        if name in ("Left", "Right", "Up", "Down"):
+            file += (name == "Right") - (name == "Left")
+            rank += (name == "Up") - (name == "Down")
+            self.cursor = chess.square(file % 8, rank % 8)
+        elif name == "7":
+            self.board.remove_piece_at(self.cursor)
+        elif name in "123456":
+            was, new = self.board.piece_at(self.cursor), chess.Piece(int(name), chess.WHITE)
+            self.board.set_piece_at(self.cursor, chess.Piece(int(name), chess.BLACK) if was == new else new)
+        elif name == "t":
+            self.board.turn = not self.board.turn
+        elif name == "p":
+            self.screen, self.plays, self.last = "game", None, ""
+
+    def key_in_game(self, name):
+        if self.asked:
+            if name in "qn":
+                self.play(chess.Move(*self.asked, chess.PIECE_SYMBOLS.index(name)))
+        elif name == "k":
+            self.blank = not self.blank
+            self.now = ("BLANK: ANY KEY" if self.blank else "YOUR MOVE", "", True, self.board.copy())
+        elif name == "m":
+            assert self.plays is None, "M twice"
+            self.plays = self.board.turn
+            self.think()
+        elif name == "Escape":
+            self.screen = "menu"
+        elif name in "abcdefgh":
+            self.file = "abcdefgh".index(name)
+        elif name in "12345678" and self.file is not None:
+            square, self.file = chess.square(self.file, int(name) - 1), None
+            self.cursor, piece = square, self.board.piece_at(square)
+            if piece and piece.color == self.board.turn:
+                self.picked = None if self.picked == square else square
+            elif self.picked is not None:
+                move = chess.Move(self.picked, square)
+                if chess.Move(self.picked, square, chess.QUEEN) in self.board.legal_moves:
+                    self.asked = (self.picked, square)
+                    self.now = ("PROMOTE: Q/N", "", True, self.board.copy())
+                elif move in self.board.legal_moves:
+                    self.play(move)
+
+    # the game
+    def play(self, move):
+        self.picked = self.asked = self.now = None
+        self.last = f"LAST {move.uci()}"
+        self.board.push(move)
+        if self.plays == self.board.turn and not self.board.is_game_over() and not self.board.is_repetition(3):
+            self.think()
+
+    def think(self):
+        before, uci = self.board.copy(), self.replies.pop(0)
+        word = "BOOK MOVE" if uci in self.book else "THINKING"
+        self.todo = [(" OUR MOVE", "", True, before), (word[0], "DEPTH 0", True, before)]
+        if self.stuck:
+            return
+        if word == "THINKING":
+            self.todo += [None, (word, "DEPTH 4", self.bright, before), (word, " EPTH 4", True, before)]
+        self.todo.append((" " + word[1:], "", True, before))
+        self.board.push_uci(uci)
+        self.last = f"LAST {uci}"
+        if self.spoil:
+            self.spoil()
+
+    def step(self):
+        """To the next stop. After a None the C64 is stopped by the driver itself."""
+        self.now = self.todo.pop(0)
+        if self.now is None:
+            self.now = self.todo.pop(0)
+            return False
+        self.time += 12 * SECOND if self.now[1].startswith(" ") else 100
+        if self.now[0] in ("T", "B"):
+            self.began = self.time
+        return True
+
+    def run(self):
+        if self.todo:
+            if self.step():
+                self.stops.append((True, self.time))
+        elif self.now and self.now[0][:1] == " ":
+            self.now = None
+
+    def stop(self, seconds):
+        assert self.watched == chessxl.DRAWN
+        if self.stops:
+            return self.stops.pop(0)
+        if self.todo:
+            return (True, self.time) if self.step() else None
+        self.time += int(max(seconds, 1) * SECOND * 10)
+        return None
+
+    def clock(self):
+        return self.time
+
+    def warp(self, on):
+        self.warps.append(on)
+
+    def watch(self, address):
+        self.watched.append(address)
+
+    def rest(self):
+        self.resting = True
+
+    def wake(self):
+        self.resting = False
+
+    def close(self):
+        self.closed = True
+
+    def look(self):
+        assert not self.resting
+        board = self.board
+        if self.screen == "menu":
+            return draw(board, menu=[f"     PLAY AS ......  {SIDES[self.side]}", f"     LEVEL ........ {LEVELS[self.level]}",
+                                     f"     PONDER .......  {'ON' if self.ponder else 'OFF'}"])
+        if self.screen == "editor":
+            return draw(board, EDITOR, cursor=self.cursor)
+        if self.now:
+            status, depth, lit, board = self.now
+            return draw(board, status, depth, self.last, lit, self.cursor, self.picked)
+        status = self.says or ("CHECKMATE" if board.is_checkmate() else "STALEMATE" if board.is_stalemate() else
+                               "DRAW" if board.is_repetition(3) else "YOUR MOVE")
+        return draw(board, status, "", self.last, True, self.cursor, self.picked)
+
+
+@pytest.fixture(autouse=True)
+def quick(monkeypatch):
+    monkeypatch.setattr(ChessXLGame, "hold", 0)
+    monkeypatch.setattr(ChessXLGame, "patience", 0.1)
+
+
+def game(opening="", replies="", level="20", **settings):
+    fake = type("Set", (FakeVice,), {"replies": replies.split(), **settings})
+    return ChessXLGame(opening.split(), level, vice=fake)
+
+
+def test_every_position_is_read_from_the_dots():
+    pieces = chessxl.Pieces(draw(chess.Board()))
+    for fen in ("r3k2r/8/8/3qQ3/3Qq3/8/8/R3K2R w KQkq - 0 1", "8/8/3k4/8/8/4K3/8/8 w - - 0 1",
+                "nbrqkpPN/pppppppp/8/8/8/8/PPPPPPPP/KQRBNNBR w - - 0 1"):
+        board = chess.Board(fen)
+        assert pieces.read(draw(board)) == board.board_fen()
+
+
+def test_a_board_that_is_being_drawn_is_no_board():
+    look = draw(chess.Board())
+    pieces = chessxl.Pieces(look)
+    half = bytearray(look.picture)
+    half[8 * (6 * 3 * 40 + 1) + 5] ^= 0xFF            # a2
+    assert pieces.read(Look(look.text, look.cells, bytes(half), look.vic, LETTERS)) is None
+    with pytest.raises(ChessXLFault, match="new game"):
+        chessxl.Pieces(draw(chess.Board("8/8/3k4/8/8/4K3/8/8 w - - 0 1")))
+
+
+def test_the_text_and_the_frames():
+    look = draw(chess.Board(), "THINKING", "DEPTH 4", "LAST e2e4", False, chess.H8, chess.A1)
+    assert (look.status, look.row(15), look.last, look.lit) == ("THINKING", "DEPTH 4", "LAST e2e4", False)
+    assert (look.sprite(0), look.sprite(1)) == (chess.H8, chess.A1) and not look.in_menu
+    assert draw(chess.Board()).sprite(1) is None and "THINKING" in str(look)
+    menu = draw(chess.Board(), menu=["     LEVEL ........ 10 ( 3 MIN)"])
+    assert menu.in_menu and menu.setting("LEVEL") == "10 ( 3 MIN)" and menu.setting("PONDER") == ""
+    assert "LEVEL" in str(menu)
+
+
+def test_every_setting_is_made_and_seen():
+    g = game("e2e4 e7e5", level="180")
+    assert (SIDES[g.vice.side], LEVELS[g.vice.level], g.vice.ponder, g.vice.blank) == \
+        ("HUMANS", "10 ( 3 MIN)", False, True)
+    assert g.vice.warps == [False, True] and g.vice.watched == chessxl.DRAWN
+
+
+@pytest.mark.parametrize("key", ["Down", "Return", "F1", "k"])
+def test_a_setting_that_cannot_be_made_is_a_fault(key, monkeypatch):
+    tap = FakeVice.tap
+    monkeypatch.setattr(FakeVice, "tap", lambda self, *names, hold=0: names[0] == key or tap(self, *names))
+    with pytest.raises(ChessXLFault, match="cannot set"):
+        game()
+
+
+def test_it_plays_either_side_after_the_opening():
+    g = game("e2e4 e7e5", "g1f3 f1c4")
+    move, cycles = g.reply()
+    assert (move.uci(), cycles) == ("g1f3", 12 * SECOND + 100)
+    g.push("b8c6")
+    assert g.reply()[0].uci() == "f1c4" and g.vice.keys.count("m") == 1
+    assert g.log[0] == f"move g1f3 cycles {12 * SECOND + 100} depth 4"
+    assert game("e2e4", "e7e5").reply()[0].uci() == "e7e5"
+
+
+def test_our_move_may_come_first():
+    g = game("e2e4", "g1f3")
+    g.push("e7e5")
+    assert g.reply()[0].uci() == "g1f3" and g.vice.board.fen() == g.board.fen()
+
+
+def test_castling_en_passant_and_the_promotions_that_it_offers():
+    g = game("e2e4 a7a6 e4e5 d7d5 e5d6 g8f6 g1f3 b8c6 f1e2 c8d7 e1g1 g7g6 d6c7 f8g7", "e8g8")
+    g.push("c7d8n")
+    g.reply()
+    assert g.vice.board.fen() == g.board.fen() and g.vice.board.piece_type_at(chess.D8) == chess.KNIGHT
+    assert "Escape" not in g.vice.keys
+    g = game("a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6", "b7a8q")        # and one of its own
+    assert g.reply()[0].uci() == "b7a8q"
+
+
+@pytest.mark.parametrize("ours,line", [
+    ("b7a8r", "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6"),
+    ("b7a8b", "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6"),
+    ("a2b1r", "h2h3 b7b5 h3h4 b5b4 a2a3 b4a3 b2b3 a3a2 h4h5")])
+def test_a_promotion_that_it_does_not_offer_is_set_up_in_its_editor(ours, line):
+    white = ours.startswith("b7")
+    g = game(line, "h6h5 h5h4" if white else "h5h6 h6g7")
+    g.push(ours)
+    assert g.reply()[0].uci() == ("h6h5" if white else "h5h6")
+    assert g.vice.board.board_fen() == g.board.board_fen() and g.vice.keys.count("m") == 1
+    assert g.log[0].startswith("set up ") and g.log[1].startswith("move ")
+    g.push("g1f3" if white else "g8f6")
+    g.reply()
+    assert g.vice.board.board_fen() == g.board.board_fen()
+
+
+@pytest.mark.parametrize("lost", range(1, 14))
+def test_a_lost_key_never_plays_another_move(lost):
+    g = game("e2e4 e7e5", "g1f3 f1c4", lose=(len(game().vice.keys) + lost,))
+    assert g.reply()[0].uci() == "g1f3"
+    g.push("b8c6")
+    assert g.reply()[0].uci() == "f1c4" and g.vice.board.fen() == g.board.fen()
+
+
+def test_a_lost_key_is_counted():
+    assert not game("e2e4").retypes
+    keys = len(game().vice.keys)
+    assert all(game("e2e4", lose=(keys + n,)).retypes == 1 for n in (1, 2, 3, 4))
+
+
+def test_a_move_of_its_book_is_told():
+    g = game("e2e4 e7e5", "g1f3 f1c4", book=("g1f3",))
+    g.reply()
+    assert g.log[0].endswith("depth 0 book")
+    g.push("b8c6")
+    g.reply()
+    assert g.log[1].endswith("depth 4")
+
+
+def test_a_screen_that_is_not_dark_is_a_fault():
+    with pytest.raises(ChessXLFault, match="not dark"):
+        game("e2e4 e7e5", "g1f3", bright=True).reply()
+
+
+def test_a_move_that_its_board_does_not_have_is_a_fault():
+    def spoil(self):
+        self.board.set_piece_at(chess.A3, chess.Piece.from_symbol("Q"))
+    with pytest.raises(ChessXLFault, match="a legal move does not come"):
+        game("e2e4 e7e5", "g1f3", spoil=spoil).reply()
+
+
+def test_a_board_that_is_not_ours_at_the_start_of_its_search_is_a_fault():
+    g = game("e2e4 e7e5", "g1f3")
+    g.vice.board.remove_piece_at(chess.A2)
+    with pytest.raises(ChessXLFault, match="not ours"):
+        g.reply()
+
+
+def test_a_hang_is_a_fault_with_the_screen():
+    with pytest.raises(ChessXLFault, match="(?s)its move does not come.*ply 2.*DEPTH 0"):
+        game("e2e4 e7e5", "g1f3", stuck=True).reply()
+
+
+def test_the_end_that_it_tells_is_compared():
+    g = game("f2f3 e7e5 g2g4", "d8h4")
+    assert g.reply()[0].uci() == "d8h4" and g.log[-1].endswith("says CHECKMATE")
+    for opening, reply, says in (("f2f3 e7e5 g2g4", "d8h4", "YOUR MOVE"), ("e2e4 e7e5", "g1f3", "DRAW"),
+                                 ("e2e4 e7e5", "g1f3", "STALEMATE")):
+        g = game(opening, reply)
+        g.vice.spoil = lambda: setattr(g.vice, "says", says)
+        with pytest.raises(ChessXLFault, match="it says " + says):
+            g.reply()
+    g = game("g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1", "f6g8")
+    assert g.reply()[0].uci() == "f6g8" and g.log[-1].endswith("says DRAW")
+
+
+def test_a_last_move_on_its_panel_that_is_another_is_a_fault():
+    g = game("e2e4 e7e5", "g1f3")
+    g.vice.spoil = lambda: setattr(g.vice, "last", "LAST g1h3")
+    with pytest.raises(ChessXLFault, match="LAST g1h3 for g1f3"):
+        g.reply()
+
+
+def test_what_it_says_of_the_end_is_logged(monkeypatch):
+    monkeypatch.setattr(engines, "require_chessxl", lambda: None)
+    monkeypatch.setattr(engines, "x64sc", lambda: "x64sc")
+    monkeypatch.setattr(engines, "ChessXLGame", lambda opening, level: game(" ".join(opening), "b8c6 g8f6", level))
+    e = engines.make_engine("chessxl:20")
+    assert "4 (20 SEC)" in e.settings and "book, which cannot be switched off" in e.settings
+    played = play_game(Fake("d1h5 b8c6 f1c4 g8f6 h5f7".split()), e, "e2e4 e7e5".split())
+    assert (played["result"], played["reason"]) == ("1-0", "checkmate")
+    assert played["black_answers"][-1] == "end says CHECKMATE" and len(played["black_costs"]) == 2
+    vice = e.game.vice
+    e.close()
+    assert vice.closed and e.counters() == {"retypes": 0}
+
+
+def test_a_fault_at_the_end_does_not_undo_the_game():
+    g = game("f2f3 e7e5", "g2g4")
+    g.reply()
+    g.vice.tap = lambda *names, hold=0: None
+    g.end("d8h4")
+    assert g.log[-1].startswith("end fault: d8h4 is not accepted")
+
+
+def test_specs_and_missing_files(monkeypatch, tmp_path):
+    with pytest.raises(ValueError):
+        engines.make_engine("chessxl:21")
+    monkeypatch.setattr(chessxl, "PRG", tmp_path / "none.prg")
+    with pytest.raises(ChessXLMissing, match="none.prg"):
+        engines.make_engine("chessxl:20")
+    (tmp_path / "none.prg").write_bytes(b"another version")
+    monkeypatch.setattr(chessxl.c64program, "x64sc", lambda: "x64sc")
+    monkeypatch.setattr(chessxl.c64program.shutil, "which", lambda name: name)
+    with pytest.raises(ChessXLMissing, match="not version 1.1.2"):
+        engines.make_engine("chessxl:20")
+
+
+def test_the_real_program(monkeypatch):
+    """Both colours, castling, a rook that it does not offer, mate, and a display that goes away: two minutes."""
+    try:
+        chessxl.require_files()
+    except ChessXLMissing as missing:
+        pytest.skip(str(missing))
+    monkeypatch.setattr(ChessXLGame, "hold", 0.04)      # not the fakes'
+    monkeypatch.setattr(ChessXLGame, "patience", 20)
+    for opening, ours in (("a2a3 h7h6 g1f3 g7g6 g2g3 f8g7 f1g2 g8f6 e1g1", "e8g8"),
+                          ("a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6", "b7a8r")):
+        g = ChessXLGame(opening.split(), "10")
+        try:
+            pids = [p.pid for p in g.vice.processes]
+            g.push(ours)
+            move, cycles = g.reply()
+            assert 1_000_000 < cycles < 20 * SECOND and int(re.search(r"depth (\d+)", g.log[-1])[1]) > 1
+            assert g.log[0].startswith("set up") == (ours == "b7a8r")
+            g.push(next(iter(g.board.legal_moves)).uci())
+            g.reply()
+            assert g.vice.wake() is None and g.pieces.read(g.vice.look()) == g.board.board_fen()
+        finally:
+            g.close()
+        if shutil.which("ps"):
+            left = subprocess.run(["ps", "-o", "pid=", "-p", ",".join(map(str, pids))], capture_output=True, text=True)
+            assert not left.stdout.split()
+    g = ChessXLGame("f2f3 e7e5".split(), "10")
+    try:
+        g.push("g2g4")
+        assert g.reply()[0].uci() == "d8h4" and g.log[-1].endswith("says CHECKMATE")
+        g.vice.wake()
+        g.vice.processes[0].kill()          # Xvfb; Xlib is not to end this process
+        g.vice.processes[0].wait()
+        g.vice.tap("a")
+        time.sleep(1)
+        with pytest.raises((ChessXLFault, OSError)):
+            g.vice.look()
+    finally:
+        g.close()

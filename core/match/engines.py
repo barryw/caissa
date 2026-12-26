@@ -2,7 +2,8 @@
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting | old:NODES | oldfull:DEPTH |
 model:BINARY:NODES[:option=value,...] | asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]] | stockfish:ELO[:SECONDS+INCREMENT] |
-stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament | leo:15 | leo:tournament
+stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament | leo:15 | leo:tournament |
+chessxl:SECONDS, a level by the seconds that it names
 """
 from __future__ import annotations
 
@@ -16,6 +17,10 @@ from pathlib import Path
 import chess
 
 from c64program import ProgramFault, x64sc
+from chessxl import LEVELS as CHESSXL_LEVELS
+from chessxl import PRG as CHESSXL_PRG
+from chessxl import ChessXLGame
+from chessxl import require_files as require_chessxl
 from clock import Clock
 from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
 from leo import LEVELS as LEO_LEVELS
@@ -135,7 +140,7 @@ class ColossusEngine(Engine):
 
 
 class ProgramEngine(Engine):
-    """A released C64 program in VICE. Cost is cycles, see quirkafleeg.py and leo.py; a new VICE for each game."""
+    """A released C64 program in VICE. Cost is cycles, see quirkafleeg.py, leo.py and chessxl.py; a new VICE for each game."""
 
     void_errors = (ProgramFault, OSError)
     unit = "cycles"
@@ -145,12 +150,16 @@ class ProgramEngine(Engine):
         levels, require, self.binary, self.play, title, more = {
             "quirkafleeg": (LEVELS, require_quirkafleeg, PRG, QuirkafleegGame, "Quirkafleeg C64 1.4.0", ", screen off"),
             "leo": (LEO_LEVELS, require_leo, LEO_PRG, LeoGame, "CalcSim Chess C64 2026.9, LEO VIII.1 NN8", ""),
+            "chessxl": (CHESSXL_LEVELS, require_chessxl, CHESSXL_PRG, ChessXLGame, "Chess XL C64 1.1.2, no REU, network",
+                        ", screen off"),
         }[name]
         if level not in levels:
             raise ValueError(f"no such level of {name}: {level}")
         require()
         self.level, self.runner = level, x64sc()
-        self.settings = f"{title}, {levels[level][0]}, book off, pondering off{more}, sound off"
+        book = "its book, which cannot be switched off" if name == "chessxl" else "book off"
+        sound = "" if name == "chessxl" else ", sound off"
+        self.settings = f"{title}, {levels[level][0]}, {book}, pondering off{more}{sound}"
         self.game, self._retypes = None, 0
 
     def new_game(self, opening, fen=None):
@@ -439,6 +448,6 @@ def make_engine(spec: str) -> Engine:
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
         return StockfishEngine(strength, float(seconds), float(increment))
-    if kind in ("quirkafleeg", "leo"):
+    if kind in ("quirkafleeg", "leo", "chessxl"):
         return ProgramEngine(kind, rest)
     raise ValueError(f"unknown engine spec {spec!r}")
