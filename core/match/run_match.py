@@ -7,9 +7,10 @@
 Scores are from A's side. Engine specs: see engines.py. Writes games.pgn and
 result.json into DIR, which must not hold any yet. A crash (timeouts included) or
 illegal move by either side is scored as a loss but makes the run invalid as
-evidence. If both sides count cycles and A used more than B over the match, the run is not at equal
-time. Exits 2 if the run is void, invalid or not at equal time. On an unexpected error it still
-writes the results so far, marked void, and then fails.
+evidence, and so does a loss on time of a side that the host gives a clock. If both sides count
+cycles and A used more than B over the match, the run is not at equal time. Exits 2 if the run is
+void, invalid or not at equal time. On an unexpected error it still writes the results so far, marked
+void, and then fails.
 
 A game ends as won when a side has been 500 centipawns of material ahead for 10 half-moves. With
 --play-on that rule is off: every game goes on to mate or to a draw.
@@ -37,6 +38,7 @@ import chess
 import chess.pgn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from clock import OverTime  # noqa: E402
 from engines import make_engine  # noqa: E402
 from make_openings import load_openings  # noqa: E402
 
@@ -127,6 +129,8 @@ def play_game(white, black, opening: list[str], fen: str | None = None,
                 call(colour, "push", move.uci(), cost)
     except Void:
         raise
+    except OverTime as e:
+        return forfeit(colour, "time", str(e))
     except Exception as e:
         if sides[colour].void_errors:
             raise                   # a bug here, not a result
@@ -220,8 +224,11 @@ def summary(r: dict) -> str:
     if r["void"]:
         lines.append(f"VOID: {r['void_reason']}")
     if any(n for side in r["forfeits"].values() for n in side.values()):
-        lines.append(f"INVALID: crashes or illegal moves {json.dumps(r['forfeits'])}; "
+        lines.append(f"INVALID: crashes, illegal moves or losses on time {json.dumps(r['forfeits'])}; "
                      "this result is not evidence of strength. Fix them and rerun.")
+    late = {side: n["time"] for side, n in r["forfeits"].items() if n.get("time")}
+    if late:
+        lines.append(f"LOST ON TIME: {json.dumps(late)} games; the clock of the host is to make that impossible.")
     if r["equal_time"] is False:
         lines.append(f"NOT AT EQUAL TIME: {r['a_cost']['total']} cycles against {r['b_cost']['total']}; "
                      "this result is not evidence. Lower the limit of A.")
@@ -291,7 +298,8 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
             counters[key] += value
         for game in pair["games"]:      # including games about to be discarded
             if "forfeit" in game:
-                forfeits[game["forfeit_by"]][game["forfeit"]] += 1
+                side = forfeits[game["forfeit_by"]]
+                side[game["forfeit"]] = side.get(game["forfeit"], 0) + 1
         stalls = sum(bool(p["stall"]) for p in finished.values())
         if pair["stall"]:
             if stalls > MAX_REPLACED * count:
