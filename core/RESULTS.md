@@ -3214,3 +3214,12 @@ The first trial was begun twice. In the first attempt one of its games could not
 | Quirkafleeg | 25,537 | 338,351,424,088 | 13,249,459 | 11,891,752 | 32,708,106 |
 
 60.9% has the 95% interval 56.4% to 65.4% by pairs, +77 Elo (+45 to +110); as White 109-25-66, as Black 111-22-67. 353 games ended by mate, 16 by threefold, 12 by fifty moves, 9 by bare material, 7 at 300 half-moves, 3 by stalemate. No fault, no opening replaced, no illegal move or crash; 400 distinct games.
+
+**Trials at the tournament level, and SHARE for match B** (before any counted game of it; no crash, illegal move, fault or replaced opening):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | Quirkafleeg's, X | s x 0.97 x X / m |
+|---|---|---|---|---|---|
+| 337 to 348 | 0.897 | +16 =3 -5 | 164,777,543 | 178,451,642 | 0.942, 5.05% more, so once again |
+| 361 to 372 | 0.942 | +13 =6 -5 | 175,245,219 | 178,262,950 | **0.929** |
+
+**So match B is played with SHARE 0.929, U = 164,753,171.** Two earlier starts of the first trial were stopped by us before a pair was scored, one for the fault with F2 and one because another job needed the machine; they gave no numbers. The same margin of 3% was too small in match A, and it is not changed for match B: the rule stands as written.
