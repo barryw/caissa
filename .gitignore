@@ -5,3 +5,14 @@ __pycache__/
 *.o
 *.prg
 .DS_Store
+
+# What builds of the older engine, in the history up to e9ced46, left in a checkout
+/chess.map
+/chess.prg.elf
+/tools/ColossusRawRunner/
+/tools/Sim6502HeadlessBridge/
+/tools/llvmmos_bench/caissa_cli
+/tools/llvmmos_bench/caissa_prof
+/tools/llvmmos_bench/profile6502
+/tools/llvmmos_bench/run_sim
+/tools/llvmmos_bench/validate

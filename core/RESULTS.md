@@ -1948,7 +1948,7 @@ Files, not in the repository, under `core/build/task11/`: `long/games.pgn` and `
 ## 2026-12-24: finish line passed: 93.6% against Colossus at equal time by total cycles, on 200 unseen openings
 
 The same frozen image as in the entry before (`core.bin` `c3615ad85c58...`, `core_sim` `ab4a882958aa...`; the core of `517c4d0`), nothing changed in the engine. Three matches, each played once, in this order. The match runner is that of `c058c89`.
-Colossus ran, and its cycles were counted, on `tools/fastcolossus/fastcolossus`, SHA-256 `971bce271ece...`, in these matches and that of the entry before; from the next match on `result.json` has that hash too.
+Colossus ran, and its cycles were counted, on `tools/fastcolossus/fastcolossus`, SHA-256 `971bce271ece...` (the program for the Mac that is in the history at commit e9ced46; make builds it now), in these matches and that of the entry before; from the next match on `result.json` has that hash too.
 
 **"Unseen" means that no opening of the set had been the start of a game.** 7 of the 200 final positions stand inside lines of other sets, and 14 came up in the first ten plies of earlier games, 2 of them (openings 167 and 191) in games against Colossus. Without those 14 the score is 93.4% (372 games).
 

@@ -25,11 +25,6 @@ DEFAULT_FILES = (
     "part2",
     "part3",
 )
-KNOWN_C1541_PATHS = (
-    Path("/Users/barry/Git/vice-mcp/vice/build-headless/src/c1541"),
-    Path("/Users/barry/Git/vice-mcp/vice/build-test-with-mcp/src/c1541"),
-    Path("/Users/barry/Git/vice-mcp/vice/build-test-no-mcp/src/c1541"),
-)
 LISTING_RE = re.compile(r'^\s*(\d+)\s+"([^"]*)"\s+([a-z]+)\s*$', re.IGNORECASE)
 
 
@@ -49,7 +44,6 @@ def find_c1541(explicit: Path | None) -> Path:
         candidates.append(explicit)
     if os.environ.get("C1541"):
         candidates.append(Path(os.environ["C1541"]))
-    candidates.extend(KNOWN_C1541_PATHS)
     found = shutil.which("c1541")
     if found:
         candidates.append(Path(found))
@@ -57,7 +51,7 @@ def find_c1541(explicit: Path | None) -> Path:
     for candidate in candidates:
         if candidate.exists() and os.access(candidate, os.X_OK):
             return candidate
-    raise FileNotFoundError("could not find c1541; build VICE MCP or pass --c1541")
+    raise FileNotFoundError("could not find c1541; install VICE, or pass --c1541 or set C1541")
 
 
 def c1541_output(c1541: Path, d64: Path, *commands: str) -> str:
