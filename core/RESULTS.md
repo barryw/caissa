@@ -3384,7 +3384,7 @@ The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, wh
 - As White 144-18-38, as Black 135-25-40 (wins, draws, losses). 357 games ended by mate, 18 by threefold, 14 by bare material, 7 at 254 half-moves, 2 by stalemate, 2 by fifty moves.
 - **The 7 games at Chess XL's limit of 254 half-moves** (24, 62, 124, 155, 166, 182 and 183 by opening) count as draws. In three of them neither side had a pawn (24, 124, 182). In three the core was ahead: a rook and three pawns against a rook and one (62), a queen and two pawns against a rook and a knight (155), a rook and two pawns against a rook (183). In 166 Chess XL was ahead, a rook and a pawn on its last step against a rook.
 - No fault, no opening replaced, no illegal move or crash; 400 distinct games, counted again from the PGN with the same result. No move came from its book. What Chess XL said of the end agreed with python-chess each time that it spoke; once, with bare material after its own move, it said nothing.
-- In 180 cases a key had to be typed again, in the openings or for a last move, and never before one of its 23,451 searches, where a key too many could have cut the search short.
+- In 180 cases a key had to be typed again, in the openings or for a last move, and none of these before one of its searches. **Corrected: that count leaves out the keys of a set-up in its editor, and there a key too many did cut three of its searches short, in games 20, 112 and 161; see "Searches cut short by our driver" below.**
 - Our core took a rook instead of a queen in 4 games (20, 81, 112, 161, each as White). They were set up in Chess XL's editor, as the rule says.
 - Depth: Chess XL 4.6 in the mean, median 5, from its panel; our core 5.1, median 5. The two count differently.
 - Unequal: our time is spread unevenly by the host and not by the core. A move of Chess XL ends at 20.8 s at the latest, one of ours at 30.7 s.
@@ -3469,8 +3469,32 @@ Match C stands beside match A above, which was against the form for an unexpande
 
 - We used 4.0% less time a move, 147.0 against 153.2 s. k was 1.0016 (trials 0.9906), so the match is not played again.
 - As White 63-18-19, as Black 68-17-15 (wins, draws, losses). 165 games ended by mate, 14 by threefold, 8 at 254 half-moves, 6 by bare material, 6 by fifty moves, 1 by stalemate.
-- The 8 games at 254 half-moves count as draws. In four neither side had a pawn (222, 251, 266, 314). In two the core was ahead: queen and bishop against queen and pawn (265), queen, bishop and pawn against queen and pawn (292). In two Chess XL was: two rooks against a rook and a pawn (267), a rook and a pawn against a rook (269).
+- The 8 games at 254 half-moves count as draws. In four neither side had a pawn (222, 251, 266, 314). In two the core was ahead: queen and bishop against queen and pawn (265), queen and bishop against queen and two pawns (292). In two Chess XL was: two rooks against a rook and a pawn (267), a rook and a pawn against a rook (269).
 - No fault, no opening replaced, no illegal move or crash; 200 distinct games, counted again from the PGN with the same result. No move came from its book. What Chess XL said of the end agreed with python-chess each time.
-- Our core took a rook instead of a queen in 2 games (300, 312, each as White), set up in Chess XL's editor. The case that stopped match C, the same as Black, did not come. No key was typed again before a search.
+- Our core took a rook instead of a queen in 2 games (300, 312, each as White), set up in Chess XL's editor. The case that stopped match C, the same as Black, did not come. **Corrected: in 312 a key too many of our driver cut the search after the set-up short; see "Searches cut short by our driver" below.** Of the keys that the driver counted none was typed again before a search.
 - Depth: Chess XL 6.6 in the mean, our core 7.2, medians 7. The two count differently.
 - Unequal: our time is spread unevenly by the host and not by the core. A move of Chess XL ends at 180.5 s at the latest, one of ours at 285.8 s. With no clock on either side the match says nothing of tournament rules.
+
+## 2026-12-26: searches of Chess XL's cut short by our driver, and the rule for playing those openings again, written before they are played
+
+**Our driver cut five searches of Chess XL's short in the games above, always to our advantage.** Any key while Chess XL thinks makes it move at once. When our core takes a rook in place of a queen, the position is set up in Chess XL's editor, and P goes back to the game, where it thinks at once. The driver looked five times for the change and then typed P again; but the change needs up to 10 looks, so the second P met a program that was thinking already. It moved after about 0.3 s, at depth 0 to 2:
+
+| Game | Its move after the set-up | Cycles as played | The same search, whole |
+|---|---|---|---|
+| A 20, core White | h5h4 | 278,049 | h5h4, 13,841,507 |
+| A 112, core White | e5b8 | 350,385 | e5b8, 20,067,167 |
+| A 161, core White | b4b3 | 275,053 | **a6a5**, 17,639,000 |
+| B 312, core White | g8b8 | 355,769 | **d8d7**, 116,392,060 |
+| C 28, core Black, the game played again | g8b8 | 346,003 | **a8a1**, 15,569,650 |
+
+It was found by the review of these matches, not by us, and what we had written, that no key too many came before a search, was wrong. The driver's count of keys typed again left out this one.
+
+- **No other search was cut.** (1) From the code: apart from this one, a key can be typed again before a search only where it is counted, once in the three matches (C 121, a search of full length), or as the M that starts its play, before its first search. (2) From the times of all 59,969 searches of the matches and of opening 28 played again: with a choice of moves, and but for moves that give mate, none but these five ended under 400,000 cycles. After the other set-ups it had one legal move (A 81, B 300, C 22; whole as played, about 0.21 million cycles again) or thought in full (C 37, C 170). (3) By playing again: all 193 searches of the matches and trials with a choice of moves that ended under 1 million cycles, or under 3 million with five moves or more to choose from, were run again. 98 were about as short from a fresh start. For the others the whole game was played again with our recorded moves, so that its table was filled as before: 93 had the same move and the same cycles, within 5,200. Two were not reached, because the game went another way before: A 161 (after the search that was cut) and C 101.
+- In the trials it happened once (677, trial B1): 280,089 cycles in place of 1,038,335, one search of 1,570, which moves SHARE by nothing.
+- **The driver is mended**: after P, and after M and T, which had the same flaw in principle, a key is typed again only if after 200 looks the screen still shows what was there before it; that is logged and counted. A search with a choice of moves under 400,000 cycles is marked in the log. A set-up that would give back a right of castling is a fault. Tests with the program itself, both forms, a P lost on purpose, a rook and a bishop: the searches after the editor are whole.
+
+**Rule for playing again.** The fault was ours and hurt the opponent, so the openings concerned are played again, both games of each: **A 20, 112 and 161, B 312, C 28**, at the same levels, with the same specs and SHARE (0.892, 0.958, 0.882), by the mended driver.
+- The new results take the place of the old ones of these openings, whatever they are. In C opening 28 takes its own place again and the spare opening 200 drops out, so match C is openings 0 to 199.
+- They are played once. Only a game that ends without a result, by a fault, is begun again, and that is told.
+- The corrected score is the result of each match; the score as first played stands beside it. Intervals, mean times and verdicts are worked out anew. If our mean time is over Chess XL's in a corrected match, that is said and it does not count as at equal time.
+
