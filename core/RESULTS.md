@@ -3265,3 +3265,12 @@ The margin is 5% and not 3%: against Quirkafleeg k changed from one trial to the
 
     python3 core/match/run_match.py asm:IMAGE:14000000:uneven:SHARE leo:15 --openings core/match/openings_leo.txt --offset 0 --count 200 --workers 18 --play-on --out DIR
     python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE leo:tournament --openings core/match/openings_leo.txt --offset 215 --count 100 --workers 18 --play-on --out DIR
+
+**Trials at 15 s a move, and SHARE for match A** (before any counted game; no crash, illegal move, fault or replaced opening):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | LEO's, X | k = m / (s x X) |
+|---|---|---|---|---|---|
+| 650 to 661 | 0.897 | +15 =3 -6 | 13,484,547 | 13,703,093 | 1.0970 |
+| 662 to 673 | 0.865 | +14 =2 -8 | 13,641,489 | 13,652,691 | 1.1551 |
+
+0.95 / 1.12605 = 0.8436. **So match A is played with SHARE 0.843, U = 11,802,000.** The runner marks the second trial as not at equal time because it compares the totals (we made four moves more, 0.16% more cycles in all); the rule here is the mean. Expected duration of match A, from the trials: 100 to 120 minutes with 12 workers, as the first trial for match B runs beside it with 6.
