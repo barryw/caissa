@@ -3396,3 +3396,34 @@ The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, wh
 | 686 to 697 | 0.969 | +16 =2 -6 | 145,729,954 | 150,210,653 | 1.0012 |
 
 0.95 / 0.9906 = 0.9589. **So match B is played with SHARE 0.958, U = 140,826,000.** Expected duration, from the trials (950 s a game and worker): 4.4 hours with 12 workers on `beast`, 6.6 with 8. Neither side has a tournament clock there: Chess XL has none, so our core gets none, and the result is one at equal mean time, not one under tournament rules.
+
+## 2026-12-26: the delivered core on an unexpanded C64 against Chess XL 1.1.2 on a C64 with a 16 MB REU (neural network), both without a tournament clock: rules, written before any counted game
+
+Match C stands beside match A above, which was against the form for an unexpanded C64, and does not replace it. **The hardware is unequal, in Chess XL's favour**: our core has the 64 KB of a C64 and no book, Chess XL has 16 MB more and uses them for a large opening book, for endgame tables and for a transposition table of 262,144 entries (its form without an REU: 256, by the title screen of the same program without one). No pass mark: the result stands whatever it is, and nothing in our engine is changed for it.
+
+**All rules of matches A and B above hold here too**, on our engine, its settings, the way it is played, what counts as its time, promotion, equal time, the end of a game with its limit of 254 half-moves, faults, and what is said of the result. What differs:
+
+- **Chess XL** is the released file `chess64_REU.prg`, SHA-256 `82c18f079674...`, version 1.1.2 too, from the archive `chess-xl-c64-reu.zip` (`b931d501fac6...`) of the same free release. Spec `chessxl:20:reu`. Its source was not opened.
+- **The machine** is the one that its README gives for VICE: `x64sc` 3.7.1 with `-reu -reusize 16384 -reuimage chessxl_REU_16MB.reu`, the largest contents that come with it (`33b4e1a86478...`), loaded before the start. Loading them from a disk would take minutes; that time is not counted. The program runs without an REU as well, but then says NO REU: 256 ENTRIES. **Each game goes on only if its title screen says "REU 16 MB 262144 ENTRIES" and "BIG BOOK, ENDGAME TABLES"**.
+- **Its time is the C64's clock, not the CPU's work**: a transfer of the REU stops the CPU, and VICE's counter runs on. Measured with a program of our own: 64 KB between two stores take 65,548 cycles, 256 bytes 268, none 14, so one cycle a byte.
+- **Its big book cannot be switched off either.** So the openings have to leave it, as above: after each of the 500 of the new set it was given the side to move, and it thought in 500 of 500. All are used as they are. (After 1.e4 e5 it does answer from its book.)
+
+**The REU is used**: in the first 3.0 s of a search it started 811 transfers, by the stores to the REU's command register, and the most frequent kinds among the first 300 were reads of 8 bytes out of its upper banks. Its contents are used as well: nine positions were set up in its editor, for the same program with these contents, with an empty REU and with none. With the contents it plays another move than with an empty REU in king and pawn against king and in king, bishop and knight against king, and searches king and rook against king in 16.5 s instead of 20.4; in the three middlegames it plays the same moves in the same time to 0.1 s. It is not visibly faster than without an REU: in those three it reached depth 5, 5 and 6 with one and 4, 4 and 6 in the form of match A, but used 20 s where that stopped at 13 in two of them. Its panel has no word for a move from its tables.
+
+**The time is undisturbed**: 65 of its searches (21 at level 3, 33 at level 4, 8 at level 10, 3 at level 11) were run again from a snapshot at their start, plain, with the monitor reading the screen many times, and some without warp: 140 of 140 with the same board after them and the same cycles, to the cycle.
+
+**The levels**, measured in uncounted games (openings of another set): level 3 (10 SEC) 8.9 and 9.7 s in 2 games, **level 4 (20 SEC) 15.8 to 18.5 s in 6**. Nearest to 15 s is level 4, as in match A.
+
+**Openings**: `openings_chessxl_reu.txt`, new, 500 lines by `make_openings.py` with seed 20261271, Stockfish 19 `dc2f18c34ae9...` (macOS). No line ends in a position that ends a line of another set, those on the other branches included (LEO, The Final ChessCard); 23 end in one that stands inside such a line.
+
+| | Its level | L | Openings, both colours | Games | Spare |
+|---|---|---|---|---|---|
+| **match C** | `chessxl:20:reu`, level 4 | 17,000,000 | 0 to 199 | 400 | 200 to 214 |
+| C once more, if due | the same | the same | 215 to 414 | 400 | 415 to 429 |
+| trials C | the same | the same | 430 to 441, 442 to 453 | 24 each | |
+
+**SHARE** by the same formula as above: two trials, the first with s = 0.892 (as match A), the second with s = 0.95 / k of the first, and 0.95 / (the mean of both k) for the match, cut to three decimals. Their scores are given and decide nothing.
+
+    CHESSXL_REU=PATH/chess64_REU.prg python3 core/match/run_match.py asm:IMAGE:17000000:uneven:SHARE chessxl:20:reu --openings core/match/openings_chessxl_reu.txt --offset 0 --count 200 --workers N --play-on --out DIR
+
+`beast` plays it from an exported copy of the commit, with `LP_NUM_THREADS=1`, beside match B.
