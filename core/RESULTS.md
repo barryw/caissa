@@ -2,22 +2,24 @@
 
 ## Summary, 2026-12-25
 
-The entries below are in order of date and belong to different versions of the engine. **None of the results in this table was played by the image that is delivered**, `ef9447991953...`; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
-Everything ran in simulators that count cycles, Colossus Chess 4.0 too, and nothing on a real C64; the screen's cycles are counted for neither side. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on.
+The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first two rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
+The core and Colossus Chess 4.0 ran in simulators that count cycles, nothing on a real C64; the screen's cycles are counted for neither side. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on.
 
 | Result | Image | To be said beside it |
 |---|---|---|
+| **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...`, **delivered** | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
+| **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
 | **93.6%** (91.4% to 95.9%) against Colossus at its default level, 400 games, 14 million cycles a move | `c3615ad85c58...`, older, with the older evaluation `net8` | Equal time by the rule: the core used 8.4% less. Without what is counted for one side only it used 1.2% to 3.1% **more**. Colossus's book and its thinking on our time were off. 270 of the 400 games were decided by material; 3 of those are draws by Stockfish |
 | **92.75%** (89.5% to 96.0%) against Colossus at its strongest, 180 s a move, 200 games, 201 million cycles | `110c19c6539c...` | The goal was 90% for the lower end too: missed by half a point. 142 games decided by material. Colossus thought on our time as well, not charged |
 | 96.0% (93.1% to 98.9%), the same with Colossus's book in use, 100 games | `110c19c6539c...` | From 50 common openings of 2 to 4 plies. The core used 1.6% less time |
 | 58.0% (49.5% to 66.5%), the same level of Colossus, the core with 7% of its time, 100 games | `110c19c6539c...` | Does not show that the core is stronger there |
-| 93.0% (89.7% to 96.3%) against Colossus at 45 s a move, 200 games, 47 million cycles | `c3615ad85c58...` | By our fault Colossus had only 10 s a move after move 60. A first attempt, 94.25%, used more time than Colossus and did not pass |
+| 93.0% (89.7% to 96.3%) against Colossus at 45 s a move, 200 games, 47 million cycles | `c3615ad85c58...` | Colossus's book and its thinking on our time were off, and by our fault it had only 10 s a move after move 60. A first attempt, 94.25%, used more time than Colossus and did not pass |
 | 99.75% against the old Caissa, 200 games | `c3615ad85c58...` | Equal time is an estimate there |
 | **Rating: about 1900** (1864 to 1936) by Stockfish's nominal `UCI_Elo`, **about 1830** (1797 to 1868) by its makers' measured levels, 14 million cycles a move, 400 games. *To be completed when the last matches have ended* | `110c19c6539c...` | Quote both. The two levels played disagree (p = 0.0007 and 0.004), so the intervals understate the doubt; the scale itself is good to about 100. The 1830 was worked out after play. The material rule favoured the core: partly corrected 1890 nominal, the rest not measured. **No FIDE rating, and 2000 is not shown** |
 | +24 Elo (+10 to +38) from spending the time unevenly, 2,000 games | `caed91651cd6...` | Against itself only. The rule is the host's (`says_stop` in `core_sim.c`), **not in the core**: a program has it only if it codes it. A move may take 25 million cycles |
-| The opening book brings no strength: -4 Elo (-11 to +2), 32,000 games | the C model | It only saves the time of the first moves |
+| The opening book: no measurable gain or loss, -4 Elo (-11 to +2), 32,000 games | the C model at 4,100 nodes a move, no 6502 image | In the model against itself. The time that it saves in the first moves is not counted |
 
-**Do not add these numbers up.** By the rating the core is 404 Elo above Colossus (372 by the measured levels), by the direct matches about 560, an estimate.
+**Do not add these numbers up.** By the rating the core is 404 Elo above Colossus (372 by the measured levels), by the direct match of the delivered engine at the default level 521 (460 to 610), with uneven time, which the rated engine did not have. The "about 560" in the entry of the rating is a sum, not a match.
 
 ## 2026-12-22: baseline, old Caissa against Colossus Chess 4.0
 
@@ -2961,3 +2963,40 @@ Given are score, 95% interval by pairs, Wilson's, Elo to Colossus, cycles of bot
 Both stalls, played again, came again, and are Colossus's: its search stands still at 95,127 (opening 222, ply 45, while it thought on our time) and at 43,978 positions (opening 236, ply 24), its clocks too, and nothing had changed 600M cycles later. It is the hang found in the entry "Colossus at its strongest". The driver reported the first as "d4f4 not accepted", for a hung Colossus takes no key. In match 1 more than 5 such openings of 100 make it void; that rule stays.
 
 **So: match 1 with SHARE 0.977, U = 196,377,000; match 2 with 0.934, U = 13,076,000.**
+
+## 2026-12-25: the delivered image against Colossus: 97.25% at its strongest, 95.25% at its default level
+
+Played as fixed in the entry before, each match once, 18 workers on `sob`: 51 and 6 minutes. Both valid and at equal time by the rule. `core.bin` `ef9447991953...`.
+
+| | W | D | L | Score | 95%, by pairs | Wilson | Elo to Colossus | Cycles, core / Colossus |
+|---|---|---|---|---|---|---|---|---|
+| **1: `colossus:strongest`**, SHARE 0.977 | 194 | 1 | 5 | **97.25%** | 95.1% to 99.4% | 93.9% to 98.8% | +619 (+514 to +900) | 1,652.0G / 1,786.8G, 92.5% |
+| **2: `colossus`**, SHARE 0.934 | 375 | 12 | 13 | **95.25%** | 93.4% to 97.1% | 92.7% to 96.9% | +521 (+460 to +610) | 241.4G / 271.6G, 88.9% |
+
+| | 1: White | 1: Black | 2: White | 2: Black |
+|---|---|---|---|---|
+| W-D-L of the core | 98-0-2 | 96-1-3 | 190-2-8 | 185-10-5 |
+| score | 98.0% | 96.5% | 95.5% | 95.0% |
+
+| Cycles a move | Mean | Median | 5% and 95% | Most |
+|---|---|---|---|---|
+| 1: core | 197.7M | 196.3M | 106.3M, 392.6M | 392.7M |
+| 1: Colossus | 213.4M | 174.0M | | 3,310.5M |
+| 2: core | 13.87M | 12.98M | 7.01M, 26.05M | 26.06M |
+| 2: Colossus | 15.55M | 13.5M | | 219.0M |
+
+Nodes a move 53,334 and 3,874, completed depth 7.3 and 4.7 in the mean.
+
+- **Equal time without what is counted for one side only**: without the entry of our moves (measured) and rounding (estimated, 250,000 a reply) Colossus has 1,776.5G in match 1, the core 93.0% of that. In match 2, 24.9G of entry and 4.4G of rounding leave Colossus 242.3G, and the core used 99.6% of that. Its thinking on our time in match 1, 1,615G, comes on top and is not charged.
+- **Decided by material**: match 1, 123 of 200 games, 119 of the core's 194 wins and 4 of Colossus's 5; match 2, 261 of 400, 249 of 375 and 12 of 13. Stockfish at 1,000,000 nodes sees the declared winner as winning in all 261 of match 2 and in 121 of 123 of match 1. **The other two were both given to Colossus**: opening 356, where the core was winning, and 352, a draw. The results stay as they are.
+- **One opening replaced**, 350 in match 1, in its first game, where the core as White stood at about +6 by Stockfish, so the replacement did not favour it. Played again, Colossus hangs in the same place, at 1,890 positions while it thinks on our time, and nothing changes in 600M cycles. The 14 retyped keys are all of that game. None replaced in match 2.
+- **Against the older results**: 92.75% at the strongest level and 93.6% at the default one were other images on other openings, with even time. The intervals overlap, so these matches do not show by themselves that the delivered engine is stronger against Colossus. What uneven time adds against Colossus was not measured: there was no match with even time beside these.
+- **Replay** beside the model: every fifth game of match 1 and every fourth of match 2, 140 games, 5,565 searches: every answer the recorded one, cycles included, and the model's. All games of both matches are distinct.
+- **Colossus's half again**: 20 games of match 1, 712 replies, and all 17,461 replies of match 2: the same moves and cycles.
+
+Not on a real C64; the cycles of the screen are counted for neither side. An Elo difference to Colossus is no rating.
+
+Files, not in the repository, under `core/build/delivered/`: `match1/`, `match2/`, `trial1/`, `trial1b/`, `trial2/` with `games.pgn` and `result.json`, `image/`, and `checks/` with what the checks printed.
+
+    python3 core/match/run_match.py asm:IMAGE:201000000:uneven:0.977 colossus:strongest --openings core/match/openings_delivered.txt --offset 285 --count 100 --workers 18 --out DIR
+    python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.934 colossus --openings core/match/openings_delivered.txt --offset 0 --count 200 --workers 18 --out DIR

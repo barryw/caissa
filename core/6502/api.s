@@ -88,7 +88,8 @@
 ;   X, Y = the time in jiffies, low and high byte, wherever that began: wanted only if JIFFIES is set.
 ;
 ; No other call uses the callback, and the 50,000 cycles do not hold for them. The longest times measured, which
-; nobody has proved to be the longest there are; interrupts come on top:
+; nobody has proved to be the longest there are; interrupts come on top. Those of init, set_board and set_fen are
+; the most measured before the last change of the image, plus the change measured:
 ;   legal, state   56,662   166 legal moves, in a position that no game is likely to reach; 23,321 in crowded
 ;                           ones made by chance
 ;   make           33,626

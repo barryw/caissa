@@ -30,7 +30,9 @@
 #define CURSOR_COLUMN (*(volatile uint8_t *)0xD3)
 #define IRQ      (*(volatile uint16_t *)0x0314)
 /* The low byte of the vector at $0318, by which RESTORE goes. The KERNAL (901227-03) has it at $FE47, and at $FEC1 an RTI.
- * Only this byte is written: between two writes RESTORE would jump to a mixed address. */
+ * Only this byte is written: between two writes RESTORE would jump to a mixed address. That is right only while the vector
+ * holds the KERNAL's own address: if a cartridge, fastloader or monitor has moved it, set both bytes, best while nothing
+ * can cause an NMI. */
 #define NMI_LOW  (*(volatile uint8_t *)0x0318)
 #define RTI_LOW  0xC1
 

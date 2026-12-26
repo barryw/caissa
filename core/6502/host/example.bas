@@ -6,6 +6,7 @@
 60 sys b:rem init
 70 poke p+8,100:rem at most 100 nodes
 75 poke 792,193:rem run/stop+restore must not leave the core half-way
+76 rem only if 792/793 hold the kernal's 71/254; if a cartridge moved them, set both
 80 sys b+21:rem search
 85 poke 792,71:rem as it was
 90 if peek(p)<>0 then print"status"peek(p):end
