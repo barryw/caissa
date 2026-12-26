@@ -265,12 +265,12 @@ class Vice:
         return Look(self.memory(bank + (vic[0x18] >> 4) * 0x400, 1000), self.memory(0xD800, 1000), vic)
 
     def tap(self, *names: str, hold: float = HOLD) -> None:
-        """Presses the keys together, by their X names, for that many seconds, and waits as long."""
+        """Presses the keys, by their X names, and lets them go in reverse, with that many seconds after each.
+        Not F2 or F4: VICE adds the SHIFT, and on a busy machine it came too late once, so F2 was F1."""
         self.run()
         codes = [self.x.XKeysymToKeycode(self.display, self.x.XStringToKeysym(n.encode())) for n in names]
-        for down, order in ((1, codes), (0, codes[::-1])):
-            for code in order:
-                self.test.XTestFakeKeyEvent(self.display, code, down, 0)
+        for code, down in [(code, 1) for code in codes] + [(code, 0) for code in codes[::-1]]:
+            self.test.XTestFakeKeyEvent(self.display, code, down, 0)
             self.x.XSync(self.display, 0)
             time.sleep(hold)
 
@@ -305,20 +305,27 @@ class QuirkafleegGame:
         self.retypes = 0                        # moves of ours that had to be typed again
         self._pending: str | None = None
         self._colour: chess.Color | None = None  # its side, once it plays
-        self.vice = vice()
-        try:
-            self._set_up()
-            shown = chess.Board()
-            self.vice.warp(False)               # entering must not eat up its clock
-            for move in self.board.move_stack:
-                shown.push(move)
-                self._type(move, shown)
-                self._wait("our move", lambda look, board=shown.board_fen(): self.pieces.read(look) == board)
-            self.vice.warp(True)
-            self.vice.rest()
-        except BaseException:
-            self.close()
-            raise
+        for attempt in range(3):            # nothing has been played yet: a fault here is the driver's
+            self.vice = vice()
+            try:
+                self._set_up()
+                self._enter_opening()
+                break
+            except BaseException as fault:
+                self.close()
+                if attempt == 2 or not isinstance(fault, (QuirkafleegFault, OSError)):
+                    raise
+                self.log.append(f"set up again: {fault}")
+
+    def _enter_opening(self) -> None:
+        shown = chess.Board()
+        self.vice.warp(False)               # entering must not eat up its clock
+        for move in self.board.move_stack:
+            shown.push(move)
+            self._type(move, shown)
+            self._wait("our move", lambda look: self.pieces.read(look) == shown.board_fen())
+        self.vice.warp(True)
+        self.vice.rest()
 
     def _fail(self, what: str, look: Look | None = None) -> None:
         raise QuirkafleegFault(f"{what}, ply {self.board.ply()}, {self.board.fen()}\n{look or self.vice.look()}")
@@ -346,10 +353,10 @@ class QuirkafleegGame:
     def _set_up(self) -> None:
         self._wait("the program", lambda look: look.panel(STATUS) == "YOUR MOVE", 60)
         self.pieces = Pieces(self.vice.look())
-        self._press("the book off", lambda look: look.panel(BOOK) == "Book off", "F2")
+        self._press("the book off", lambda look: look.panel(BOOK) == "Book off", "Shift_L", "F1")
         self._press("sound off", lambda look: look.panel(SWITCHES) in ("Sound off", "Pond+snd off"), "m")
         self._press("pondering off", lambda look: look.panel(SWITCHES) == "Pond+snd off", "p")
-        self._press("the screen off", lambda look: look.vic[0x20] & 15 == BLUE, "F4")
+        self._press("the screen off", lambda look: look.vic[0x20] & 15 == BLUE, "Shift_L", "F3")
         self._press("the level", lambda look: look.panel(LEVEL) == self.level, "F5")
         self._press("set-up mode", lambda look: look.panel(STATUS).startswith("SETUP"), "s")
         self._press("the end of set-up", lambda look: look.panel(STATUS) == "YOUR MOVE", "Return")

@@ -4,6 +4,7 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import chess
 import pytest
@@ -42,7 +43,8 @@ class FakeVice:
         self.keys.append("+".join(names))
         if len(self.keys) in self.lose:
             return
-        name = names[-1]
+        # F2 alone was seen as F1 once, on a busy machine: SHIFT, which VICE adds, came too late.
+        name = {"Shift_L+F1": "F2", "Shift_L+F3": "F4", "F2": "F1", "F4": "F3"}.get("+".join(names), names[-1])
         if self.asked:
             self.promote(name)
         elif self.setup:
@@ -171,12 +173,26 @@ def test_every_setting_is_made_and_seen():
     assert g.vice.warps == [False, True]            # the opening at the speed of a C64
 
 
-@pytest.mark.parametrize("key", ["F2", "p", "m", "F4", "F5"])
+@pytest.mark.parametrize("key", ["Shift_L+F1", "p", "m", "Shift_L+F3", "F5"])
 def test_a_setting_that_cannot_be_made_is_a_fault(key, monkeypatch):
     tap = FakeVice.tap
-    monkeypatch.setattr(FakeVice, "tap", lambda self, *names, hold=0: names == (key,) or tap(self, *names))
+    monkeypatch.setattr(FakeVice, "tap", lambda self, *names, hold=0: "+".join(names) == key or tap(self, *names))
     with pytest.raises(QuirkafleegFault, match="cannot set"):
         game(level="tournament")
+
+
+def test_a_fault_before_the_game_begins_starts_again_and_is_logged():
+    made = []
+
+    class Once(FakeVice):
+        def __init__(self):
+            super().__init__()
+            made.append(self)
+            if len(made) == 1:
+                self.board.push_uci("b2b3")
+    g = QuirkafleegGame(["e2e4"], vice=Once)
+    assert len(made) == 2 and made[0].closed and not made[1].closed
+    assert [line.split(",")[0] for line in g.log] == ["set up again: this is not the board of a new game\n" + str(made[0].look()).split(",")[0]]
 
 
 def test_it_plays_either_side_after_the_opening():
@@ -305,6 +321,17 @@ def monitor():
     yield vice, other
     vice.socket.close()
     other.close()
+
+
+def test_shift_is_down_before_its_key_and_after_it(monitor, monkeypatch):
+    vice, done = monitor[0], []
+    vice.display = 1
+    vice.x = SimpleNamespace(XStringToKeysym=lambda name: name, XKeysymToKeycode=lambda display, name: name.decode(),
+                             XSync=lambda *_: done.append("sync"))
+    vice.test = SimpleNamespace(XTestFakeKeyEvent=lambda display, code, down, delay: done.append((code, down)))
+    monkeypatch.setattr(quirkafleeg.time, "sleep", lambda seconds: done.append(seconds))
+    vice.tap("Shift_L", "F1", hold=2)
+    assert done == [("Shift_L", 1), "sync", 2, ("F1", 1), "sync", 2, ("F1", 0), "sync", 2, ("Shift_L", 0), "sync", 2]
 
 
 START = (b"#1 (Stop on store d011)   34/$022,  15/$0f\n.C:abde  8D 11 D0    STA $D011      - A:0B X:00 Y:06 "
