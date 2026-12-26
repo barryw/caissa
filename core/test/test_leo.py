@@ -273,6 +273,27 @@ def test_a_lost_key_is_counted():
     assert game("e2e4", lose=(keys + 2,)).retypes == 1
 
 
+def test_a_return_that_shows_late_is_not_typed_again():
+    """The board is looked at 20 times after RETURN; here the move stands on it at the 21st."""
+    class Slow(FakeVice):
+        waiting = 0
+
+        def tap(self, *names, hold=0):
+            if names == ("Return",) and not self.board.move_stack:
+                self.waiting = 21
+            else:
+                super().tap(*names, hold=hold)
+
+        def look(self):
+            if self.waiting:
+                self.waiting -= 1
+                if not self.waiting:
+                    super().tap("Return")
+            return super().look()
+    g = LeoGame(["e2e4", "e7e5"], vice=Slow)
+    assert g.vice.board.fen() == g.board.fen() and g.vice.keys.count("Return") == 2
+
+
 def test_a_move_that_its_board_does_not_have_is_a_fault():
     def spoil(self):
         self.board.set_piece_at(chess.A3, chess.Piece.from_symbol("Q"))

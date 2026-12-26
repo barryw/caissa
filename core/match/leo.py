@@ -176,6 +176,8 @@ class LeoGame(ProgramGame):
         name = move.uci()
         for attempt in range(8):
             hold = self.hold * (1 + attempt)
+            if attempt and self.pieces.read(self.vice.look()) == after.board_fen():
+                return                  # it was accepted, only late
             for key in name:
                 self.vice.tap(key, hold=hold)
             if self._sees(lambda look: look.line == name + "_"):
