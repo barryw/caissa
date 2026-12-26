@@ -270,6 +270,7 @@ class ChessXLGame(ProgramGame):
 
     def reply(self) -> tuple[chess.Move, int]:
         """Its move (also pushed on self.board) and the cycles it thought."""
+        before = self.retypes
         if self._hand_over() and not self._begun(self.vice.look()):     # as it does after _edit()
             self._start()
         self.depth, self.dark = 0, False
@@ -283,6 +284,7 @@ class ChessXLGame(ProgramGame):
             self._fail("its screen was not dark", look)
         move, look = self._their_move(lambda look: look.status == "YOUR MOVE" or look.status.startswith(OVER))
         self.log.append(f"move {move.uci()} cycles {cycles} depth {self.depth}" + " book" * book
+                        + f" typed again {self.retypes - before}" * (self.retypes > before)
                         + ("" if look.status == "YOUR MOVE" else f" says {look.status}"))
         self._agree(move, look)
         self.vice.rest()

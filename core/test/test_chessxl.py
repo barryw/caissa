@@ -334,6 +334,16 @@ def test_a_lost_key_is_counted():
     assert all(game("e2e4", lose=(keys + n,)).retypes == 1 for n in (1, 2, 3, 4))
 
 
+def test_a_key_that_was_typed_again_is_told_with_its_next_search():
+    """One key too many would make it move at once, so such a search has to be found again."""
+    g = game("e2e4 e7e5", "g1f3 f1c4", lose=(len(game("e2e4 e7e5").vice.keys) + 2,))
+    g.reply()
+    g.push("b8c6")
+    g.reply()
+    assert g.log == [f"move {move} cycles {12 * SECOND + 100} depth 4{more}" for move, more in
+                     (("g1f3", ""), ("f1c4", " typed again 1"))]
+
+
 def test_a_move_of_its_book_is_told():
     g = game("e2e4 e7e5", "g1f3 f1c4", book=("g1f3",))
     g.reply()
