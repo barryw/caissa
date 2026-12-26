@@ -4,7 +4,7 @@ Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpred
 model:BINARY:NODES[:option=value,...] |
 asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]] | stockfish:ELO[:SECONDS+INCREMENT] |
 stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament |
-leo:15 | leo:tournament
+leo:15 | leo:tournament | chesscard:SECONDS[:BROM[:credit]]
 """
 from __future__ import annotations
 
@@ -443,4 +443,7 @@ def make_engine(spec: str) -> Engine:
         return StockfishEngine(strength, float(seconds), float(increment))
     if kind in ("quirkafleeg", "leo"):
         return ProgramEngine(kind, rest)
+    if kind == "chesscard":
+        from chesscard import ChesscardEngine       # it needs the classes above
+        return ChesscardEngine(*rest.split(":"))
     raise ValueError(f"unknown engine spec {spec!r}")

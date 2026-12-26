@@ -14,6 +14,8 @@
 #   - optional: the C64 character ROM, chargen-901225-01.bin of VICE, looked for in
 #     ~/Git/vice-macos/vice/data/C64/ or at FC_CHARGEN=/path/to/file. It only draws the
 #     pieces: moves and cycle counts were the same without it.
+# - To run The Final ChessCard: CHESSCARD_ROMS=/path/to/directory with its program ROMs (32 KB files, known by
+#   their SHA-1, see match/chesscard.py). Without it the tests that play it are skipped.
 # - Stockfish, to make openings (match/make_openings.py) and for matches against `stockfish:ELO`;
 #   without it one test is skipped.
 PY ?= python3
@@ -195,7 +197,7 @@ endif
 # test and test-san run every C test with the default and test_eval with the others,
 # whatever EVAL is, side by side. c-test runs every C test with EVAL.
 OTHERS := $(filter-out $(DEFAULT),seed hand net8 net16 curve)
-SHARED := $(FC) build/keycolossus build/hash_keys.h       # made first, or both would make them
+SHARED := $(FC) build/keycolossus build/chesscard build/hash_keys.h       # made first, or both would make them
 
 .PHONY: build default-model test test-san c-test c-test-san
 build: $(FC) $(B)/model $(C_TESTS)
@@ -212,6 +214,11 @@ $(FC): ../tools/fastcolossus/fastcolossus.c ../tools/fast6502_bridge/cpu6502.c
 build/keycolossus: match/keycolossus.c ../tools/fastcolossus/fastcolossus.c ../tools/fast6502_bridge/cpu6502.c
 	@mkdir -p build
 	$(CC) -O2 -I ../tools/fast6502_bridge $< ../tools/fast6502_bridge/cpu6502.c -o $@
+
+# The Final ChessCard; its ROM is looked for in CHESSCARD_ROMS, see match/chesscard.py.
+build/chesscard: match/chesscard.c match/g65sc02.h
+	@mkdir -p build
+	$(CC) -O2 -std=c99 -Wall -Wextra $< -o $@
 
 build/gen_hash: model/gen_hash.c
 	@mkdir -p build

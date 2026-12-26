@@ -17,7 +17,7 @@ SETS = {"openings_tune.txt": 400, "openings_final.txt": 600, "openings_selfplay.
         "openings_rating.txt": 820, "openings_uneven.txt": 1300,
         "openings_levels.txt": 320, "openings_tournament.txt": 240,
         "openings_delivered.txt": 400, "openings_quirkafleeg.txt": 700,
-        "openings_leo.txt": 720}
+        "openings_leo.txt": 720, "openings_chesscard.txt": 760}
 
 
 @cache
@@ -44,6 +44,10 @@ def test_count_and_length(name, count):
 @pytest.mark.parametrize("name", SETS)
 def test_game_still_open(name):
     assert not any(b.is_check() or b.is_game_over() for b in finals(name))
+
+
+def test_no_set_is_left_out_here():
+    assert set(SETS) == {path.name for path in MATCH.glob("openings_*.txt")}
 
 
 def test_final_positions_are_distinct_within_and_between_sets():
