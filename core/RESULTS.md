@@ -2944,7 +2944,31 @@ What belongs beside the number:
 - **The times are not equal.** The core has 3 minutes a move of a C64, Stockfish 120 s + 1 s a game, about 3 s a move of a modern machine, because its levels were measured at that clock. It is a rating on their scale, not a match at equal time.
 - **The scale has its own doubt**, in none of these intervals: 25 to 26 for each level, and +- 100 to the CCRL Blitz list by its makers' word. It was measured with the Stockfish of January 2023; that the levels are worth the same in version 19 was not checked by us, and nothing was found about it.
 - The scale fits the core badly at both times: in each the core loses fewer points against the higher level than it should.
-- `beast` gives Stockfish more nodes in its time than a slower machine would, which can only have made it stronger here.
+- `beast` gives Stockfish more nodes in its time than a slower machine would. Ten times the time was worth about +53 to it (+8 to +99), so on a slower machine these numbers would rather come out higher.
 - It is no FIDE rating and no rating among people.
 
     python3 core/match/rating.py core/build/rating/lev-t1 core/build/rating/lev-t2
+
+## 2026-12-26: Colossus against whole levels: about 1530; the core is about 300 above it at 14M cycles a move
+
+By the rules of "the finished core against whole levels of Stockfish". `colossus` at its default level, 10 s a move, no book, each match once, on `beast`, 26 and 24 minutes, 100 distinct games each, valid by the same rules, no opening replaced.
+
+| | W | D | L | Score | 95%, by pairs | As White | As Black | From this level alone |
+|---|---|---|---|---|---|---|---|---|
+| level 1 (1467.6) | 53 | 2 | 45 | 54.0% | 44.7% to 63.3% | 28-0-22 | 25-2-23 | 1495 (1430 to 1562) |
+| level 0 (1320.1) | 79 | 5 | 16 | 81.5% | 74.0% to 89.0% | 42-4-4 | 37-1-12 | 1578 (1502 to 1684) |
+
+**Colossus: about 1530 (1528, 95% 1479 to 1578); the levels agree (p = 0.12).** It used 15.1M and 14.9M cycles a move in the mean, at most 205M. Stockfish had 1,365 and 1,350 nodes/ms and was never late. 193 of the 200 games ended by mate, 2 at 300 half-moves, 4 by threefold, 1 by fifty moves.
+
+| The core against Colossus, over Stockfish's levels | Core | Difference | 95% | This means a score of |
+|---|---|---|---|---|
+| **core at 14M cycles a move** | 1835 | **307** | 247 to 367 | 85.4% (80.6% to 89.2%) |
+| core at 3 minutes a move, Colossus still at 10 s: not at equal time | 2252 | 723 | 659 to 787 | 98.5% |
+
+The core's levels disagree in both rows, so these intervals understate the doubt too.
+
+**Beside the direct matches**: at equal time by total cycles the core had 93.6% (91.4% to 95.9%), about +466, against Colossus at its default level, and 92.75%, about +443, against it at its strongest. Those were an older image, some 90 to 100 weaker than this one and without uneven time; this image has played no counted match against Colossus. So the way over Stockfish again gives a smaller distance than the direct games. Differences do not add up exactly over a third engine, and the scale does not fit the core. For who beats whom the direct matches are the better evidence.
+
+Files of the six counted matches and the two trials, not in the repository: `core/build/rating/lev-*`, each with `games.pgn` and `result.json`, beside them log, load and times; `play-levels.sh`, `queue-levels.sh`, `queue-tournament.sh`, `levels.py`; the plumbing games `same-sob`. All 1,000 counted games are distinct.
+
+    python3 core/match/rating.py core/build/rating/lev-col-1 core/build/rating/lev-col-0
