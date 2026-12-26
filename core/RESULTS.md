@@ -3300,3 +3300,12 @@ The margin is 5% and not 3%: against Quirkafleeg k changed from one trial to the
     python3 core/match/run_match.py asm:IMAGE:177344640:uneven:SHARE:clock:40/7200+20/3600 leo:tournament --openings core/match/openings_leo.txt --offset 215 --count 100 --workers 18 --play-on --out DIR
 
 **The first trial at the tournament level, without a clock for the core, does not count for SHARE and is reported here** (openings 674 to 685, SHARE 0.897): +13 =2 -5 in the 10 openings that were finished, m 165,573,171, X 173,943,192, k 1.0612. The runner made it void, as two openings (681, 683) were replaced. The fault was our driver's: from 100 minutes on LEO's clock shows other characters than digits, and the driver read a wrong time from that, or none, which it called a fault. It is mended (`b7e1e65`); the clock on the screen is only recorded and was never used for anything. Both openings were begun again with the mended driver, 681 +1 =1 -0 and 683 +2 =0 -0. By the clock, our core would have overstepped in 3 of these 24 games, LEO in none (least left at a control: 189.7 s).
+
+**Trials at the tournament level with the clock on, and SHARE for match B** (before any counted game of it; no crash, illegal move, fault or replaced opening):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | LEO's, X | k = m / (s x X) | Least left at a control: core, LEO | Oversteps |
+|---|---|---|---|---|---|---|---|
+| 686 to 697 | 0.897 | +16 =2 -6 | 166,344,641 | 173,042,538 | 1.0717 | 7.7 s, 189.6 s | none |
+| 325 to 336 | 0.886 | +17 =1 -6 | 161,301,223 | 172,643,894 | 1.0545 | 0.1 s, 189.1 s | none |
+
+0.95 / 1.0631 = 0.8936. **So match B is played with SHARE 0.893, U = 158,368,764 at most, on the clock 40/7200+20/3600.** That a control is reached with 0.1 s left is the rule at work: the last move before it may take all that there is. Expected duration, from the trials: 6 to 8 hours with 18 workers.
