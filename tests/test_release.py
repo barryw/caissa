@@ -57,8 +57,10 @@ def release(tree):
 @pytest.fixture(scope="module")
 def released(tmp_path_factory):
     """The archive, and unpacked too."""
-    if (found := make(ROOT, "build/6502/chess.prg")).returncode:
-        pytest.skip(found.stderr.strip())
+    made = make(ROOT, "build/6502/chess.prg")
+    if "is part of the llvm-mos SDK" in made.stderr:
+        pytest.skip(made.stderr.strip())
+    assert made.returncode == 0, made.stdout + made.stderr
     tree = tmp_path_factory.mktemp("release") / "a tree"
     release(tree)
     with tarfile.open(tree / "build/release" / ARCHIVES[0]) as archive:
