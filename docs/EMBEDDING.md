@@ -42,6 +42,21 @@ All of it must be RAM that the processor sees during a call: not under BASIC, KE
 | `$2D` | length of the image, 2 bytes |
 | `$3D` | address of the board, 2 bytes: the piece on a square is the byte at board + square, numbered as in `set_board`. It is right between calls and in every event but the tick |
 
+The version of the engine is not in the header, which has no room for it, but in the last three bytes of the image without its book, at `$5FFD`: major, minor and patch, 1, 0 and 0 for 1.0.0. It changes with every release, the version of the interface only when a program for the old one would no longer work. The include files have the place as `CAISSA_VERSION`, or `caissa_version`, and what they came with as `CAISSA_VERSION_MAJOR`, `_MINOR` and `_PATCH`.
+
+## A release
+
+`make release` makes `build/release/caissa-VERSION.tar.gz` and `.zip`, with all that a program needs, so that nobody has to build the engine:
+
+| | |
+|---|---|
+| `engine/` | `core.bin` for the default addresses, its symbols, and `caissa.rel` |
+| `engine-with-book/` | the same with the opening book; the table of this `core.bin` is at `$C000` |
+| `place.py`, `place.bin` | [put `caissa.rel` where you want it](#placing-the-engine-when-it-is-loaded) |
+| `include/` | the interface for C, ACME, KickAssembler and ca65 |
+| `chess.prg` | the game of chess |
+| `caissa.d64` | a disk with the game, both engines, both `caissa.rel` and `place.bin`, each with a load address: `$2000`, and `$C000` for `place`. Only if `c1541` was there |
+
 ## A game with a user interface
 
 Your program calls **commands**, and the core calls one routine of yours, the **hook**, whenever something has happened. Three rules:

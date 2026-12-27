@@ -24,8 +24,9 @@ SECTIONS
     .eval BASE + CODE_LIMIT : { *(.eval) }
     eval_end = .;
     /* What a user interface plugs into. It is behind all that plays, which so lies where it did without it. Filled up,
-     * so that the length in the header, by which the placers go, is that of the room to grow, too. */
-    .game BASE + CODE_LIMIT + EVAL_LIMIT : { *(.game) game_end = .; . += MAX(BASE + CODE_LIMIT + EVAL_LIMIT + GAME_LIMIT, .) - .; }
+     * so that the length in the header, by which the placers go, is that of the room to grow, too.
+     * The last three bytes are the version, for the header has no room for it. */
+    .game BASE + CODE_LIMIT + EVAL_LIMIT : { *(.game) game_end = .; . += MAX(BASE + CODE_LIMIT + EVAL_LIMIT + GAME_LIMIT - 3, .) - .; *(.version) }
     .book BASE + CODE_LIMIT + EVAL_LIMIT + GAME_LIMIT : { *(.book) }
     load_end = .;
     /DISCARD/ : { *(.comment) }
@@ -36,7 +37,7 @@ ASSERT(TT_KB == 0 || TT_KB == 2 || TT_KB == 4, "TT_KB must be 0, 2 or 4")
 ASSERT(BOOK == 0 || BOOK == 1, "BOOK must be 0 or 1")
 ASSERT(text_end <= tables_start && code_end - BASE <= CODE_LIMIT, "code and fixed tables exceed 14336 bytes")
 ASSERT(eval_end - (BASE + CODE_LIMIT) <= EVAL_LIMIT, "evaluation data exceeds 8192 bytes")
-ASSERT(game_end - (BASE + CODE_LIMIT + EVAL_LIMIT) <= GAME_LIMIT, "the interface for a game exceeds 2048 bytes")
+ASSERT(game_end - (BASE + CODE_LIMIT + EVAL_LIMIT) <= GAME_LIMIT - 3, "the interface for a game exceeds 2045 bytes")
 ASSERT(BOOK == 0 || SIZEOF(.book) <= BOOK_LIMIT, "the book exceeds 2048 bytes")
 
 /* The BASIC ROM, then the I/O and the KERNAL ROM. With ROMS=0 the host has them switched out while a call runs, but

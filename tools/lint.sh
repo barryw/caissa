@@ -12,7 +12,7 @@ LAYOUT='^(README\.md|LICENSE|CHANGELOG\.md|VERSION|Makefile|\.woodpecker\.yml|\.
 ^examples/([^/]+\.(c|bas)|chess/[^/]+\.c)$
 ^tests/[^/]+\.(py|c|h|txt|json)$
 ^tests/sim6502/[^/]+$
-^tools/(lint\.sh|place\.(py|s)|headers\.py|coverage_report\.py|relocatable\.py|(match|train)/[^/]+\.(py|c|h))$
+^tools/(lint\.sh|place\.(py|s)|headers\.py|coverage_report\.py|release\.py|relocatable\.py|(match|train)/[^/]+\.(py|c|h))$
 ^tools/match/openings/[^/]+\.txt$
 ^docs/([^/]+\.md|chess\.png|superpowers/.+)$'
 

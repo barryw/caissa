@@ -76,6 +76,14 @@ enum {
     CAISSA_FLAG_FELL = 9            /* the time is lost */
 };
 
+/* Places in the image, from CAISSA_BASE on: the version of the engine, a byte each for major, minor and patch. */
+#define CAISSA_VERSION 0x5FFD
+
+/* The version that this header came with. What caissa_is_loaded looks at is that of the interface. */
+#define CAISSA_VERSION_MAJOR 1
+#define CAISSA_VERSION_MINOR 0
+#define CAISSA_VERSION_PATCH 0
+
 /* The events: the hook gets one in A. A later version may have more; do nothing for one that you do not know. */
 enum {
     CAISSA_EVENT_TICK = 0,          /* a search or caissa_back runs: return A = 0 to go on, X and Y the time */

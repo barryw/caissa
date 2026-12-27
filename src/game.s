@@ -45,6 +45,11 @@
         .set its_from, scratch+1
         .set its_to, scratch+2
 
+; The version of the engine, from the file VERSION, for a host to read. That of the interface is in the header, in api.s.
+        .section .version,"a"
+version:
+        .byte VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH
+
         .section .game,"ax"
         .globl game, game_memory, game_memory_end, tick, only_tick
 

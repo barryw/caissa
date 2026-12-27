@@ -21,7 +21,8 @@ def built(tmp_path_factory):
     tree = tmp_path_factory.mktemp("counting") / "tree"
     for folder in ("src", "model", "tools"):
         shutil.copytree(ROOT / folder, tree / folder, ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy2(ROOT / "Makefile", tree)
+    for name in ("Makefile", "VERSION"):
+        shutil.copy2(ROOT / name, tree)
     (tree / "where.mk").write_text("where:\n\t@echo '$(MOS)'\n")
     report.mark(tree / "src")
     environment = {**os.environ, "CFLAGS": "-O1 -DCOVERAGE"}

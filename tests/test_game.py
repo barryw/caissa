@@ -1379,7 +1379,7 @@ LAYOUT = {"USE_BOOK": None, "ROOK": None, "BISHOP": None, "KNIGHT": None, "CHECK
           "B": "BISHOP", "R": "ROOK", "Q": "QUEEN", "K": "KING", "WHY_DEPTH": "DEPTH_REACHED", "WHY_NODES": "NODES_SEARCHED",
           "WHY_TIME": "TIME_UP", "WHY_MOVE_NOW": "MOVE_NOW", "WHY_BOOK": "FROM_BOOK", "WHY_CANCEL": "CANCELLED",
           "EVENT_MOVE": "MOVED", "EVENT_UNMOVE": "UNMOVED", "EVENT_POSITION": "POSITION_SET", "init": "init", "make": "make_move",
-          "take_back": "replay", "legal": "state"}
+          "take_back": "replay", "legal": "state", "version": "version"}
 
 
 def test_the_header_has_the_numbers_of_the_core(image):
@@ -1388,7 +1388,7 @@ def test_the_header_has_the_numbers_of_the_core(image):
     count = 0
     for name, value, address in headers.names(HEADER.read_text()):
         name = name.partition("_")[2]
-        if address and not 0x40 <= value < 0x80:
+        if address and name != "version" and not 0x40 <= value < 0x80:
             assert data[value] == 0x4C
             assert int.from_bytes(data[value + 1:value + 3], "little") == names[LAYOUT.get(name, name)], name
         else:
@@ -1397,7 +1397,7 @@ def test_the_header_has_the_numbers_of_the_core(image):
                 continue
             assert value == names[layout] - address * names["image_start"], name
         count += 1
-    assert count == 110
+    assert count == 114
 
 
 SOURCE = """

@@ -1,10 +1,12 @@
-# Builds and tests on every push to main and every pull request. Each step calls a target of the Makefile, so a
-# failure here can be had again at home with the same words. Colossus and the other opponents are not in the
-# repository: their tests are skipped here.
+# Builds and tests on every push to main, every pull request and every tag v*, which makes a release too. Each step calls
+# a target of the Makefile, so a failure here can be had again at home with the same words. Colossus and the other
+# opponents are not in the repository: their tests are skipped here.
 when:
   - event: push
     branch: main
   - event: pull_request
+  - event: tag
+    ref: refs/tags/v*
 
 labels:
   platform: linux/amd64
@@ -29,7 +31,7 @@ steps:
     image: *image
     environment:
       # The delivered image. Who changes the engine on purpose changes this line too.
-      IMAGE_SHA256: 9e8d888f75317dd26f3d53a7571e8d6b64bc7cc1bd07efd53f7a8f9aebb9b3a8
+      IMAGE_SHA256: 3f2dedbad36d4b3f1bf94cf146b056b4b8df0823a853477feb7d986b5bd80419
     commands:
       - make -j4 all sim6502-suites PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
       - echo "$IMAGE_SHA256  build/6502/core.bin" | sha256sum -c
@@ -60,5 +62,19 @@ steps:
       - make lint
       # Everything is built and tested by now, in a fresh clone.
       - |
-        written=$(git status --porcelain --ignored | grep -vx '!! build/' || true)
+        # The slow tests ran in the copy that `make coverage` made.
+        written=$(for tree in . build/coverage/tree; do
+          git --git-dir=.git --work-tree=$tree status --porcelain --ignored | grep -vx '!! build/' | sed "s|^|$tree: |"
+        done)
         test -z "$written" || { echo "written outside build/:"; echo "$written"; exit 1; }
+
+  # The archives of a release, without the disk, for there is no c1541 here. They are built and not published: that takes
+  # a secret, which this repository does not have.
+  - name: release
+    image: *image
+    when:
+      - event: tag
+    commands:
+      - |
+        test "$CI_COMMIT_TAG" = "v$(cat VERSION)" || { echo "the tag is $CI_COMMIT_TAG, VERSION says $(cat VERSION)"; exit 1; }
+      - make release PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
