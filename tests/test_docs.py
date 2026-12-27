@@ -167,6 +167,7 @@ def facts():
     searches, = one(r": (\d+) searches each, and move, score, positions, depth and cycles were the same in all")
     games, = one(r"no measurable gain or loss, .*?, ([\d,]+) games")
     inputs, units = one(r"Inputs: (\d+) per side", network)[0], one(r"Hidden layer: (\d+) units per side", network)[0]
+    credit, = one(r"\*\*Not the product's level 244\*\*: with the credit the C64 would have asked for about (\d+) s a move")
     commands = len(re.findall(r"^\| `\$58[0-9A-F]{2}` \|", api, re.M))
     bare = len(re.findall(r"^\| `\$[01][0-9A-F]` \| `\w+` \|", api, re.M))
     events = len(re.findall(r"^    CAISSA_EVENT_\w+ = \d+", header, re.M))
@@ -190,7 +191,15 @@ def facts():
         "`$0801` to `$1FFF` and `$C000` to `$CFFF`", "2 KB or none is possible", "an NMOS 6502, 6510 or 8500",
         f"The engine of version {VERSION} comes out", f"Its SHA-256 is `{sha}`",
         f"less than {floor['instructions']}% of", f"less than {floor['branch ways']}% of",
-        f"/llvm-mos-sdk/releases/download/{one(r'llvm-mos-sdk/releases/download/(v[0-9.]+)/', pipeline)[0]}/", "Until commit e9ced46 ", "the 95% interval"]
+        f"/llvm-mos-sdk/releases/download/{one(r'llvm-mos-sdk/releases/download/(v[0-9.]+)/', pipeline)[0]}/", "Until commit e9ced46 ", "the 95% interval",
+        # What must stand beside the scores.
+        "**This is not a FIDE rating.** Caïssa has played programs, not rated people.", "**Nothing was played on a real C64.**",
+        "at about five times the C64's clock rate. Its time credit gives it more time still",
+        "The two equal matches are without that credit.",
+        f"With it, as the card is sold, level 244 would have taken about {credit} s a move, so 86.75% is no result against that level as sold.",
+        "the times are equal with Caïssa's screen off", "**The clock was kept outside the engine.**",
+        "**Caïssa had no opening book and did not think on the opponent's time.**", "we switched that off, so these are not the settings they start with",
+        "ahead by a rook for ten half-moves won", "Nine more calls are for a program"]
 
 
 def test_the_scores_of_the_readme_are_those_of_the_results():
@@ -211,7 +220,7 @@ def test_the_scores_of_the_readme_are_those_of_the_results():
             assert number in text or number in "15" and card, (opponent, number)
         assert ("UNEQUAL" in text) == ("with its time credit" in opponent), opponent
         assert ("strongest" in text) == ("strongest" in opponent) and ("tournament level" in text) == ("tournament level" in opponent)
-        assert ("16 MB REU" in text) == ("16 MB REU" in opponent)
+        assert ("16 MB REU" in text) == ("16 MB REU, Caïssa without" in opponent)
     left_out, = set(range(13)) - set(used)
     assert "**the core without a clock**" in ours[left_out][0] and "one more against Quirkafleeg, in which Caïssa had no clock" in readme
 

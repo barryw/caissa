@@ -47,9 +47,9 @@ Caïssa played long matches against other chess programs for the C64. The score 
 Please read the scores with this beside them:
 
 - **Nothing was played on a real C64.** The programs ran in simulators that count cycles and in the emulator [VICE](https://vice-emu.sourceforge.io). Seconds are for Caïssa with the screen off; with it on it needs 7 to 9% more. LEO cannot switch its screen off, which takes about 5.5% of its cycles, and they count.
-- **The hardware is not always the same.** The Final ChessCard has a 65SC02 of its own, at about five times the C64's clock rate. Its time credit gives it more time still, and with it the match is at its closest. The two equal matches are without that credit.
+- **The hardware is not always the same.** The Final ChessCard has a 65SC02 of its own, at about five times the C64's clock rate. Its time credit gives it more time still, and with it the match is at its closest. The two equal matches are without that credit. With it, as the card is sold, level 244 would have taken about 642 s a move, so 86.75% is no result against that level as sold. And the times are equal with Caïssa's screen off; with it on, Caïssa would need as much as the card or more.
 - **The clock was kept outside the engine.** The match program spent Caïssa's time unevenly, more on hard moves. The engine does not do that by itself, and the game below does not do it either.
-- **Caïssa had no opening book and did not think on the opponent's time.** Nor did the opponents use either, but for Colossus at its strongest, which had both.
+- **Caïssa had no opening book and did not think on the opponent's time.** Nor did the opponents, but for Colossus at its strongest, which did both. Quirkafleeg, the card and Colossus at its default level can do both, too, but we switched that off, so these are not the settings they start with. Chess XL's book cannot be switched off, but the openings leave it.
 - **Colossus's games were not all played out.** There a side that was ahead by a rook for ten half-moves won.
 - **The matches were played before version 1.0.0**, by an engine with the same search, byte for byte. Both gave the same answers in 600 searches of each. No match was played again.
 
@@ -57,7 +57,7 @@ Please read the scores with this beside them:
 
 ## Play it
 
-The archive of a [release](https://github.com/barryw/caissa/releases) has everything built. `caissa.d64` is a disk for the C64: type `LOAD"CHESS",8`, and then `RUN`. It was tried in the emulator VICE, not yet on a real C64.
+The archive of a [release](https://github.com/barryw/caissa/releases) has everything built, or make it yourself with `make release`. `caissa.d64` is a disk for the C64: type `LOAD"CHESS",8`, and then `RUN`. It was tried in the emulator VICE, not yet on a real C64.
 
 To start the game in [VICE](https://vice-emu.sourceforge.io), in the directory of the archive:
 
@@ -99,7 +99,7 @@ You need git, make, a C compiler, Python 3 and the [llvm-mos SDK](https://github
 | System | What to install |
 |---|---|
 | macOS, with [Homebrew](https://brew.sh) | `xcode-select --install` and `brew install vice acme cc65` |
-| Debian and Ubuntu | `sudo apt install build-essential git curl python3-venv acme cc65`. VICE is in Debian's `contrib`, without the ROMs of the C64, which it needs |
+| Debian and Ubuntu | `sudo apt install build-essential git curl python3-venv acme cc65`. VICE is in Debian's `contrib` and Ubuntu's `multiverse`, without the ROMs of the C64, which it needs |
 
 Then, on macOS; on Linux put `linux` for `macos`:
 
