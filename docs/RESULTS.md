@@ -2640,7 +2640,7 @@ Each match once, 40 games, 4 workers, no fault, no opening replaced, Stockfish n
 
 ### Change of machine, before any counted game of step 2
 
-The Mac is the user's workplace, so from here on everything is played on another machine: a Linux server with an AMD Ryzen 9 7950X3D, 16 cores and 32 threads, below called the 32-thread server.
+From here on everything is played on another machine: a Linux server with an AMD Ryzen 9 7950X3D, 16 cores and 32 threads, below called the 32-thread server.
 
 **`core2-1800` was begun on the Mac and stopped after 14 games** (7 of 100 pairs), because of the machine and not because of its score, which stood at +8 =0 -6. Those games do not count and are not mixed in; they are kept as `core2-1800-mac-stopped`. The match is played once, complete, on the 32-thread server.
 

@@ -28,7 +28,7 @@
 
 **The simulator.** `tests/test_nmos6502.py` tests the instructions and their cycles, `tests/vice_opcodes.py` compares them with VICE.
 
-**The documents.** `tests/test_docs.py` looks whether each block of code in the four documents for a developer stands, as it is, in the program that the line above it names, and runs those programs of `examples/`. It gives the commands of the documents in an unpacked archive. To change a block, change the program and copy the lines.
+**The documents.** `tests/test_docs.py` looks whether each block of code in the four documents for a developer stands, as it is, in the program that the line above it names, and runs those programs of `examples/`. It gives the commands of the documents in an unpacked archive. To change a block, change the program and copy the lines. The fifth is README.md: its scores, its other numbers and the conditions beside them are compared with the files that they come from.
 
 **Matches.** `tests/test_match.py` and the tests of the opponents are about the tools that play the matches of [RESULTS.md](RESULTS.md), not about strength.
 

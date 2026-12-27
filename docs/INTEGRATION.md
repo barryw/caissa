@@ -236,7 +236,7 @@ In the event `move` the text is the usual notation: `Nbxd2+`, `O-O-O`, `bxc8=Q#`
 
 ### Whose turn, and how it ends
 
-`turn` says who is to move, and `game_state` = 1 that this side is in check. `gameover` has `result`, who has won, and `game_state`, why. That is every end there is: mate, stalemate, the third repetition, fifty moves, nobody can mate, and what you have said yourself. You have to test nothing.
+`turn` says who is to move, and `game_state` = 1 that this side is in check. `gameover` has `result`, who has won, and `game_state`, why. That is every end there is: mate, stalemate, the third repetition, fifty moves, nobody can mate, and what you have said yourself. You have to test nothing. One rule is left to you: `flag` is always a loss, also against a bare king, where the laws of chess give a draw. A program that wants this looks at the board and calls `draw` instead.
 
 <!-- examples/game.a -->
 ```

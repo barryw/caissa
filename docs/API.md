@@ -37,6 +37,7 @@ They send events to your hook, and they know when a game is over. They return th
 | `$582D` | `reset` | | makes the engine ready after [a command that never returned](INTEGRATION.md#if-your-program-is-broken-off) | 0 |
 
 - `resign` and `flag` are for the side to move, unless you write the other one to `side`: 0 White, 8 Black.
+- `flag` is always a loss, also against a bare king, where the laws of chess give a draw. A host that wants this rule looks at the board and calls `draw`.
 - `move_now` and `cancel` change A and flags only. They may come at any moment. If a search gets both, `cancel` wins. `go` and `hint` answer 0 after either, and `why` tells which.
 - `move_now`, `cancel`, `write_text` and `read_text` do not write the field `status`: go by A.
 - `targets` answers `count` = 0 for a square without a piece that can move. That is no error.
