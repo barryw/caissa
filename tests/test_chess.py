@@ -544,6 +544,7 @@ def test_no_key_is_lost_while_moves_are_taken_back(game):
         game.board.pop()
     game.board.push_uci("d2d3")
     game.wait(lambda: game.panel(LAST) == "3.D2D3", "the move")
+    game.prompt(READY)                                  # all is drawn
     game.agree()
 
 
