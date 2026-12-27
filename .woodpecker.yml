@@ -13,6 +13,9 @@ labels:
 
 variables:
   - &image python:3.13-trixie@sha256:c755b9da2bbf247d2ee0b9ea65436657f28b6e16fe086a8f5a3db99eea1d46de    # has gcc, make and git too
+  # For the programs in docs/, which the tests assemble. A step has what is in the workspace, but not the packages of another
+  # step, so each that runs these tests installs them. KickAssembler is no package, and VICE's petcat and c1541 are not in main.
+  - &assemblers apt-get -qq update && apt-get -qq install -y --no-install-recommends acme cc65 >/dev/null
 
 steps:
   - name: tools
@@ -46,6 +49,7 @@ steps:
   - name: test-fast
     image: *image
     commands:
+      - *assemblers
       # The limit of pytest does not end a process that has stopped; this one does, with all that make started.
       - timeout -k 30 900 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
@@ -53,6 +57,7 @@ steps:
   - name: coverage
     image: *image
     commands:
+      - *assemblers
       - timeout -k 30 2700 make -j4 coverage PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
   - name: lint

@@ -470,7 +470,7 @@ by_clock:
         rts
 ```
 
-**The reserve is there because no order is obeyed at once.** After `move_now` the search may take 100,000 cycles, in a rare position 300,000 or more, and then the move is played: see [Longest times](API.md#longest-times). `RESERVE` is one second here. Without a gain of time for each move a player who has only seconds left will lose on time all the same.
+**The reserve is there because no order is obeyed at once.** After `move_now` the search may go on for 100,000 cycles, in a rare position for 340,144, the most that was measured, and then the move is played: see [Longest times](API.md#longest-times). `RESERVE` is one second here. Without a gain of time for each move a player who has only seconds left will lose on time all the same.
 
 Which clock runs is known in the event `turn`, and none does after `position` and `gameover`. When one has fallen, the interrupt notes whose it was, at once: by the time the loop reads the wish, the move may be played and the other side to move.
 
@@ -572,7 +572,7 @@ info:   lda ahead                       ; it would be a hint
     }
 ```
 
-**The ticks cost time**: with a hook a search takes a little less than a tenth longer. If you want that back, see [Without ticks](API.md#without-ticks).
+**The ticks cost time**: with a hook a search takes 8.5% longer in the mean, and up to 14% in a tiny position. If you want that back, see [Without ticks](API.md#without-ticks).
 
 ## Ending a search
 
@@ -707,7 +707,7 @@ take_back:
 ```
 
 - It needs [the log](API.md#the-log): 2 bytes a half-move, 600 for a game of 300.
-- It takes time, 1.5 seconds after 300 half-moves, for the game is played again from its start.
+- It takes time, 1,502,063 cycles after 300 half-moves, a little over 1.5 seconds, for the game is played again from its start.
 - It also undoes the end of a game. **After `resign`, `draw` or `flag`** it takes the last move with it, and leaves it in `from`, `to` and `promotion`: call `play` with them as they are. If no move has been played, `back` answers 3, and only a new game goes on.
 
 ## Resigning, and agreeing on a draw
@@ -953,4 +953,4 @@ BOS64 has neither BASIC nor KERNAL. The plan for it: engine with book `$1000` to
 
 ## How long it takes
 
-[API.md](API.md#longest-times) has the longest times of all calls. The numbers in these pages are without the screen. For 100 nodes from the usual position the simulator needs 323,918 cycles, and VICE exactly as many with screen and interrupts off. With both on it needs more: the VIC takes the bus from the processor for the screen, and the KERNAL's interrupt runs. The time also depends on what is left in the table from a game before.
+[API.md](API.md#longest-times) has the longest times of all calls. The numbers in these pages are without the screen. For 100 nodes from the usual position the simulator needs 323,918 cycles, and VICE exactly as many with screen and interrupts off. With the screen on and the KERNAL's interrupt running VICE needs 7.3% more as PAL and 8.2% more as NTSC. The time also depends on what is left in the table from a game before.

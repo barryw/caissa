@@ -254,7 +254,7 @@ An interrupt that goes by `depth_done` finds the depth of the search before in t
 
 ## Longest times
 
-In cycles; a C64 has 985,248 in a second as PAL and 1,022,727 as NTSC. The bounds are those that the tests hold the engine to. They are not proven. Interrupts, your hook and [the screen](INTEGRATION.md#how-long-it-takes) come on top.
+In cycles; a C64 has 985,248 in a second as PAL and 1,022,727 as NTSC. The round numbers are bounds that the tests hold the engine to, the others the most that was measured. None is proven. Interrupts, your hook and [the screen](INTEGRATION.md#how-long-it-takes) come on top.
 
 | Call | At most | |
 |---|---|---|
@@ -264,14 +264,22 @@ In cycles; a C64 has 985,248 in a second as PAL and 1,022,727 as NTSC. The bound
 | `legal`, `state` | 57,000 | a position with more moves than games have |
 | `make` | 34,000 | |
 | `take_back` | 1,502,063 | after 300 half-moves: it plays the game again from its start, so a short game takes less |
-| `play` | 150,000 | in games: it is one `make` and two `state` |
+| `play` | 122,639 | the most measured; 69,160 in positions from games. It is one `make` and two `state` |
 | `new_game`, `from_fen`, `from_board` | | as `init`, `set_fen`, `set_board`, and one `state` |
 | `back` | | as `take_back`, and one `state` |
 | `targets` | | as one `state` |
-| `go` | | the search, and then as `play` |
+| `go` | | the search, and then as `play`: 53,700 more than `search` was measured |
 | `move_now`, `cancel`, `stop`, `resign`, `draw`, `flag`, `write_text`, `read_text`, `reset` | | nothing that is worth counting |
 
-**How soon a search ends** after `move_now`, `cancel`, `stop` or your answer to a tick: at most 100,000 cycles, a tenth of a second, once it knows a legal move. In the first moments of a search it may know none yet, and there is no bound: valid positions, made to be slow, take up to 300,000 cycles in the tests, and there may be worse. With the opening book in use the look into it comes first and adds up to 20,000. The move is always a legal one.
+**How soon a search ends** after `move_now`, `cancel`, `stop` or your answer to a tick: at most 100,000 cycles, a tenth of a second, once it knows a legal move. In the first moments of a search it may know none yet, and there is no bound. The move is always a legal one. The most that was measured from `move_now` to the event `BESTMOVE`, which is no bound either:
+
+| Positions | Cycles | |
+|---|---|---|
+| from games | 50,261 | 9,600 orders at any moment |
+| the same, with the opening book in use | 64,383 | the look into the book comes first |
+| made so that the first legal move comes late | 340,144 | 0.35 seconds |
+
+[RESULTS.md](RESULTS.md) says how these were found.
 
 `move_now` and `cancel` answer 9 if they come in the first moments of `go` or `hint`: before the event `THINKING`, which is under 300 cycles, they are too early for that search.
 

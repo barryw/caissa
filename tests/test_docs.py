@@ -542,7 +542,7 @@ def test_a_game_saved_and_loaded(play):
 
 
 def test_the_times_that_the_documents_name(play):
-    """play in a game, 150,000 cycles at most, and the cost of the ticks, under a tenth."""
+    """play in a game, and the cost of the ticks: not over what docs/RESULTS.md has as the most, and about its mean."""
     code = 0x0380
 
     def cycles(entry):
@@ -581,4 +581,4 @@ def test_the_times_that_the_documents_name(play):
         board.push(move)
         if board.is_game_over(claim_draw=True):
             break
-    assert 30_000 < most < 150_000 and n > 20
+    assert 30_000 < most <= 122_639 and n > 20

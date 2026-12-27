@@ -3879,3 +3879,22 @@ It was found by the review of these matches, not by us, and what we had written,
 Our mean time is under Chess XL's in all three, by 5.0%, 4.1% and 5.3%, and the verdicts stand. Wins, draws and losses by colour and the ends of the games are as given above too; the tables of cycles above are those as first played.
 
 **The games that Chess XL's limit of 254 half-moves ended** (7, 8 and 4) count as draws. Left out, the scores are 75.6%, 75.3% and 76.9%; all counted as losses of the core, 74.3%, 72.3% and 76.1%.
+
+## 2026-12-27: how long the commands for a user interface take
+
+Measured on 2026-12-26 with the image `9e8d888f7531...` of commit `ccdc408`, in the simulator that counts cycles, without interrupts and screen. Version 1.0.0, `3f2dedbad36d...`, differs from it only in the bytes of its version. These are the most found, not bounds. They were not measured again for this entry.
+
+**From `move_now` to the event bestmove.** An interrupt gives the order at a random cycle of `hint` with `depth` 32, 24 orders for each position and setting. The orders are those of the first round, with the image before the last changes to `game.s`; the last column is the most found after them. Of the 340,144 it was not noted whether the book was in use.
+
+| Positions | Orders | First round | After the changes |
+|---|---|---|---|
+| from games | 9,600 | 49,851 | **50,261** |
+| from games, the book in use | 9,600 | 63,967 | **64,383** |
+| rare opening lines, crowded, with and without the book | 13,824 | 108,178 and 94,049 | not noted |
+| made so that the first legal move comes late | 4,320 | 339,278 with the book, 325,136 without | **340,144** |
+
+Once the search knew a legal move, 35,010 was the most in the first round. Before that there is no bound.
+
+**`play`** took at most 122,639, and 69,160 in positions from games. `go` took 53,700 more than the bare `search`, for the move and the state after it.
+
+**The ticks**: 30 positions, `go` with 500 nodes: 53,465,820 cycles without a hook, 53,469,720 with a hook and the flag for no ticks, 56,527,320 with a callback that returns at once (5.7% more), 58,033,822 with a hook that returns at once (8.5% more). The review measured 5.7% to 8.6% in six positions, and up to 14% in a tiny one.
