@@ -199,6 +199,37 @@ def test_a_fault_before_the_game_begins_starts_again_and_is_logged():
     assert [line.split(",")[0] for line in g.log] == ["set up again: this is not the board of a new game\n" + str(made[0].look()).split(",")[0]]
 
 
+def test_the_start_is_typed_again_only_if_the_key_was_lost():
+    before = len(game("e2e4 e7e5").vice.keys)
+    g = game("e2e4 e7e5", "g1f3", lose=(before + 1,))
+    assert g.reply()[0].uci() == "g1f3" and g.vice.keys.count("F1") == 2
+    assert g.retypes == 1 and g.log[0] == "F1 typed again" and len(g.log) == 2
+
+
+def test_a_start_that_shows_late_is_not_typed_again():
+    """A second F1 while it thinks would spoil its search."""
+    class Slow(FakeVice):
+        waiting = 0
+
+        def tap(self, *names, hold=0):
+            if names == ("F1",):
+                self.keys.append("F1")
+                self.waiting = 100
+            else:
+                super().tap(*names, hold=hold)
+
+        def look(self):
+            if self.waiting:
+                self.waiting -= 1
+                if not self.waiting:
+                    super().tap("F1")
+                    self.keys.pop()
+            return super().look()
+    Slow.replies = ["g1f3"]
+    g = QuirkafleegGame(["e2e4", "e7e5"], vice=Slow)
+    assert g.reply()[0].uci() == "g1f3" and g.vice.keys.count("F1") == 1 and g.retypes == 0
+
+
 def test_it_plays_either_side_after_the_opening():
     g = game("e2e4 e7e5", "g1f3 f1c4")
     move, cycles = g.reply()

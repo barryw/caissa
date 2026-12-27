@@ -289,6 +289,30 @@ class ProgramGame:
             self.vice.tap(*keys, hold=self.hold)
         self._fail(f"cannot set {what}")
 
+    def _sees(self, true, times: int = 5) -> bool:
+        for _ in range(times):
+            if true(self.vice.look()):
+                return True
+            self.vice.run()
+            time.sleep(self.hold)
+        return False
+
+    def _once(self, key: str, true, waits) -> None:
+        """A key after which it may think, when one more would spoil that. It is typed again only if, after a
+        long time, waits(look): the screen is still as it was before the key. A look goes on by one stop of VICE
+        at the most, and they are up to 10 from the key to the search. A key is lost now and then, when VICE
+        stands at such a stop while it is down."""
+        for _ in range(10):
+            self.vice.tap(key, hold=self.hold)
+            if self._sees(true, 200):
+                return
+            if not waits(self.vice.look()):         # it has arrived
+                self._wait(f"what {key} is for", true)
+                return
+            self.retypes += 1
+            self.log.append(f"{key} typed again")
+        self._fail(f"{key} does nothing")
+
     def push(self, uci: str) -> None:
         """Our move; it is typed in by the next reply()."""
         if self._pending:

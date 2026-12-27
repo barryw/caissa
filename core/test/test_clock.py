@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
 import clock  # noqa: E402
 import engines  # noqa: E402
+import run_match as runner  # noqa: E402
 from clock import CPU_HZ, Clock, OverTime  # noqa: E402
 from run_match import no_evidence, play_game, run_match, summary  # noqa: E402
 from test_match import IMAGE, Random, core, play  # noqa: E402,F401
@@ -163,6 +164,17 @@ def test_a_program_that_loses_by_its_own_clock_has_just_lost(tmp_path, spec):
     assert result["l"] == 2 and result["forfeits"]["a"]["time"] == 2 and not no_evidence(result)
     assert "INVALID" not in said and "clock of the host" not in said
     assert "LOST ON TIME" in said and "counted as its loss" in said and result["sprt"] == "continue"
+
+
+@pytest.mark.parametrize("spec, status", [("leo:tournament", 0), (f"asm:x/core:1:uneven:1:clock:{RULES}", 2)])
+def test_the_exit_code_after_a_loss_on_time(monkeypatch, tmp_path, spec, status):
+    result = overstep(tmp_path, spec)
+    monkeypatch.setattr(runner, "run_match", lambda *_, **__: result)
+    monkeypatch.setattr(runner, "load_openings", lambda file: [])
+    monkeypatch.setattr(sys, "argv", ["run_match.py", spec, "other", "--openings", "x", "--count", "1"])
+    with pytest.raises(SystemExit) as end:
+        runner.main()
+    assert end.value.code == status
 
 
 def test_the_other_faults_of_a_program_with_a_clock_are_still_faults():

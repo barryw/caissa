@@ -216,6 +216,10 @@ class ChessXLGame(ProgramGame):
         """It thinks, or has a move from its book. Both words may still be half drawn."""
         return look.status[:1] == "T" or look.status[:1] == "B" and look.status != "BLANK: ANY KEY"
 
+    @staticmethod
+    def _says(*words: str):
+        return lambda look: look.status in words
+
     def _state(self, look: Look, move: chess.Move, after: chess.Board) -> str:
         if self._begun(look) or self.pieces.read(look) == after.board_fen():
             return "done"
@@ -266,7 +270,7 @@ class ChessXLGame(ProgramGame):
             self._press(f"{piece} on {chess.square_name(square)}", lambda look: look.sprite(0) == square
                         and self.pieces.at(look, square) == piece, key)
         if self.vice.look().row(TURN) != TO_MOVE[after.turn]:
-            self._once("t", lambda look: look.row(TURN) == TO_MOVE[after.turn], EDITOR)
+            self._once("t", lambda look: look.row(TURN) == TO_MOVE[after.turn], self._says(EDITOR))
         look = self.vice.look()
         if self.pieces.read(look) != after.board_fen() or look.row(TURN) != TO_MOVE[after.turn]:
             self._fail("the position is not as it was set up", look)
@@ -276,28 +280,13 @@ class ChessXLGame(ProgramGame):
             self._fail("its editor gives back a right of castling", look)
         self.log.append(f"set up {after.fen()}")
         # If it plays, it goes on with the side that it had.
-        self._once("p", self._begun if self.playing else lambda look: look.status == "YOUR MOVE", EDITOR)
+        self._once("p", self._begun if self.playing else lambda look: look.status == "YOUR MOVE",
+                   self._says(EDITOR))
 
     def _start(self) -> None:
         """It plays the side to move. Not twice: that would give the side back."""
-        self._once("m", self._begun, "YOUR MOVE", "BLANK: ANY KEY")
+        self._once("m", self._begun, self._says("YOUR MOVE", "BLANK: ANY KEY"))
         self.playing = True
-
-    def _once(self, key: str, true, *before: str) -> None:
-        """A key after which it may think, when one more would make it move at once. It is typed again only if,
-        after a long time, one of the words that stood there before it still does. A look goes on by one stop of
-        VICE at the most, and they are up to 10 from the key to the search. A key is lost now and then, when VICE
-        stands at such a stop while it is down."""
-        for _ in range(10):
-            self.vice.tap(key, hold=self.hold)
-            if self._sees(true, 200):
-                return
-            if self.vice.look().status not in before:       # it has arrived
-                self._wait(f"what {key} is for", true)
-                return
-            self.retypes += 1
-            self.log.append(f"{key} typed again")
-        self._fail(f"{key} does nothing")
 
     def _drawn(self, what: str, true, began: int | None = None) -> tuple[int, Look]:
         """The clock when a letter that is watched has been drawn and true(look), and that look."""

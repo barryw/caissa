@@ -191,14 +191,6 @@ class LeoGame(ProgramGame):
                 self.vice.tap("BackSpace", hold=hold)
         self._fail(f"{name} is not accepted")
 
-    def _sees(self, true, times: int = 5) -> bool:
-        for _ in range(times):
-            if true(self.vice.look()):
-                return True
-            self.vice.run()
-            time.sleep(self.hold)
-        return False
-
     def _drawn(self, what: str, true, began: int | None = None) -> tuple[int, Look]:
         """The clock when the panel has been drawn and true(look), and that look."""
         limit = time.monotonic() + self.patience
@@ -219,10 +211,9 @@ class LeoGame(ProgramGame):
         """Its move (also pushed on self.board) and the cycles it thought."""
         if self._hand_over():
             self.vice.watch(DRAWN)
-            for _ in range(3):              # never twice: it would play our side too
-                self.vice.tap("F1", hold=self.hold)
-                if self._sees(lambda look: look.status.startswith("Thinking"), 40):
-                    break
+            # Never twice: it would play our side too.
+            self._once("F1", lambda look: look.status.startswith("Thinking"), lambda look:
+                       look.status == "Your move" and self.pieces.read(look) == self.board.board_fen())
         self.depth = 0
         began, look = self._drawn("its search", lambda look: look.status.startswith("Thinking"))
         if self.pieces.read(look) != self.board.board_fen():
