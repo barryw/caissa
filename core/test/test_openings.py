@@ -51,6 +51,17 @@ def test_no_set_is_left_out_here():
     assert set(SETS) == {path.name for path in MATCH.glob("openings_*.txt")}
 
 
+def test_the_openings_in_the_book_of_colossus():
+    """common_openings.txt, of one match only: written by hand, short, and always White to move."""
+    boards = finals("common_openings.txt")
+    assert len(boards) == len({b.epd() for b in boards}) == 53
+    assert {len(b.move_stack) for b in boards} == {2, 4} and all(b.turn for b in boards)
+    # Of the other sets two hold one of its positions each, at the numbers that RESULTS.md counts by.
+    places = {b.epd(): i for i, b in enumerate(boards)}
+    shared = [(name, places[b.epd()], i) for name in SETS for i, b in enumerate(finals(name)) if b.epd() in places]
+    assert shared == [("openings_selfplay.txt", 26, 808), ("openings_strength.txt", 32, 1048)]
+
+
 def test_final_positions_are_distinct_within_and_between_sets():
     # EPD is placement, side, castling, en passant
     keys = [b.epd() for name in SETS for b in finals(name)]

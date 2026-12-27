@@ -40,8 +40,8 @@ The core and Colossus Chess 4.0 ran in simulators that count cycles, The Final C
 On 2026-12-26 everything went that the delivered engine does not need. Commit `b89fa4a` is the last with all of it, and `git show b89fa4a:PATH` prints a file. No number below was changed.
 
 - **Training of the evaluations before `curve`**: `fit_hand.py`, `fit_net.py` with `gradient.c`, `tune_net.py` with `duel.c` and `duel_weights.h`, all in `core/train/`, and their tests, `test_hand.py` and `test_net.py`. What `fit_curve.py` took from them is in `fit_curve.py` and `dataset.py`.
-- **The evaluations that lost to `curve`**: `eval_seed`, `eval_hand` and `eval_net` with their weights in `core/model/`, the timing kernels in `core/6502/timing/` with `test_timing.py`, and the switch `EVAL=` of `core/Makefile`; every build is `curve` now. The positions of the measurements, `core/6502/timing/positions.txt`, are `core/test/positions.txt`.
-- **Match files**: the games of the first gate, `core/match/gate1/`, and `core/match/common_openings.txt`, the 53 openings of one match against Colossus with its book. The openings of every other match are in `core/match/`.
+- **The evaluations that lost to `curve`**: `eval_seed`, `eval_hand` and `eval_net` with their weights in `core/model/`, the timing kernels in `core/6502/timing/` with `test_timing.py`, whose tests of the simulator's cycle counts are now in `core/test/test_nmos6502.py`, and the switch `EVAL=` of `core/Makefile`; every build is `curve` now. The positions of the measurements, `core/6502/timing/positions.txt`, are `core/test/positions.txt`.
+- **Match files**: the games of the first gate, `core/match/gate1/`. The openings of every match are in `core/match/`.
 - **Tools for Colossus**: `extract_colossus_disk.py`, `probe_colossus_vice.py` and `fastcolossus/vice_diff.py` in `tools/`, and what `fastcolossus` did besides serving a match: its run from the command line and its traces. The simulation is the same: from the same moves it gives the same memory.
 
 ## 2026-12-22: baseline, old Caissa against Colossus Chess 4.0
@@ -303,7 +303,7 @@ Code: the commit that added this entry; the files are gone, last in `b89fa4a`. T
 the evaluation of `hand`, `net8` and `net16`. `run_timing` runs them on the 6502 simulator inside
 the C model's own search, for every update and evaluation in the order in which the search makes
 them, and stops at the first state or score that differs from C. The simulator's cycle counts are
-tested against the documented ones (`test/test_timing.py`), page crossings and branches included.
+tested against the documented ones (`test/test_timing.py`, now `test/test_nmos6502.py`), page crossings and branches included.
 
     make -C core EVAL=hand build/hand/run_timing build/hand/kernel.bin      # or net8, net16
     cd core && build/hand/run_timing build/hand/kernel 6502/timing/positions.txt 1828
@@ -2456,7 +2456,7 @@ After every reply its own board, `$B327` on, is compared with ours; a difference
 | | Openings | Games | Our cycles a move |
 |---|---|---|---|
 | 1 | `openings_asm.txt` 0 to 99, not used before | 200 | the limit from the trial |
-| 2, its book in use | `common_openings.txt` (gone, last in `b89fa4a`) 0 to 49, of 2 to 4 plies; 3 more lines in case one stalls | 100 | the same |
+| 2, its book in use | `common_openings.txt` 0 to 49, of 2 to 4 plies; 3 more lines in case one stalls | 100 | the same |
 | 3, time odds, for the record | `openings_asm.txt` 100 to 149 | 100 | 14,000,000 |
 
 Match 2 does not start from the initial position: Colossus draws its book moves by its clock, which runs the same in every game here, so there would be two games, one with each colour, 50 times over. Of games that are the same only one counts. For the 2 to 4 plies common openings were written down by hand, before play.
@@ -2472,7 +2472,7 @@ Played as fixed in the entry before, each match once, 8 workers. Image and `core
 | | W | D | L | Score | 95%, by pairs | Wilson | Elo to Colossus | Cycles, core / Colossus |
 |---|---|---|---|---|---|---|---|---|
 | **1: 201,000,000**, `openings_asm.txt` 0 to 99 | 183 | 5 | 12 | **92.75%** | 89.5% to 96.0% | 88.3% to 95.6% | +443 (+372 to +554) | 1,784.6G / 1,867.5G, 95.6% |
-| **2: 201,000,000**, its book in use, `common_openings.txt` of `b89fa4a` | 93 | 6 | 1 | **96.0%** | 93.1% to 98.9% | 90.2% to 98.4% | +552 (+451 to +785) | 989.3G / 1,005.1G, 98.4% |
+| **2: 201,000,000**, its book in use, `common_openings.txt` | 93 | 6 | 1 | **96.0%** | 93.1% to 98.9% | 90.2% to 98.4% | +552 (+451 to +785) | 989.3G / 1,005.1G, 98.4% |
 | 3: 14,000,000, time odds, `openings_asm.txt` 100 to 149 | 55 | 6 | 39 | 58.0% | 49.5% to 66.5% | 48.2% to 67.2% | +56 (-3 to +119) | 77.7G / 1,148.3G, 6.8% |
 
 **The goal of 90%: the score reaches it in both matches at equal time. The lower end of the interval reaches it in match 2 and misses it in match 1, by half a point (89.5%).** 50% is far below both. Matches 1 and 2 together, worked out afterwards: 93.8% (91.4% to 96.2%).
