@@ -52,7 +52,8 @@
                                         ;   0 when no search runs
 
 ; The rest is that of game.s. Written by the host:
-        .set HOOK, PARAMETERS+37        ; address of what hears the events; none if the high byte is 0
+        .set HOOK, PARAMETERS+37        ; address of what hears the events; none if the high byte is 0. If it is
+                                        ;   made 0 while a command runs, nothing more is heard
 ; By the core:
         .set SIDE, PARAMETERS+39        ; to move: 0 White, 8 Black; for resign and flag the side that loses
         .set RESULT, PARAMETERS+40      ; 0 while the game goes on, then WHITE_WON, BLACK_WON or DRAWN

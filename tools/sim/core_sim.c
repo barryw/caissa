@@ -23,7 +23,7 @@
  *   core_sim IMAGE --book N                 an image with BOOK=1: every entry of the book, every Nth position a
  *                                           move behind it, and entries that are of no use: see check_book
  *   core_sim IMAGE --ui                     the commands and events of game.s, for a user interface that writes lines:
- *                                           see run_ui, and tests/test_game.py
+ *                                           see ui_when, and tests/test_game.py
  *
  * IMAGE.bin and IMAGE.sym are the linked core and its symbols. An answer has the cycles of the
  * search, from the host's JSR to the RTS. A position line that goes on from the last one plays only its new
@@ -94,7 +94,7 @@ enum { INIT = 0x00, SET_FEN = 0x03, SET_BOARD = 0x06, MAKE_MOVE = 0x09, TAKE_BAC
        LOG_COUNT = 0x60, STOPPED = 0x62, VALID = 0x63, TROUBLE = 0x64, HOOK = 0x65, SIDE = 0x67, PARAMETERS_END = 0x80 };
 /* The commands of game.s, and the events that this host has to tell from others. */
 enum { GAME = 0x5800, UI_PLAY = GAME + 9, UI_BACK = GAME + 12, UI_GO = GAME + 15, TICK_EVENT = 0, THINKING_EVENT = 2,
-       BESTMOVE_EVENT = 6, HINT_EVENT = 8 };
+       BESTMOVE_EVENT = 6, HINT_EVENT = 8, BUSY = 8 };
 enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT };
 enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIENT };
 
@@ -2376,19 +2376,28 @@ static void check_book(int every)
  *   log N                   a log with room for so many moves; 0: none
  *   hook                    HOOK is this host
  *   when WHAT N ENTRY       in the next call, once: ENTRY is called by an interrupt before step N or at cycle N, or by the hook
- *                           at the Nth tick, or at the Nth other event. ENTRY 0 with a tick: the hook says to stop
+ *                           at the Nth tick, or at the Nth other event. ENTRY 0 with a tick: the hook says to stop.
+ *                           ENTRY FFFF: "asks CYCLE", and there the host reads lines, these but call, and
+ *     enter ENTRY           calls it, answers "answer A", and reads on
+ *     on                    returns to the core
+ *     quit                  never does: the command is broken off, with junk in the whole zero page. The call answers "broken"
  *   call ENTRY              answers "event E CYCLE BLOCK" for each but TICK; "answer A" for that of when; and last
  *                           "status A cycles C ticks T gap G stack S known K": the longest time between two ticks of
  *                           a search or take_back; when the first legal move was known; cycles are of the call
  *   read ADDRESS N          N bytes of memory
  *
  * Whatever call and its checks promise of a call of version 1 has to be so here too. In every event but TICK the host uses
- * all of its zero page, and changes it. Every operand that was ever patched holds junk when a command begins. */
+ * all of its zero page, and changes it. Every operand that was ever patched holds junk when a command begins, and D is set
+ * or not. */
 static struct { char what; uint64_t at; int entry; } ui_when;
-static struct { uint32_t ticks, events; uint64_t last_tick, gap; bool counts, in_command; } ui;
+static struct { uint32_t ticks, events; uint64_t last_tick, gap; bool counts, in_command, asks, interrupts, quits; } ui;
+static cpu6502_t ui_before;             /* the interrupt that asks */
+
+static bool ui_lines(bool asked);
 
 static void ui_time_since_tick(void)
 {
+    if (!cpu.mem[image_start + HOOK + 1]) return;
     if (ui.counts && cpu.cycles - ui.last_tick > ui.gap) ui.gap = cpu.cycles - ui.last_tick;
 }
 
@@ -2412,6 +2421,37 @@ static void ui_return(void)
     cpu.pc++;
     cpu.cycles += 6;                /* it does nothing but RTS */
     ui.last_tick = cpu.cycles;
+}
+
+/* A command of the hook, or of an interrupt that asks. */
+static void ui_enter(int entry)
+{
+    push((HOOK_BACK - 1) >> 8);
+    push((HOOK_BACK - 1) & 0xFF);
+    cpu.pc = image_start + entry;
+    ui.in_command = true;
+}
+
+static void ui_ask(void)
+{
+    if (ui_lines(true)) return;
+    ui.asks = false;
+    if (ui.quits) return;
+    if (!ui.interrupts) {
+        ui_return();
+        return;
+    }
+    cpu.a = ui_before.a, cpu.x = ui_before.x, cpu.y = ui_before.y;
+    cpu.sp = ui_before.sp, cpu.pc = ui_before.pc, cpu.status = ui_before.status;
+    ui.interrupts = false;
+}
+
+static void ui_begin_to_ask(void)
+{
+    ui.asks = true;
+    printf("asks %llu\n", (unsigned long long)cpu.cycles);
+    fflush(stdout);
+    ui_ask();
 }
 
 static void ui_hook(void)
@@ -2446,10 +2486,8 @@ static void ui_hook(void)
         ui_return();
         return;
     }
-    push((HOOK_BACK - 1) >> 8);
-    push((HOOK_BACK - 1) & 0xFF);
-    cpu.pc = image_start + ui_when.entry;
-    ui.in_command = true;
+    if (ui_when.entry == 0xFFFF) ui_begin_to_ask();
+    else ui_enter(ui_when.entry);
 }
 
 static void ui_call(int entry)
@@ -2460,7 +2498,7 @@ static void ui_call(int entry)
     for (int i = 0; i < 65536; i++) if (patched[i]) mem[i] = fill;
     memcpy(mem, host_zp, sizeof host_zp);
     cpu.a = cpu.x = cpu.y = fill;
-    cpu.status = FLAG_U | host_flags;
+    cpu.status = FLAG_U | host_flags | (chance(2) ? FLAG_D : 0);
     cpu.sp = 0xFF;
     push((CALLER + 2) >> 8);
     push((CALLER + 2) & 0xFF);
@@ -2472,28 +2510,45 @@ static void ui_call(int entry)
     log_written = log_start + 2 * get(image_start + LOG_COUNT, 2);
     memset(&ui, 0, sizeof ui);
     ui.last_tick = 6;
-    ui.counts = entry == UI_BACK && mem[image_start + HOOK + 1];
+    ui.counts = entry == UI_BACK;
     steps = during.known = during.told = 0;
     while (cpu.pc != CALLER + 3) {
+        if (ui.quits) {
+            for (int i = 0; i < 256; i++) mem[i] = host_zp[i] = chance(256);
+            printf("broken\n");
+            return;
+        }
         if (cpu.pc == HOST_HOOK) {
             ui_hook();
             continue;
         }
         if (cpu.pc == HOOK_BACK) {
             printf("answer %d\n", cpu.a);
+            fflush(stdout);
             ui.in_command = false;
-            ui_return();
+            if (ui.asks) ui_ask();
+            else ui_return();
+            if (!ui.interrupts) before = 0xFF;
             continue;
         }
         if (before != 0xFF && cpu.pc == HANDLER + 5) printf("answer %d\n", cpu.a);
         if (tick.every && before == 0xFF && !ui.in_command && cpu.cycles >= tick.next) run_tick();
         if (before == 0xFF && !ui.in_command) steps++;
         if (before == 0xFF && ((ui_when.what == 's' && steps == ui_when.at) || (ui_when.what == 'c' && cpu.cycles >= ui_when.at))) {
+            ui_when.what = 0;
+            if (ui_when.entry == 0xFFFF) {
+                ui_before = cpu;
+                interrupt(HOOK_BACK);
+                before = ui_before.sp;
+                ui.interrupts = true;
+                ui_begin_to_ask();
+                if (!ui.interrupts) before = 0xFF;
+                continue;
+            }
             before = cpu.sp;
             put(HANDLER + 3, image_start + ui_when.entry, 2);
             interrupt(HANDLER);
             cpu.cycles += 7;
-            ui_when.what = 0;
         }
         at_pc = cpu.pc;
         nmos6502_step(&cpu);
@@ -2509,15 +2564,17 @@ static void ui_call(int entry)
     if (cpu.sp != 0xFF) fail("command %04x leaves the stack at %02x", entry, cpu.sp);
     if (memcmp(mem, host_zp, sizeof host_zp)) fail("command %04x changes the host's zero page", entry);
     if (mem[image_start + STOPPED]) fail("command %04x leaves an order to stop", entry);
-    for (int i = the.game_memory; i < the.game_memory + 2; i++) if (mem[i]) fail("command %04x leaves %s set", entry, place(i));
+    for (int i = the.game_memory; i < the.game_memory + 2; i++) if (mem[i] && cpu.a != BUSY) fail("command %04x leaves %s set", entry, place(i));
     printf("status %d cycles %llu ticks %u gap %llu stack %u known %llu\n", cpu.a, (unsigned long long)cpu.cycles, ui.ticks,
            (unsigned long long)ui.gap, 0xFFu - lowest, (unsigned long long)during.known);
 }
 
-static void run_ui(void)
+/* Until there are no more; or, asked in a call, until one of the three for that. True: a command has to run first. */
+static bool ui_lines(bool asked)
 {
     char *line = NULL;
     size_t size = 0;
+    bool enters = false;
 
     while (getline(&line, &size, stdin) >= 0) {
         char *rest = strtok(line, "\n");
@@ -2549,7 +2606,7 @@ static void run_ui(void)
             ui_when.at = strtoull(strtok(NULL, " "), NULL, 10);
             ui_when.entry = strtol(strtok(NULL, " "), NULL, 16);
         }
-        else if (!strcmp(word, "call")) {
+        else if (!asked && !strcmp(word, "call")) {
             ui_call(strtol(rest, NULL, 16));
             ui_when.what = 0;
         }
@@ -2557,10 +2614,20 @@ static void run_ui(void)
             uint16_t address = strtol(strtok(rest, " "), NULL, 16);
             print_bytes(address, atoi(strtok(NULL, " ")));
         }
+        else if (asked && !strcmp(word, "enter")) {
+            ui_enter(strtol(rest, NULL, 16));
+            enters = true;
+            break;
+        }
+        else if (asked && (!strcmp(word, "on") || !strcmp(word, "quit"))) {
+            ui.quits = *word == 'q';
+            break;
+        }
         else fail("unknown: %s", word);
         fflush(stdout);
     }
     free(line);
+    return enters;
 }
 
 int main(int argc, char **argv)
@@ -2589,7 +2656,7 @@ int main(int argc, char **argv)
     beside = !strcmp(mode, "--beside");
     if (argc == 2 || beside) run_core_protocol();
     else if (!strcmp(mode, "--host")) check_host();
-    else if (!strcmp(mode, "--ui")) run_ui();
+    else if (!strcmp(mode, "--ui")) ui_lines(false);
     else if (!strcmp(mode, "--games")) play_games(argv[3]);
     else if (!strcmp(mode, "--book")) check_book(read_integer(argv[3], 1, 1000000));
     else if (!strcmp(mode, "--fen")) try_texts(argv[3], read_integer(argv[4], 0, 1000000));

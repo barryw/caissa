@@ -46,7 +46,7 @@ All of it must be RAM that the processor sees during a call: not under BASIC, KE
 Your program calls **commands**, and the core calls one routine of yours, the **hook**, whenever something has happened. Three rules:
 
 1. A command is a `JSR` to BASE plus its entry. What it reads and answers is in [the parameter block](#the-parameter-block). It returns its status in A, 0 = done, with the Z flag set accordingly.
-2. The hook gets the number of an event in A. It may do what it likes, for the zero page is yours, but give no command: the next one comes when the last has returned. Only `move_now`, `cancel`, `write_text` and `read_text` are taken from the hook; the others answer 8, busy, and do nothing.
+2. The hook gets the number of an event in A. It may do what it likes, for the zero page is yours, but give no command: the next one comes when the last has returned. Only `move_now`, `cancel`, `write_text` and `read_text` are taken from the hook; the others answer 8, busy, and do nothing. Change `hook` between commands; if it becomes 0 in the middle of one, nothing more is heard, and `jiffies` has no clock.
 3. The **tick** alone is like an interrupt: it has to be quick, and leaves the core's zero page alone.
 
 | Entry | Command | Reads | Does |
@@ -113,30 +113,54 @@ events: .word tick-1, thinking-1, info-1, bestmove-1, hinted-1
 
 **To set it up**, write `hook`, and `log` and `log_max` if moves are to be taken back; then call `new_game`. Without a hook, its high byte 0, all commands work the same, and nobody hears of it. With one the core uses `callback` for itself while it thinks, and gives yours back.
 
-**A whole game**, with keys and a clock in an interrupt:
+**A whole game**, with keys and a clock in an interrupt. `core` is the parameter block, `ui` your own variables, and the tests run this as it stands:
 
 ```
-interrupt:  key "move now":  JSR move_now
-            key "new game":  wish = NEW
-            clock at 0:      wish = FLAG
-            if wish:         JSR cancel
+def interrupt():
+    if ui.running != NONE and ui.clock[ui.running] == 0 and not ui.wish:
+        ui.loser = ui.running                   # now, for by the time of `flag` the other side may be to move
+        ui.wish = FLAG
+    pressed = key()
+    if pressed == "new game":  ui.wish = NEW
+    if pressed == "move now":  ui.now = 1
+    if ui.now and move_now() == 0:  ui.now = 0  # 9 is too early: again in the next interrupt
+    if ui.wish:  cancel()
 
-main:   hook, log, log_max = ...;  new_game
-loop:   if wish == NEW:   wish = 0;  new_game;  goto loop
-        if wish == FLAG:  wish = 0;  if not result: flag
-        if result:        wait for a key;  new_game, or back;  goto loop
-        if player[side] is the computer:  nodes, depth, jiffies = level[side];  go;  goto loop
-        wait for a wish, a key, or a move of the player or from the network
-            a move:   from, to = ...;  promotion = 0;  play
-                      if the status is 7:  ask which piece;  promotion = it;  play
-            a hint:   nodes, depth, jiffies = level[HINT];  hint
-            back:     back;  back
-        goto loop
+def hook(event):
+    if event == TURN:                    ui.running = core.side
+    if event in (POSITION, GAMEOVER):    ui.running = NONE
+    show(event)
+
+def main():
+    core.hook, core.log, core.log_max = hook, LOG, 300
+    ui.running = NONE;  ui.clock = START;  ui.wish = 0
+    new_game()
+    while True:
+        if ui.wish == NEW:
+            ui.running = NONE;  ui.clock = START;  ui.wish = 0
+            new_game()
+        elif ui.wish == FLAG:
+            ui.running = NONE;  ui.wish = 0
+            if not core.result:  core.side = ui.loser;  flag()
+        elif not core.result and ui.player[core.side] == COMPUTER:
+            core.nodes, core.depth, core.jiffies = ui.level[core.side]
+            ui.now = 0                          # a key from before is not for this move
+            go()
+        else:
+            what = wait()                       # for a wish, a key, or a move of the player or from the network
+            if what == "move" and not core.result:
+                core.from, core.to = ui.move;  core.promotion = 0
+                if play() == WHICH_PIECE:  core.promotion = ask_which();  play()
+            if what == "hint" and not core.result:
+                core.nodes, core.depth, core.jiffies = ui.level[HINT]
+                ui.now = 0
+                hint()
+            if what == "back":  back();  back()
 ```
 
 - **The limits** are those of [a search](#levels): the core never changes them, so what you write before `go` or `hint` is the level of that one. With a hook a search needs none: it then thinks until `move_now`, or depth 32.
-- **`move_now` and `cancel`** may come from an interrupt at any moment, and change A and flags only. When no search runs they answer 9 and nothing is kept, so nobody has to clean up. In the first 150 cycles of `go` they are too early for that search and answer 9, too: repeat the call while the wish is there, as above.
-- **How soon `move_now` is obeyed**: from the order to bestmove at most 49,851 cycles in 9,600 tries at any moment in positions from games, 63,967 with the opening book in use. Before a first legal move is known it depends on the position: 339,278 cycles is the most found, a third of a second, in positions made to be slow. The move is always a legal one.
+- **`move_now` and `cancel`** may come from an interrupt at any moment, and change A and flags only. When no search runs they answer 9 and nothing is kept, so nobody has to clean up. In the first 150 cycles of `go` they are too early for that search and answer 9, too. So keep the wish yourself and repeat the call in each interrupt, as `now` and `wish` above, until it answers 0; and drop an old `now` before the next `go`.
+- **How soon `move_now` is obeyed**: from the order to bestmove at most 50,261 cycles in 9,600 tries at any moment in positions from games, 64,383 with the opening book in use. Before a first legal move is known it depends on the position: 340,144 cycles is the most found, a third of a second, in positions made to be slow. The move is always a legal one.
 - **`hint`** leaves the game, its log, the repetition and the limits as they were. What it has thought stays in the table and helps the next search.
 - **`promotion`** is 2 knight, 3 bishop, 4 rook, 5 queen. With 0 `play` answers 7 if the move needs one. It is ignored in a move that is no promotion.
 - **After gameover** only a new game or `back` goes on; the rest answers 6. The draws by repetition, by fifty moves and for want of material end the game here at once, without a claim.
@@ -164,7 +188,7 @@ CAISSA->hook = hook;
 caissa_new_game();
 ```
 
-What it costs: `play` at most 122,601 cycles, 69,121 in positions from games. `go` takes 53,500 more than the bare `search`, for the move and the state after it. The ticks make a search 8% slower.
+What it costs: `play` at most 122,639 cycles, 69,160 in positions from games. `go` takes 53,700 more than the bare `search`, for the move and the state after it. The ticks make a search 8.5% slower.
 
 ## The bare core
 
@@ -404,7 +428,7 @@ A move takes up to twice the usual time. In those games `usual` was 0.897 of the
 3. the log, 2 * `log_count` bytes,
 4. if you like, the table.
 
-**To load it**, put these back and set the fields that the host writes again, `log` and `log_max` among them. `hook` is among them. The image may be a fresh one from the disk, but it must be the same build. Without the table fill its memory with 0; the next moves may then differ from those the core would have played.
+**To load it**, put these back and set the fields that the host writes again, `hook`, `log` and `log_max` among them. The image may be a fresh one from the disk, but it must be the same build. Without the table fill its memory with 0; the next moves may then differ from those the core would have played.
 
 **To drop a game**, call `init`, `set_fen` or `set_board`. To leave your program, do nothing: the core has no interrupt, no open file and no vector to give back.
 
@@ -420,7 +444,7 @@ Both make, byte for byte, the image that the linker makes for the same addresses
 
 **In the C64.** `place.bin` is 376 bytes, works at any address, and is of no use any more when it has returned.
 
-1. Load `caissa.rel` at BASE, but no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out: the file is longer than the image, 28,213 bytes, with the book 30,290, and must end before the ROM or the I/O. For a higher BASE load it lower, and the routine moves the image: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9E51`. All that it covers must be free until the routine has returned. Like `core.bin` it has no load address, so for `LOAD` put two bytes before it.
+1. Load `caissa.rel` at BASE, but no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out: the file is longer than the image, 28,221 bytes, with the book 30,298, and must end before the ROM or the I/O. For a higher BASE load it lower, and the routine moves the image: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9E59`. All that it covers must be free until the routine has returned. Like `core.bin` it has no load address, so for `LOAD` put two bytes before it.
 2. See that it is there: no error from `LOAD`, and `CAISSA` at `$20` from where the file begins. The routine does not look, and with a file that is damaged, cut short or two bytes off it writes anywhere and still says 0.
 3. Fill in 16 bytes of zero page, anywhere from `$02` to `$FF`: where the file lies, BASE, WORK, TT, 2 bytes each, low byte first, and `ZP`, 1 byte. The other 7 are the routine's.
 4. `JSR` to `place.bin` with the address of these bytes in X. A is 0 if the addresses are possible, and then the image is there.

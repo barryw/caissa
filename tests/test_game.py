@@ -27,9 +27,11 @@ WHITE_WON, BLACK_WON, DRAWN = 1, 2, 3
 CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIENT, RESIGNED, AGREED, FLAG_FELL = range(2, 10)
 BY_DEPTH, BY_NODES, BY_TIME, BY_MOVE_NOW, BY_BOOK, BY_CANCEL = range(1, 7)
 NONE = 0xFF
+ASK, QUIT = 0xFFFF, -1
 
 FIELDS = {"status": (0, 1), "flags": (1, 1), "move": (4, 2), "jiffies": (6, 2), "nodes": (8, 4), "depth": (12, 1),
-          "callback": (13, 2), "best": (19, 2), "score": (21, 2), "nodes_done": (23, 4), "depth_done": (27, 1),
+          "callback": (13, 2), "log": (15, 2), "log_max": (17, 2), "best": (19, 2), "score": (21, 2),
+          "nodes_done": (23, 4), "depth_done": (27, 1),
           "game_state": (28, 1), "count": (29, 1), "list": (30, 2), "log_count": (32, 2), "stopped": (34, 1),
           "valid": (35, 1), "trouble": (36, 1), "hook": (37, 2), "side": (39, 1), "result": (40, 1), "why": (41, 1), "piece": (42, 1),
           "taken": (43, 1), "taken_at": (44, 1), "rook_from": (45, 1), "rook_to": (46, 1), "from_": (47, 1),
@@ -122,24 +124,49 @@ class Machine:
         data = self.read(seen.list, 2 * seen.count)
         return sorted(f"{int.from_bytes(data[i:i + 2], 'little'):x}" for i in range(0, len(data), 2))
 
-    def moves_of_log(self):
-        data = self.read(int.from_bytes(self.read(self.block + 15, 2), "little"), 2 * self.look().log_count)
+    def moves_of_log(self, count=None):
+        count = self.look().log_count if count is None else count
+        data = self.read(self.look().log, 2 * count)
         return [chess.Move(*(at & 7 | at >> 1 & 56 for at in (data[i], data[i + 1] & 0x77)),
                            {0x08: 4, 0x80: 3, 0x88: 2}.get(data[i + 1] & 0x88)) for i in range(0, len(data), 2)]
 
+    def hears(self, kind, at, seen):
+        """For a UI that wants to know at once."""
+
+    def ask(self, what, n, command):
+        if callable(command):
+            self.act, command = command, ASK
+        self.say(f"when {what} {n} {command:x}")
+
+    def host_acts(self):
+        self.say("quit" if self.act() == QUIT else "on")
+
+    def enter(self, command):
+        """From the function of ask."""
+        self.say(f"enter {command:x}")
+        return int(self.hear()[1])
+
     def call(self, command, when=None):
         """when: (what, n, command) as in core_sim --ui. Returns the status, the events with what each of them saw, and
-        the numbers of the last line; among them answer, what the call of when was told."""
+        the numbers of the last line; among them answer, what the call of when was told.
+        In place of the command there may be a function: it is called at that moment, and can read, write, enter commands,
+        and ask for the next such moment. If it returns QUIT the command never does, and the status is None."""
         if when:
-            self.say("when {} {} {:x}".format(*when))
+            self.ask(*when)
         self.say(f"call {command:x}")
         events, answer = [], None
         while True:
             line = self.hear()
             if line[0] == "event":
                 events.append((int(line[1]), int(line[2]), self.look(bytes.fromhex(line[3]))))
+                self.hears(*events[-1])
             elif line[0] == "answer":
                 answer = int(line[1]), len(events)
+            elif line[0] == "asks":
+                self.now = int(line[1])
+                self.host_acts()
+            elif line[0] == "broken":
+                return None, events, None
             else:
                 break
         numbers = dict(zip(line[::2], map(int, line[1::2])))
@@ -270,8 +297,9 @@ class Table(Machine):
         self.ends(said)
 
     def back(self):
+        given = self.given()
         status, said, _ = self.call(BACK)
-        assert status == DONE
+        assert status == DONE and self.given() == given
         move = self.board.pop()
         self.judge()
         self.expect(said, [UNMOVED, self.last()])
@@ -384,7 +412,7 @@ def test_text_of_every_move(image):
                 assert ui.look().text == move.uci()
                 ui.play(move)
                 ui.back()
-        for wrong in ("", "e", "e2", "e2e", "e9e4", "i2e4", "e2e4k", "e7e8p", "e7e8x", "e0e4", "--"):
+        for wrong in ("", "e", "e2", "e2e", "e9e4", "i2e4", "e2e4k", "e7e8p", "e7e8x", "e0e4", "--", "e7e8qx", "e7e8q8", "e2e4e5"):
             ui.say(f"block 38 {wrong.encode().hex()}00")
             assert ui.call(READ_TEXT)[:2] == (BAD_MOVE, []), wrong
 
@@ -524,6 +552,92 @@ def test_from_the_hook_only_four_calls_are_taken(image, command):
                 ui.board.push(ui.best(ui.look()))
 
 
+def test_a_command_in_the_events_of_any_other_is_busy(image):
+    """The last ones of each command among them, refused ones too; and the hook's own cannot be told from none."""
+    others = (NEW_GAME, FROM_FEN, FROM_BOARD, PLAY, BACK, GO, HINT, RESIGN, DRAW, FLAG, TARGETS)
+    with Table(image) as ui:
+        def run(command, when=None):
+            """In a game that has just begun. What is heard, and what is there then."""
+            ui.set_up("4k3/P7/8/8/8/8/8/4K2R w K - 0 1")
+            ui.play("h1h2")
+            ui.write(from_=0x74, to=0x65, promotion=0, nodes=9)
+            if command == FROM_FEN:
+                ui.say("fen no position at all")
+            status, said, spent = ui.call(command, when)
+            if when:
+                assert spent.answer == (BUSY, when[1])
+            ui.over = None
+            return status, [(kind, vars(seen)) for kind, _, seen in said], ui.look() if command == FROM_FEN else ui.memory()
+
+        for command in (NEW_GAME, FROM_FEN, PLAY, BACK, GO, HINT, RESIGN, DRAW, FLAG):
+            run(command)                        # what a search has left in the block is the same then
+            alone = run(command)
+            for n in range(1, len(alone[1]) + 1):
+                for other in others:
+                    assert run(command, ("e", n, other)) == alone
+
+
+def test_what_the_hook_writes_does_not_change_what_is_played_or_told(image):
+    """caissa_play, caissa_resign and others of the C header write their fields before they hear that the core is busy,
+    and read_text writes a move. In each event, and in a tick."""
+    def acts():
+        ui.write(from_=0x10, to=0x30, promotion=3)
+        if not ui.at_last:                         # what is written then stays there
+            ui.write(side=8 - ui.look().side)
+        ui.say("block 38 " + b"a2a4\0".hex())
+        assert ui.enter(READ_TEXT) == DONE
+        assert ui.enter(FLAG) == BUSY
+
+    with Table(image) as ui:
+        for start in (None, "k7/8/K7/8/8/8/8/6R1 w - - 0 1", "6k1/8/8/8/8/8/PP6/r1K5 w - - 0 1"):
+            ui.set_up(start)
+            alone = ui.think(depth=2)
+            mate = ui.over
+            kinds = [kind for kind, *_ in alone.said]
+            for when in [("t", 1), ("t", 9)] + [("e", n) for n in range(1, len(kinds) + 1)]:
+                ui.set_up(start)
+                ui.at_last = when == ("e", len(kinds))
+                spent = ui.think(depth=2, when=(*when, acts))
+                assert spent.move == alone.move and ui.over == mate
+        assert mate is None
+        ui.at_last = False
+        for start, move in ((None, "e2e4"), ("k7/8/1K6/8/8/8/8/6R1 w - - 0 1", "g1g8"), ("4k3/8/8/8/8/1q6/r7/4K3 b - - 0 1", "b3b1")):
+            ui.set_up(start)
+            move = chess.Move.from_uci(move)
+            ui.write(from_=x88(move.from_square), to=x88(move.to_square), promotion=0)
+            status, said, _ = ui.call(PLAY, ("e", 1, acts))
+            assert status == DONE
+            ui.moved(said, move)
+            ui.write(from_=0)
+            status, said, _ = ui.call(BACK, ("e", 1, acts))
+            ui.board.pop()
+            assert status == DONE and said[-1][2].side == 8 * (not ui.board.turn)
+
+
+def test_the_hook_may_go_in_the_middle_of_a_search(image):
+    """Its address set to 0, or the high byte alone: nothing is heard from there on, and the search is the same."""
+    with Table(image) as ui:
+        hook = ui.look().hook
+        ui.set_up()
+        alone = ui.think(HINT, nodes=300)
+        kinds = [kind for kind, *_ in alone.said]
+        assert INFO in kinds
+
+        def acts():
+            ui.write(hook=ui.gone)
+
+        for command, gone in ((HINT, 0), (GO, 0x44)):
+            for when in [("e", n) for n in range(1, len(kinds) + 1)] + [("t", 1), ("t", 50), ("c", 100000)]:
+                ui.write(hook=hook)
+                ui.set_up()
+                ui.gone = gone
+                status, said, _ = ui.call(command, (*when, acts))
+                assert status == DONE and (when[0] != "e" or len(said) == when[1])
+                seen = ui.look()
+                assert (seen.best, seen.score, seen.nodes_done) == (alone.seen.best, alone.seen.score, alone.seen.nodes_done)
+                assert seen.why == BY_NODES
+
+
 # ---- move now, cancel, and time ----
 
 SLOW_ROOTS = ["1BQ1b3/PPPPPPPP/6K1/8/3n3r/r1n2RNB/pppppppp/1q1R1bNk b - - 0 1",
@@ -614,6 +728,9 @@ def test_why_a_search_ends(image):
         assert ui.think(jiffies=20, depth=32, why=BY_TIME).cycles < 20 * 17045 + 200000
         ui.think(depth=32, when=("t", 200, 0), why=BY_TIME)     # the hook's answer to a tick
         ui.think(nodes=1, why=BY_NODES)
+        ui.set_up("4k3/8/8/8/8/8/8/R3K3 w - - 99 80")           # every move draws, so a search gets as deep as it can
+        assert ui.think(HINT, depth=0, why=BY_DEPTH).seen.depth_done == 32
+        assert ui.think(depth=40, why=BY_DEPTH).seen.depth_done == 32
         ui.set_up("7k/8/5K2/6Q1/8/8/8/8 w - - 0 1")             # mates in one
         ui.think(depth=3, why=BY_DEPTH)
 
@@ -680,6 +797,165 @@ def test_info_is_what_an_iteration_and_a_better_move_make_of_it(image):
             assert heard[0] == heard[1]
             single += len(heard[0]) == 1
         assert single > 0
+
+
+# ---- the example of the document ----
+
+class Core:
+    """The parameter block, as the example has it. In the hook it is that of the event."""
+
+    def __init__(self, ui):
+        self.__dict__.update(ui=ui, seen=None)
+
+    def __getattr__(self, name):
+        return getattr(self.seen or self.ui.look(), name)
+
+    def __setattr__(self, name, value):
+        self.ui.write(**{name: value})
+
+
+class Example(Machine):
+    """Plays by the code in EMBEDDING.md, word for word, with an interrupt every 17,045 cycles while a command runs."""
+
+    def __init__(self, image, turns, **own):
+        """turns: what wait returns, one after the other; the program ends with them."""
+        super().__init__(image)
+        self.heard, self.turns, self.pressed, self.phase = [], iter(turns), None, 0
+        text = (ROOT / "docs/EMBEDDING.md").read_text()
+        text = text[text.index("def interrupt():"):]
+        text = text[:text.index("```")].replace("core.from", "core.from_")
+        self.core, self.own = Core(self), SimpleNamespace(**{"now": 0, "player": {0: 1, 8: 1}, "level": {}, **own})
+        hook = self.look().hook
+        self.names_there = dict(
+            core=self.core, ui=self.own, LOG=self.look().log, START={0: 9, 8: 9}, NONE=NONE, NEW=1, COMPUTER=1, HINT=HINT,
+            WHICH_PIECE=WHICH_PIECE, TURN=TURN, POSITION=POSITION, GAMEOVER=GAMEOVER, key=self.key, show=lambda event: None,
+            wait=self.wait, ask_which=lambda: 5, move_now=lambda: self.enter(MOVE_NOW), cancel=lambda: self.enter(CANCEL),
+            new_game=self.runs(NEW_GAME), play=self.runs(PLAY), back=self.runs(BACK), go=self.runs(GO), hint=self.runs(HINT),
+            flag=self.runs(FLAG), FLAG=2)
+        exec(text, self.names_there)
+        self.hook, self.names_there["hook"] = self.names_there["hook"], hook
+
+    def key(self):
+        pressed, self.pressed = self.pressed, None
+        return pressed
+
+    def wait(self):
+        for turn in self.turns:
+            return turn
+        raise EOFError
+
+    def play(self):
+        with pytest.raises(EOFError):
+            self.names_there["main"]()
+
+    def runs(self, command):
+        def run():
+            phase, self.phase = self.phase or 9000, 0
+            status, said, spent = self.call(command, ("c", phase, self.interrupt))
+            self.after(command, said)
+            return status
+        return run
+
+    def interrupt(self):
+        self.presses()
+        self.names_there["interrupt"]()
+        self.ask("c", self.now + 17045, self.interrupt)
+
+    def presses(self):
+        """The player, in an interrupt."""
+
+    def hears(self, kind, at, seen):
+        self.heard.append((kind, at, seen))
+        self.core.__dict__["seen"] = seen
+        self.hook(kind)
+        self.core.__dict__["seen"] = None
+
+    def after(self, command, said):
+        """command has returned."""
+
+
+def test_the_example_with_move_now_in_the_first_cycles_of_go(image):
+    """The key comes at each moment of the beginning, also where move_now is told that it is too early: that move is
+    played soon, and the wish ends no other search."""
+    answers = set()
+
+    class Game(Example):
+        searches, done = 0, False
+
+        def presses(self):
+            if len(self.heard) >= 2 and not self.done:
+                self.pressed, self.done = "move now", True      # new_game has said its two
+
+        def enter(self, command):
+            answer = super().enter(command)
+            answers.add(answer)
+            return answer
+
+        def after(self, command, said):
+            self.phase = first if command == NEW_GAME else 0
+            if command == GO:
+                self.searches += 1
+                self.own.level = {0: (50, 0, 0), 8: (50, 0, 0)}
+                self.own.now = 1                # an old key
+                if self.searches == 4:
+                    self.own.player = {0: 0, 8: 0}
+
+    for first in range(7, 330, 9):
+        with Game(image, [], level={0: (0, 32, 0)}) as game:
+            game.play()
+            searches = [(kind, at, seen) for kind, at, seen in game.heard if kind == BESTMOVE]
+            assert [seen.why for _, _, seen in searches] == [BY_MOVE_NOW] + [BY_NODES] * 3 and game.look().number == 4
+            assert searches[0][1] < 500000
+    assert answers == {DONE, NOT_THINKING}
+
+
+def test_the_example_when_a_clock_falls(image):
+    """At any moment of a search, also between its end and the event turn: the side that thought has lost, or has mated."""
+    with Table(image) as ui:
+        ui.set_up()
+        said = ui.think(nodes=60).said
+        ends, turn = said[-3][1], said[-1][1]
+    results = []
+    for moment in (*range(ends - 60000, ends, 15000), *range(ends - 300, turn, 2500), turn - 20):
+        class Game(Example):
+            def after(self, command, said):
+                self.phase = moment
+
+            def presses(self):
+                if len(self.heard) > 2:
+                    self.own.clock = {0: 0, 8: 9}
+        with Game(image, [], player={0: 1, 8: 0}, level={0: (60, 0, 0)}) as game:
+            game.play()
+            seen = game.look()
+            assert (seen.result, seen.game_state) == (BLACK_WON, FLAG_FELL)
+            results.append(seen.number)
+    assert set(results) == {0, 1}               # before the move, and after it
+
+
+def test_the_rest_of_the_example(image):
+    """A person against the computer: moves, which piece, a hint, back, and a new game in the middle of a search."""
+    class Game(Example):
+        def presses(self):
+            if self.heard and self.heard[-1][0] == THINKING and self.look().number == 3 and not self.done:
+                self.done, self.pressed = True, "new game"
+
+    def turns():
+        yield "hint"
+        yield "back"                            # nothing to take back: refused, and no harm
+        for own.move in ((0x14, 0x34), (0x06, 0x25)):
+            yield "move"
+        own.player = {0: 0, 8: 0}
+        assert game.look().number == 0          # the new game has come
+        own.move = 0x14, 0x34
+        yield "move"
+
+    with Game(image, turns(), player={0: 0, 8: 1}, level={0: (60, 0, 0), 8: (400, 0, 0), HINT: (60, 0, 0)}) as game:
+        game.done, own = False, game.own
+        game.play()
+        kinds = [kind for kind, *_ in game.heard if kind not in (INFO, TURN)]
+        assert kinds == [POSITION, THINKING, HINTED, REFUSED, REFUSED, MOVED, THINKING, BESTMOVE, MOVED, MOVED, THINKING,
+                         BESTMOVE, POSITION, MOVED]
+        assert game.look().number == 1
 
 
 # ---- who plays: nobody asks ----

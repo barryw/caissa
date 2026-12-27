@@ -76,7 +76,10 @@ tick:
         bne inform
 only_tick:
         lda #TICK
+        ldx HOOK+1                      ; the host may have taken it away
+        beq 1f
         jmp (HOOK)
+1:      rts
 
 inform: lda best_from
         ora best_to
@@ -127,7 +130,8 @@ cancel:
         bcs 1f                          ; always
 move_now:
         clc
-1:      lda thinking
+1:      cld
+        lda thinking
         beq 3f
         bcc 2f
         sta cancelled
@@ -162,7 +166,8 @@ set_up: lda STATUS
         sta NUMBER+1
         ldx #POSITION_SET
 
-; There is another position: says so with the event X, and then whose turn it is or how the game has ended.
+; There is another position: says so with the event X, and then whose turn it is or how the game has ended. RESULT is 0,
+; and right before the first of the two. SIDE is said again: the hook may have written it for a command that was BUSY.
 changed:
         txa
         pha
@@ -173,15 +178,20 @@ changed:
         sta CHECK+\k
         .endr
         jsr state
-        pla
-        cmp #MOVED
-        bne 1f
-        jsr mark_check
-        lda #MOVED
-1:      jsr send
         lda GAME_STATE
         cmp #CHECKMATE
-        bcs over
+        bcc 1f
+        jsr set_result
+1:      pla
+        cmp #MOVED
+        bne 2f
+        jsr mark_check
+        lda #MOVED
+2:      jsr send
+        lda idle+side
+        sta SIDE
+        lda RESULT
+        bne over
         lda #TURN
         bne last_event                  ; always
 
@@ -197,7 +207,12 @@ flag:   ldy #FLAG_FELL
         jsr begin
         sty GAME_STATE
         tya
-over:                                   ; A = GAME_STATE, 2 or more
+        jsr set_result
+over:   lda #GAMEOVER
+        bne last_event                  ; always
+
+; In: A = GAME_STATE, 2 or more; SIDE. Out: RESULT. Changes A, X.
+set_result:
         ldx #DRAWN
         cmp #CHECKMATE
         beq 1f
@@ -210,8 +225,7 @@ over:                                   ; A = GAME_STATE, 2 or more
         bne 2f
         inx                             ; BLACK_WON
 2:      stx RESULT
-        lda #GAMEOVER
-        bne last_event                  ; always
+        rts
 
 ; ---- the beginning and the end of a command ----
 
@@ -396,6 +410,7 @@ hint:   ldy #HINT
         lda goal
         cmp #HINT
         beq to_done
+        jsr unpack_best                 ; again: the hook may have written another move there, as read_text does
         lda BEST
         sta MOVE
         lda BEST+1
@@ -638,13 +653,15 @@ read_text:
         and #0x5F
         ldy #QUEEN
 1:      cmp LETTERS-1,y
-        beq 2f
+        beq 3f
         dey
         cpy #KNIGHT
         bcs 1b
 no_text:
         lda #BAD_MOVE
         rts
+3:      lda TEXT+1,x                    ; and that is all
+        bne no_text
 2:      sty PROMOTION
         lda #DONE
         rts

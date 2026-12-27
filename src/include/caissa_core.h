@@ -155,7 +155,7 @@ struct caissa_params {
     uint8_t valid;
     uint8_t trouble;                /* not 0: the score is falling */
     /* For a user interface. */
-    void (*hook)(void);             /* written by the host; in assembly: see EMBEDDING.md */
+    void (*hook)(void);             /* written by the host between commands; in assembly: see EMBEDDING.md */
     uint8_t side;                   /* to move; the host writes who loses, for resign and flag */
     uint8_t result;
     uint8_t why;
@@ -238,7 +238,9 @@ static inline uint8_t caissa_piece_at(uint8_t square)
 
 /* ---- for a user interface ---- */
 
-/* They return their status: CAISSA->status stays as it was if that is CAISSA_BUSY or CAISSA_NOT_THINKING. */
+/* They return their status: CAISSA->status stays as it was if that is CAISSA_BUSY or CAISSA_NOT_THINKING. Those that take
+ * something have written it by then, so do not call them from the hook: after it the core says what it says in the next
+ * event, but in the last event of a command side and the move stay as you wrote them. */
 static inline uint8_t caissa_command(uint16_t entry) { return ((uint8_t (*)(void))(CAISSA_BASE + entry))(); }
 
 static inline uint8_t caissa_new_game(void) { return caissa_command(CAISSA_NEW_GAME); }
