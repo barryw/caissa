@@ -1,5 +1,4 @@
 /build/
-/tools/fastcolossus/fastcolossus
 .venv/
 __pycache__/
 *.o

@@ -1,0 +1,39 @@
+"""make, and make clean, which must leave what the build did not make: build/ also holds matches, training data and
+Colossus's files, and core/build/ of an older checkout too, and none of those can be made again."""
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_clean_removes_what_the_build_made_and_nothing_else(tmp_path):
+    tree = tmp_path / "tree"
+    for folder in ("src", "examples", "model", "tests", "tools"):
+        shutil.copytree(ROOT / folder, tree / folder, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(ROOT / "Makefile", tree)
+
+    def files():
+        return {str(p.relative_to(tree)) for p in tree.rglob("*") if p.is_file()}
+
+    def make(*arguments):
+        made = subprocess.run(["make", "-C", tree, *arguments], capture_output=True, text=True)
+        assert made.returncode == 0, made.stdout + made.stderr
+
+    source = files()
+    make()
+    assert "build/6502/core.bin" in files()
+    make("-j4", "build", "build/keycolossus", "build/chesscard", "build/6502/shadow", "build/6502/core_sim",
+         "build/6502/core.prg")
+    assert {name for name in files() - source if not name.startswith("build/")} == set()
+    (tree / "build/curve/san_test_eval").touch()     # to link it takes sanitizers that not every clang has
+    others = {"build/colossus_extract/runtime/ready.ram.bin", "build/match/games.pgn", "build/6502/notes.txt",
+              "build/test_perft", "build/match_games.pgn", "build/curve/NET.h",
+              "build/curve/test_games.pgn", "build/curve/test_match/games.pgn",
+              "build/curve/test_positions.txt", "build/curve/san_test_log.txt",
+              "core/build/match/games.pgn", "core/build/6502/core.bin", "core/build/strength/data/seed2101.bin"}
+    for name in others:
+        (tree / name).parent.mkdir(parents=True, exist_ok=True)
+        (tree / name).write_text("not made by make")
+    make("clean")
+    assert files() == source | others
