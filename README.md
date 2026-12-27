@@ -182,8 +182,6 @@ The build fails if the tests run less than 99.7% of the engine's instructions, o
 | [`tools`](https://github.com/barryw/caissa/tree/main/tools) | simulators, matches, training, release |
 | [`docs`](https://github.com/barryw/caissa/tree/main/docs) | the documents |
 
-Until commit e9ced46 this repository held an older engine, written in C.
-
 ## Contributing
 
 Bug reports and changes are welcome, in the [issues](https://github.com/barryw/caissa/issues) and as pull requests. A game that went wrong is best sent as its position or its moves, with the output of `make version`.

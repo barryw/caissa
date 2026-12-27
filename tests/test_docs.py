@@ -191,7 +191,7 @@ def facts():
         "`$0801` to `$1FFF` and `$C000` to `$CFFF`", "2 KB or none is possible", "an NMOS 6502, 6510 or 8500",
         f"The engine of version {VERSION} comes out", f"Its SHA-256 is `{sha}`",
         f"less than {floor['instructions']}% of", f"less than {floor['branch ways']}% of",
-        f"/llvm-mos-sdk/releases/download/{one(r'llvm-mos-sdk/releases/download/(v[0-9.]+)/', pipeline)[0]}/", "Until commit e9ced46 ", "the 95% interval",
+        f"/llvm-mos-sdk/releases/download/{one(r'llvm-mos-sdk/releases/download/(v[0-9.]+)/', pipeline)[0]}/", "the 95% interval",
         # What must stand beside the scores.
         "**This is not a FIDE rating.** Caïssa has played programs, not rated people.", "**Nothing was played on a real C64.**",
         "at about five times the C64's clock rate. Its time credit gives it more time still",

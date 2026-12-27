@@ -5,8 +5,7 @@ The form is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), an
 
 ## [1.0.0] - 2026-12-27
 
-A new engine, written in 6502 assembly. It has nothing in common with the one that this repository held before,
-which was written in C and ended at commit e9ced46.
+The first release: a chess engine written in 6502 assembly.
 
 ### Added
 

@@ -144,7 +144,6 @@ def test_what_does_not_fit_on_a_disk_is_refused():
 
 
 def test_nothing_private_is_in_the_repository():
-    """But in docs/superpowers, which is the history of the plans."""
     files = [path for folder in ("src", "model", "tests", "tools", "examples") for path in (ROOT / folder).rglob("*")
              if path.is_file() and "__pycache__" not in path.parts]
     files += [path for path in (*ROOT.iterdir(), *(ROOT / "docs").iterdir()) if path.is_file() and path.name != ".git"]
