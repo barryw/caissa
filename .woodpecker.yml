@@ -10,7 +10,7 @@ labels:
   platform: linux/amd64
 
 variables:
-  - &image python:3.13-trixie       # has gcc, make and git too
+  - &image python:3.13-trixie@sha256:c755b9da2bbf247d2ee0b9ea65436657f28b6e16fe086a8f5a3db99eea1d46de    # has gcc, make and git too
 
 steps:
   - name: tools
@@ -20,7 +20,7 @@ steps:
       LLVM_MOS_SHA256: f007595758e421a73fe605c1e7783e9e0597f3e28ef2e722d17c82cef76de0f6
     commands:
       - python -m venv build/ci
-      - build/ci/bin/pip install --quiet chess==1.11.2 numpy==2.4.4 pytest==9.0.2
+      - build/ci/bin/pip install --quiet --require-hashes -r tests/requirements.txt --build-constraint tests/requirements.txt
       - curl -fsSL --retry 3 -o build/ci/llvm-mos.tar.xz "$LLVM_MOS"
       - echo "$LLVM_MOS_SHA256  build/ci/llvm-mos.tar.xz" | sha256sum -c
       - tar -xJf build/ci/llvm-mos.tar.xz -C build/ci
@@ -39,9 +39,12 @@ steps:
     commands:
       - make -j4 test PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
-  # Last: it also finds what the steps before wrote outside build/.
   - name: lint
     image: *image
     commands:
       - git config --global --add safe.directory "$CI_WORKSPACE"
       - make lint
+      # Everything is built and tested by now, in a fresh clone.
+      - |
+        written=$(git status --porcelain --ignored | grep -vx '!! build/' || true)
+        test -z "$written" || { echo "written outside build/:"; echo "$written"; exit 1; }
