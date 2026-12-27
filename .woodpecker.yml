@@ -74,7 +74,7 @@ steps:
         done)
         test -z "$written" || { echo "written outside build/:"; echo "$written"; exit 1; }
 
-  # The archives of a release. They are built and not published: that takes a secret, which this repository does not have.
+  # The archives of a release, from a tag that fits VERSION. All tests have passed by now.
   - name: release
     image: *image
     when:
@@ -83,3 +83,18 @@ steps:
       - |
         test "$CI_COMMIT_TAG" = "v$(cat VERSION)" || { echo "the tag is $CI_COMMIT_TAG, VERSION says $(cat VERSION)"; exit 1; }
       - make release PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+
+  # A release on GitHub with these archives and what CHANGELOG.md says of the version. Only this step sees the token.
+  - name: publish
+    image: *image
+    when:
+      - event: tag
+    environment:
+      GH_REPO: barryw/caissa
+      GH_TOKEN:
+        from_secret: github_token
+    commands:
+      - apt-get -qq update && apt-get -qq install -y --no-install-recommends gh >/dev/null
+      - awk -v head="## [$(cat VERSION)]" 'index($0, "## [") == 1 { on = index($0, head) == 1; next } on' CHANGELOG.md > build/release-notes.md
+      - test -s build/release-notes.md
+      - gh release create "$CI_COMMIT_TAG" build/release/caissa-*.tar.gz build/release/caissa-*.zip --verify-tag --title "Caïssa $(cat VERSION)" --notes-file build/release-notes.md
