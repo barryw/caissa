@@ -190,15 +190,38 @@ def test_every_routine_does_what_the_model_does(image, tmp_path):
                 assert calls and float(calls[1]) > 0, name
 
 
-def test_random_games_and_perft_and_crowded_positions(image, tmp_path):
+def assembly_perft(image, positions):
+    """The 6502 code generates, tests, plays and takes back every move, on its own memory. No move comes from the model."""
+    def count(position):
+        fen, depth = position
+        result = shadow(image, "perft", depth, fen)
+        assert result.returncode == 0, result.stderr
+        return int(result.stdout.split()[0])
+    with ThreadPoolExecutor(4) as pool:
+        return list(pool.map(count, positions))
+
+
+def test_perft_of_the_assembly(image):
+    """As deep as the model in test_perft.py: 15 million positions, counted by python-chess before."""
+    expected = json.loads((ROOT / "tests/perft_expected.json").read_text())
+    assert assembly_perft(image, PERFT) == [expected[fen][depth - 1] for fen, depth in PERFT]
+
+
+@pytest.mark.parametrize("offset,change,count", [(0x78 - 0x10, 0xE0, 9429), (0x78 + 0x0E, 0x01, 9729)])
+def test_perft_of_the_assembly_finds_a_wrong_table(image, tmp_path, offset, change, count):
+    """One byte is wrong of JOINED, which says what attacks along which line: one square down, and a knight's jump."""
+    fen = PERFT[5][0]
+    wrong = altered(image, tmp_path, symbols(image)["JOINED"] + offset, change)
+    assert assembly_perft(image, [(fen, 3)]) == [9483] and assembly_perft(wrong, [(fen, 3)]) == [count]
+
+
+def test_random_games_and_crowded_positions(image, tmp_path):
     """Games by commit, with a walk up and down the plies of a search from one position of each.
-    Perft by the core alone. In 2,000 crowded positions, at the root alone, the exchange of every
+    In 2,000 crowded positions, at the root alone, the exchange of every
     capture, 8 random values each for move_pseudo_legal, twice over, and the order of all moves
     with a history full of equals. Side by side, for time."""
-    expected = json.loads((ROOT / "tests/perft_expected.json").read_text())
     with ThreadPoolExecutor() as pool:
         played = pool.submit(shadow, image, "games", 200)
-        counted = pool.submit(shadow, image, "perft", 3, *expected)
         lines = [MOST_MOVES] + EQUALS + crowded(1995, 6)
         tried = []
         for i in range(4):
@@ -209,9 +232,6 @@ def test_random_games_and_perft_and_crowded_positions(image, tmp_path):
     games, moves, reversible, *rare = map(int, re.findall(r"\d+", result.stdout.split("\n")[0]))
     assert games == 200 and moves > 40000 and reversible > 100
     assert len(rare) == 9 and all(rare), result.stdout       # castling, en passant, promotions
-    result = counted.result()
-    assert result.returncode == 0, result.stderr
-    assert [int(n) for n in re.findall(r"^\d+$", result.stdout, re.M)] == [n[2] for n in expected.values()]
     for run in tried:
         assert run.result().returncode == 0, run.result().stderr
         assert "\n500 positions, " in run.result().stdout
