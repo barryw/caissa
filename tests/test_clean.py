@@ -26,6 +26,7 @@ def test_clean_removes_what_the_build_made_and_nothing_else(tmp_path):
     make("-j4", "all", "build/6502/core.prg", *(f"build/curve/test_{name}" for name in ("eval", "moves")))
     assert {name for name in files() - source if not name.startswith("build/")} == set()
     (tree / "build/curve/san_test_eval").touch()     # to link it takes sanitizers that not every clang has
+    (tree / "build/curve.dylib").touch()             # the tests of training build it
     others = {"build/colossus_extract/runtime/ready.ram.bin", "build/match/games.pgn", "build/6502/notes.txt",
               "build/test_perft", "build/match_games.pgn", "build/curve/NET.h",
               "build/curve/test_games.pgn", "build/curve/test_match/games.pgn",

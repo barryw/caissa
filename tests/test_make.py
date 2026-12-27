@@ -70,7 +70,8 @@ def test_lint_lets_the_layout_and_the_outputs_be(tree):
 
 
 @pytest.mark.parametrize("name", ["notes.txt", "core/api.s", "src/sim/a.c", "src/notes.txt", "tools/a.py", "tools/new/a.py",
-                                  "tools/match/openings/a.pgn", "tests/data/a.txt", "a b.txt"])
+                                  "tools/match/openings/a.pgn", "tests/data/a.txt", "tests/a.o", "examples/a.prg",
+                                  "a b.txt"])
 def test_lint_finds_a_tracked_file_outside_the_layout(tree, name):
     write(tree / name)
     run("git", "add", name, cwd=tree)
@@ -94,8 +95,17 @@ def test_lint_finds_a_tracked_file_that_make_builds(tree):
     assert code != 0 and "make builds" in said and "  src/tables.s\n" in said and "  src/api.s" not in said
 
 
-@pytest.mark.parametrize("name", ["tools/match/fastcolossus", "tests/__pycache__/a.pyc", "core/build/match/games.pgn"])
-def test_lint_finds_an_output_outside_build(tree, name):
-    write(tree / name)
-    code, said = lint(tree)
-    assert code != 0 and "neither tracked nor in build/" in said and f"  {name.split('/')[0]}" in said
+def test_lint_judges_tracked_files_only(tree):
+    for name in ("notes.txt", ".vscode/settings.json", "tests/__pycache__/a.pyc", "core/build/match/games.pgn"):
+        write(tree / name)
+    assert lint(tree) == (0, "")
+
+
+def test_a_test_that_hangs_ends_the_run_and_is_named(tmp_path):
+    """In a directory with a space in its name, which every path in a recipe has to stand."""
+    tree = tmp_path / "with a space"
+    (tree / "tests").mkdir(parents=True)
+    shutil.copy2(ROOT / "Makefile", tree)
+    (tree / "tests/test_sleeps.py").write_text("import time\n\n\ndef test_that_sleeps():\n    time.sleep(60)\n")
+    code, said = run("make", "-s", "-o", "all", "-o", "c-test", "TEST_LIMIT=2", "test-fast", cwd=tree)
+    assert code != 0 and "Timeout (0:00:02)!" in said and "in test_that_sleeps" in said

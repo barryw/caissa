@@ -21,7 +21,10 @@ X64SC ?= x64sc
 CC64 ?= mos-c64-clang
 # What Python keeps for itself would else lie beside the sources.
 export PYTHONPYCACHEPREFIX := $(CURDIR)/build/pycache
-PYTEST := $(PY) -m pytest -q -o cache_dir=$(CURDIR)/build/pytest
+# A test that runs for TEST_LIMIT seconds hangs: the run ends there and prints where it stood. The longest takes 2 minutes.
+TEST_LIMIT := 900
+PYTEST = $(PY) -m pytest -q -o "cache_dir=$(CURDIR)/build/pytest" \
+    -o faulthandler_timeout=$(TEST_LIMIT) -o faulthandler_exit_on_timeout=true
 
 # $(call NEED,PROGRAM,what it is)
 NEED = @command -v $(1) >/dev/null || { echo "$(1) is missing: $(2)" >&2; exit 1; }
@@ -264,7 +267,7 @@ run-%: $(B)/%
 	@$<
 
 .PHONY: lint match
-lint:           ## is every file in its place, and every output in build/?
+lint:           ## is every tracked file in its place, and none of them an output?
 	@MAKE=$(MAKE) tools/lint.sh
 
 HOW_TO_MATCH := ARGS="asm:build/6502/core:14000000 colossus --openings tools/match/openings/openings_asm.txt --count 4 --out build/NAME"
@@ -276,7 +279,7 @@ match: has-python all   ## a match, ARGS="SIDE SIDE --openings FILE --count N --
 .PHONY: clean
 clean:          ## removes what the build made, by name: matches and data in build/ stay
 	rm -rf build/pycache build/pytest
-	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard
+	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/curve.dylib
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) build/6502/search_for_shadow.c $(addprefix $(IMAGE)/,variables \
 	    gen_tables tables.s constants.inc core.elf core.bin core.sym core.prg fits.ld example.prg example.prg.elf \
