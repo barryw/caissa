@@ -27,6 +27,10 @@
 
 Caïssa played long matches against other chess programs for the C64. The score counts a win as one point and a draw as half. Below it is the 95% interval: the smaller the match, the wider it is.
 
+<p align="center">
+  <img src="docs/strength.svg" width="720" alt="Bar chart of Caïssa's score in the twelve matches of the table below: every bar is over the line of an even match, the longest against Colossus, the shortest against The Final ChessCard with its time credit">
+</p>
+
 | Opponent | Caïssa's score | Time a move | Games |
 |---|---|---|---|
 | The Final ChessCard, level 15, with its time credit | **61.1%**<br>56.5–65.8% | card 24.7 s, Caïssa 13.8 s | 400 |
