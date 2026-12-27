@@ -310,7 +310,7 @@ static Move take_best_capture(uint8_t ply)
 }
 
 /* The most that taking a piece raises the evaluation, by its type: nine times in ten
- * the first net, net8, changed by at most 50 less when it was removed. 0 is a promotion to less than a
+ * its removal changed the evaluation by at most 50 less. 0 is a promotion to less than a
  * queen that takes nothing. */
 static const int16_t DELTA[QUEEN] = { 100, 200, 480, 530, 730 };
 

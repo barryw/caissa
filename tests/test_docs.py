@@ -138,9 +138,9 @@ def test_the_bounds_and_statuses_of_the_calls():
 # ---- README.md ----
 
 def summary():
-    """The rows of the first table of docs/RESULTS.md."""
+    """The rows of the table of matches in docs/RESULTS.md."""
     text = (ROOT / "docs/RESULTS.md").read_text()
-    return re.findall(r"^\| (.+) \| (.+) \| (.+) \|$", text[:text.index("**Do not add these")], re.M)[1:]
+    return re.findall(r"^\| (.+) \| (.+) \|$", text[:text.index("The mean depth was")], re.M)[1:]
 
 
 def facts():
@@ -158,20 +158,19 @@ def facts():
         assert found, pattern
         return found.groups()
 
-    low, high = one(r"Rating at 3 minutes a move on a C64: between about (\d+) and (\d+)")
-    slow, fast = one(r"Rating at 14 million cycles \(14 s\) a move .*?: between about (\d+) and (\d+)")
+    low, high = one(r"At 3 minutes a move on a C64: between about (\d+) and (\d+)")
+    slow, fast = one(r"At 14 million cycles \(14 s\) a move: between about (\d+) and (\d+)")
     assert int(low) < 2200 < int(high) and "The scale is good to about 100." in results
     screen = one(r"Seconds with the screen off; with it on (\d) to (\d)% more")
-    a_nodes = one(r"the core completed ([\d.]+) plies and ([\d,]+) nodes a move in the mean in A, ([\d.]+) and ([\d,]+) in B\. Quirkafleeg")
+    a_nodes = one(r"Caïssa completed ([\d.]+) half-moves and ([\d,]+) positions a move in the mean at 15 s, ([\d.]+) and ([\d,]+) at about 3 minutes")
     leo, = one(r"\*\*LEO thinks with its screen on\*\*, which it cannot switch off and which takes about ([\d.]+%) of its cycles")
-    searches, = one(r": (\d+) searches each, and move, score, positions, depth and cycles were the same in all")
     games, = one(r"no measurable gain or loss, .*?, ([\d,]+) games")
     inputs, units = one(r"Inputs: (\d+) per side", network)[0], one(r"Hidden layer: (\d+) units per side", network)[0]
     credit, = one(r"\*\*Not the product's level 244\*\*: with the credit the C64 would have asked for about (\d+) s a move")
     commands = len(re.findall(r"^\| `\$58[0-9A-F]{2}` \|", api, re.M))
     bare = len(re.findall(r"^\| `\$[01][0-9A-F]` \| `\w+` \|", api, re.M))
     events = len(re.findall(r"^    CAISSA_EVENT_\w+ = \d+", header, re.M))
-    assert re.search(r"\| The opening book: no measurable gain or loss", results) and "Intervals are 95%, by pairs of games." in results
+    assert "**The opening book**: no measurable gain or loss" in results and "Intervals are 95%, by pairs of games:" in results
     assert bare == 9 and size == 24 * 1024 and 2000 < len(book) <= 2048 and "about five times the C64's clock rate" in results
     memory = [f"| {row}" for row in ("`$0002`-`$005A` | 89 |", f"`$2000`-`$7FFF` | {size:,} |", "`$8000`-`$8FFF` | 4,096 |",
                                      "`$9000`-`$9FFF` | 4,096 |")]
@@ -184,7 +183,6 @@ def facts():
         f"between about {low} and {high} at 3 minutes a move**: around 2200, give or take 100",
         f"At 14 seconds a move it is between about {slow} and {fast}.", f"needs {screen[0]} to {screen[1]}% more",
         f"takes about {leo} of its cycles",
-        f"before version {VERSION}**", f"in {searches} searches of each",
         f"{a_nodes[1]} positions a move at 15 seconds, {a_nodes[0]} half-moves deep in the mean, and {a_nodes[3]} at about 3 minutes, {a_nodes[2]} deep",
         f"{int.from_bytes(book[:2], 'little')} positions in 2 KB", f"In a test of {games} games",
         f"{inputs} inputs and {units} hidden units for each side", f"{commands} commands and one hook that hears of {events} kinds",
@@ -204,7 +202,7 @@ def facts():
 
 def test_the_scores_of_the_readme_are_those_of_the_results():
     """Opponent, time, games, score and interval of every row; and no match of the delivered engine is left out in silence."""
-    ours = [(text, note) for text, image, note in summary() if image.startswith("`ef9447991953") and " against " in text]
+    ours = summary()
     assert len(ours) == 13
     readme, used = (ROOT / "README.md").read_text(), []
     rows = re.findall(r"^\| (.+) \| \*\*([\d.]+%)\*\*<br>([\d.]+–[\d.]+%) \| (.+) \| (\d+) \|$", readme, re.M)
@@ -222,7 +220,7 @@ def test_the_scores_of_the_readme_are_those_of_the_results():
         assert ("strongest" in text) == ("strongest" in opponent) and ("tournament level" in text) == ("tournament level" in opponent)
         assert ("16 MB REU" in text) == ("16 MB REU, Caïssa without" in opponent)
     left_out, = set(range(13)) - set(used)
-    assert "**the core without a clock**" in ours[left_out][0] and "one more against Quirkafleeg, in which Caïssa had no clock" in readme
+    assert "**Caïssa without a clock**" in ours[left_out][0] and "one more against Quirkafleeg, in which Caïssa had no clock" in readme
 
 
 def test_every_other_number_of_the_readme_has_a_source(built):       # noqa: F811

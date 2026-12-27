@@ -428,7 +428,7 @@ $(SUITE_PLACES:%=run-suite-%): run-suite-%: sim6502-suites
 lint:           ## is every tracked file in its place, and none of them an output?
 	@MAKE=$(MAKE) tools/lint.sh
 
-HOW_TO_MATCH := ARGS="asm:build/6502/core:14000000 colossus --openings tools/match/openings/openings_asm.txt --count 4 --out build/NAME"
+HOW_TO_MATCH := ARGS="asm:build/6502/core:14000000 colossus --openings tools/match/openings/openings_colossus.txt --count 4 --out build/NAME"
 match: has-python all   ## a match, ARGS="SIDE SIDE --openings FILE --count N --out DIR"; sides: tools/match/engines.py
 	@test -n '$(ARGS)' || { echo 'make match $(HOW_TO_MATCH)' >&2; exit 1; }
 	$(PY) tools/match/run_match.py $(ARGS)

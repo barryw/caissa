@@ -101,7 +101,7 @@ def test_a_match_without_its_sides_says_how():
 @pytest.fixture
 def tree(tmp_path):
     """A small repository with the layout, clean."""
-    for name in ("Makefile", "VERSION", ".gitignore", "tools/lint.sh", "src/api.s", "tools/match/openings/openings_long.txt"):
+    for name in ("Makefile", "VERSION", ".gitignore", "tools/lint.sh", "src/api.s", "tools/match/openings/openings_leo.txt"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, tmp_path / name)
     assert run("git", "init", "-q", cwd=tmp_path)[0] == 0
@@ -151,7 +151,7 @@ def test_lint_finds_a_tracked_file_that_make_builds(tree):
 
 
 def test_lint_judges_tracked_files_only(tree):
-    for name in ("notes.txt", ".vscode/settings.json", "tests/__pycache__/a.pyc", "core/build/match/games.pgn"):
+    for name in ("notes.txt", ".vscode/settings.json", "tests/__pycache__/a.pyc", "other/build/match/games.pgn"):
         write(tree / name)
     assert lint(tree) == (0, "")
 

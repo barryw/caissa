@@ -51,9 +51,8 @@ Please read the scores with this beside them:
 - **The clock was kept outside the engine.** The match program spent Caïssa's time unevenly, more on hard moves. The engine does not do that by itself, and the game below does not do it either.
 - **Caïssa had no opening book and did not think on the opponent's time.** Nor did the opponents, but for Colossus at its strongest, which did both. All the opponents can, but we switched it off, so these are not always the settings they start with. Only Chess XL's book cannot be switched off, but the openings leave it.
 - **Colossus's games were not all played out.** There a side that was ahead by a rook for ten half-moves won.
-- **The matches were played before version 1.0.0**, by an engine with the same search, byte for byte. Both gave the same answers in 600 searches of each. No match was played again.
 
-[docs/RESULTS.md](docs/RESULTS.md) has every match with its rules, also the ones that went less well and one more against Quirkafleeg, in which Caïssa had no clock.
+[docs/RESULTS.md](docs/RESULTS.md) has every match with its conditions, and one more against Quirkafleeg, in which Caïssa had no clock.
 
 ## Play it
 

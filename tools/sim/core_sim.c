@@ -115,7 +115,7 @@ enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIE
 
 #define JIFFY   16421               /* cycles */
 #define IRQ     219                 /* what the KERNAL's interrupt takes, entry and RTI included: measured with
-                                     * Colossus, see RESULTS.md */
+                                     * Colossus */
 #define RULE    150                 /* and what says_stop would take in it, generously */
 #define RESERVE 100000              /* cycles from the order to end to the end of the time of a move */
 

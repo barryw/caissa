@@ -1,5 +1,5 @@
 """make, and make clean, which must leave what the build did not make: build/ also holds matches, training data and
-Colossus's files, and core/build/ of an older checkout too, and none of those can be made again."""
+Colossus's files, and none of those can be made again."""
 import re
 import shutil
 import subprocess
@@ -41,7 +41,7 @@ def test_clean_removes_what_the_build_made_and_nothing_else(tmp_path):
               "build/test_perft", "build/chess/notes.png", "build/match_games.pgn", "build/curve/NET.h",
               "build/curve/test_games.pgn", "build/curve/test_match/games.pgn",
               "build/curve/test_positions.txt", "build/curve/san_test_log.txt",
-              "core/build/match/games.pgn", "core/build/6502/core.bin", "core/build/strength/data/seed2101.bin"}
+              "other/build/6502/core.bin", "build/strength/data/seed2101.bin"}
     for name in others:
         (tree / name).parent.mkdir(parents=True, exist_ok=True)
         (tree / name).write_text("not made by make")

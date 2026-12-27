@@ -300,7 +300,7 @@ class ColossusGame:
                 best = best_line_move(screen)
                 if best and self.keys:
                     # Not a reply here: it is not on Colossus's board, so that cannot be compared,
-                    # and Colossus may never make it (seen where it hangs, RESULTS.md).
+                    # and Colossus may never make it (seen where it hangs).
                     raise ColossusStall(f"its search stands still at ply {ply}, best line {best}, "
                                         f"no move listed\n{screen}")
                 if best:

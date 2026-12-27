@@ -577,7 +577,7 @@ real_roms = pytest.mark.skipif(not has_roms(), reason="no ROMs of The Final Ches
 @real_roms
 def test_the_real_card_as_it_answers_in_mame(built, monkeypatch):
     monkeypatch.setattr(chesscard, "SIMULATOR", built / "chesscard")
-    # The first is what the whole cartridge gave in MAME too: RESULTS.md. A book would answer at once with depth 0.
+    # The first is what the whole cartridge gave in MAME too. A book would answer at once with depth 0.
     for brom, said in (("1.5", "move e7e6 cycles 15941016 score -21 depth 5 state 1"),
                        ("3.6", "move e7e6 cycles 17710056 score -12 depth 5 state 1")):
         card = engines.make_engine(f"chesscard:15:{brom}")

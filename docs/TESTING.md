@@ -68,4 +68,4 @@ sim6502 has no interrupts, so these stay with our own simulator, in `tests/test_
 - an instruction does not run, or a branch goes only one way, and has no reason there, or
 - a reason there is for one that does run, or goes both ways.
 
-The simulator of all other targets is compiled without any of this, so it is as fast as before.
+The simulator of all other targets is compiled without any of this, so it is not slowed.

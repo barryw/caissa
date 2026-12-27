@@ -11,13 +11,13 @@ python3 tools/match/dump_colossus_runtime.py --d64 COLOSSUS.D64
 python3 tools/match/dump_colossus_runtime.py --bank cpu --tag ready_cpu --no-boot
 ```
 
-The program is `COLOSSUS 4.0-D` on the disk; for an image that names it otherwise there is `--program`. No two snapshots are the same: clocks, the stack, the line of LOAD in BASIC's input buffer and memory that Colossus never writes differ. In four games from an old and a new snapshot the moves were the same, and a few of them took another time, for its clock stood elsewhere.
+The program is `COLOSSUS 4.0-D` on the disk; for an image that names it otherwise there is `--program`. No two snapshots are the same: clocks, the stack, the line of LOAD in BASIC's input buffer and memory that Colossus never writes differ. In four games from two snapshots the moves were the same, and a few of them took another time, for its clock stood elsewhere.
 
 ## The simulator
 
 `tools/match/fastcolossus.c` adds to `tools/sim/cpu6502.c` what Colossus needs of a C64: ROM and I/O banking by `$01`, the timers of CIA 1 with the interrupt 60 times a second, and the raster. `tools/match/match_fast.py` drives it over a line protocol. `make all` builds it.
 
-**Checked against VICE** on 2026-06-17: stepped from the same snapshot, program counter and registers were the same for at least 6,000 instructions. `1. e4` is answered with `e7e5`, as in VICE. The tool for that, `vice_diff.py`, went after commit `b89fa4a`.
+**Checked against VICE**: stepped from the same snapshot, program counter and registers were the same for at least 6,000 instructions. `1. e4` is answered with `e7e5`, as in VICE.
 
 ## Verified Control Bytes
 
@@ -26,7 +26,7 @@ The program is `COLOSSUS 4.0-D` on the disk; for an image that names it otherwis
 - `$B465`: game mode. Default is `2`; `5` is correspondence mode and can run without returning inside a usual limit of cycles.
 - `$B466/$B467`: mode and time-control values of the menu. Changing them did not alter the time of the first move in the tested path.
 - `$B469/$B46E`: normal-mode move-time bytes. `02` produced about one C64 minute on `e2e4`; `0A` produced about five C64 minutes. `$B468/$B46A/$B46F` are kept at `0` then.
-- What the menu itself writes (Shift-T, average mode; found on 2026-12-25): `$B468/$B469/$B46A` seconds, minutes and hours for the first 60 moves, `$B46B/$B46C/$B46D` for each later 60, `$B46E/$B46F` minutes and hours. 180 s a move is 3 in `$B46A`, `$B46D` and `$B46F`, 0 in the others. Setting only `$B469/$B46E` leaves 10 s a move after move 60.
+- What the menu itself writes (Shift-T, average mode): `$B468/$B469/$B46A` seconds, minutes and hours for the first 60 moves, `$B46B/$B46C/$B46D` for each later 60, `$B46E/$B46F` minutes and hours. 180 s a move is 3 in `$B46A`, `$B46D` and `$B46F`, 0 in the others. Setting only `$B469/$B46E` leaves 10 s a move after move 60.
 - `$B417`: the cursor's square, 10 * rank + file. `$B327` on: the game's board as drawn, right during prediction too (`tools/match/colossus.py`).
 - `$B49B`: prediction enabled flag. Default is `1`; set to `0` for engine-vs-engine matches. If left enabled, Colossus may display `Assumed:` and start calculating against its predicted opponent move instead of the move our engine actually supplied.
 

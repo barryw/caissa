@@ -1,7 +1,7 @@
 /* The Final ChessCard for the C64 (TASC, 1989) as an opponent: its own processor, a G65SC02 at 5 MHz, with its
  * 8 KB of RAM and the program ROM, and in place of the C64 what the C64's program says to it. The ROM is not
  * in the repository. How the two talk was found by watching the mailbox in MAME, whose src/devices/bus/c64/fcc.cpp
- * tells the hardware; see RESULTS.md.
+ * tells the hardware.
  *
  *   chesscard ROM            answers lines, see main()
  *

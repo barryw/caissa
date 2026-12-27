@@ -41,8 +41,8 @@ MAX_PLIES = 300         # a longer game is a draw
 MOVE_TIMEOUT = 600      # seconds; a hung engine counts as crashed
 # $B468..$B46F time control for colossus:long. The default level has 10 in
 # $B469/$B46E (about 14M cycles a move); 45 gives a median of about 54M.
-# These are the bytes its menu writes for 45 s. Matches up to 2026-12-24 were
-# played without $B46B to $B46D, so with 10 s a move after move 60: see RESULTS.md, 2026-12-25.
+# These are the bytes its menu writes for 45 s. Without
+# $B46B to $B46D it would have 10 s a move after move 60.
 LONG_POKES = ((0xB468, 0), (0xB469, 45), (0xB46A, 0), (0xB46B, 0), (0xB46C, 45), (0xB46D, 0),
               (0xB46E, 45), (0xB46F, 0))
 

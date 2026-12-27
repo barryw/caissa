@@ -211,7 +211,7 @@ With `NO_TICK` in `flags` a search takes as many cycles as without a hook. All e
 
 ### The callback
 
-An older and simpler way than the hook, for the bare core and for `NO_TICK`. The engine calls it by `JSR` when a search begins and at least every 50,000 cycles, with nothing in A, and once for each move that `back` or `take_back` plays again. It returns A = 0, or anything else to end the search, and in X and Y the time in jiffies if `jiffies` is set. It may change A, X, Y and all flags but I, and D is clear when it is called. One that returns at once makes a search 5.7% longer. The zero page is the engine's.
+A simpler way than the hook, for the bare core and for `NO_TICK`. The engine calls it by `JSR` when a search begins and at least every 50,000 cycles, with nothing in A, and once for each move that `back` or `take_back` plays again. It returns A = 0, or anything else to end the search, and in X and Y the time in jiffies if `jiffies` is set. It may change A, X, Y and all flags but I, and D is clear when it is called. One that returns at once makes a search 5.7% longer. The zero page is the engine's.
 
 ## The log
 
