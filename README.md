@@ -60,7 +60,7 @@ Please read the scores with this beside them:
 
 ## How it was built
 
-**AI wrote all of the code in this repository, and I directed the work.** The code is by Anthropic's Claude: nearly all of it by Opus 5.6, with a few commits by Sonnet 5.6. That goes for the 6502 assembly, the C model, the tools and the tests. I take no credit for writing any of it, and the commits name the model that did.
+**AI wrote all of the code in this repository, and I directed the work.** The code is by Anthropic's Claude: nearly all of it by Opus 5.6, with a few commits by Sonnet 5.6. That goes for the 6502 assembly, the C model, the tools and the tests. I take no credit for writing any of it.
 
 The project is mine. I decided what to build, how good it had to be, which engines it had to beat and when it was done. I'd challenge anybody to tell me I have no right to call it mine.
 
