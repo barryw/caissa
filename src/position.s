@@ -421,11 +421,11 @@ KEY_LOW:
         .byte 0, 0x80, 0, 0x80, 0
 KEY_PAGE:
         .irp t, 0,0,1,1,2
-        .byte HASH_KEYS+0x100*\t@mos16hi
+        .byte (HASH_KEYS+0x100*\t)@mos16hi
         .endr
 WEIGHT_PAGE:
         .irp t, 0,1,2,3,4
-        .byte WEIGHT_ROWS+0x400*\t@mos16hi
+        .byte (WEIGHT_ROWS+0x400*\t)@mos16hi
         .endr
 
 ; ---- castling rights ----
