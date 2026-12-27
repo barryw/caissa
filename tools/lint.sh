@@ -14,7 +14,7 @@ LAYOUT='^(README\.md|LICENSE|CHANGELOG\.md|VERSION|Makefile|\.woodpecker\.yml|\.
 ^tests/sim6502/[^/]+$
 ^tools/(lint\.sh|place\.(py|s)|headers\.py|coverage_report\.py|release\.py|relocatable\.py|(match|train)/[^/]+\.(py|c|h))$
 ^tools/match/openings/[^/]+\.txt$
-^docs/([^/]+\.md|chess\.png|(header|badge-[a-z]+)\.svg)$'
+^docs/([^/]+\.md|chess\.png|(header|strength|badge-[a-z]+)\.svg)$'
 
 report() {                      # WHAT FILES
     [ -z "$2" ] && return

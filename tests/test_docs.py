@@ -223,6 +223,18 @@ def test_the_scores_of_the_readme_are_those_of_the_results():
     assert "**Caïssa without a clock**" in ours[left_out][0] and "one more against Quirkafleeg, in which Caïssa had no clock" in readme
 
 
+def test_the_chart_shows_the_scores_of_the_readme():
+    """Its number, the length of its bar and both ends of its interval, for each match: 0% is at 232, and 1% is 4.2 wide."""
+    chart, readme = (ROOT / "docs/strength.svg").read_text(), (ROOT / "README.md").read_text()
+    rows = re.findall(r"\| \*\*([\d.]+)%\*\*<br>([\d.]+)–([\d.]+)% \|", readme)
+    bars = re.findall(r'class="b" d="M232 \d+H([\d.]+)a4.*?class="i" d="M([\d.]+) .*?class="j" d="M[\d.]+ \d+H([\d.]+)M.*?class="v">([\d.]+)%<', chart)
+    assert len(bars) == len(rows) == 12
+    for (score, low, high), (end, left, right, says) in zip(sorted(rows), sorted(bars, key=lambda bar: bar[3])):
+        assert says == score
+        for place, percent in (float(end) + 4, score), (left, low), (right, high):
+            assert abs(float(place) - 232 - 4.2 * float(percent)) < 0.06, score
+
+
 def test_every_other_number_of_the_readme_has_a_source(built):       # noqa: F811
     text = (ROOT / "README.md").read_text()
     text = re.sub(r"^\|[^\n]*–[^\n]*\|$|^```.*?^```$", lambda block: "\n".join(re.findall(r"https://\S+releases/download\S+", block[0])),
@@ -233,7 +245,7 @@ def test_every_other_number_of_the_readme_has_a_source(built):       # noqa: F81
         text = text.replace(fact, "")
     # Names, which are no measurements.
     text = re.sub(r"\b(C64|Commodore 64|x64sc|mos-c64-clang|6502|6510|sim6502|65SC02|caissa\.d64|version 1\.0\.0|E2E4|E7E8Q|G1E2|2-Clause|Python 3|python3\S*|cc65|ca65|SHA-256"
-                  r"|Apache 2\.0|LOAD\"CHESS\",8)|-j4|width=\"\d+\"|llvm-mos-macos", "", text)
+                  r"|Apache 2\.0|Opus 5\.6|Sonnet 5\.6|in 2026|LOAD\"CHESS\",8)|-j4|width=\"\d+\"|llvm-mos-macos", "", text)
     assert not re.findall(r".{0,30}\d.{0,30}", text)
 
 

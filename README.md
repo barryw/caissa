@@ -11,7 +11,7 @@
 
 # Caïssa
 
-**A chess engine for the Commodore 64, written in 6502 assembly.** It needs no cartridge and no more memory than a stock C64 has. Play against it, or put it into a program of your own.
+**A chess engine for the Commodore 64, written in 6502 assembly.** It needs no cartridge and no more memory than a stock C64 has. Play against it, or put it into a program of your own. AI wrote the code, under human direction: [how it was built](#how-it-was-built).
 
 <p align="center">
   <img src="docs/chess.png" width="384" alt="The game on the C64: the board on the left, players, level and best move on the right, and a hint for White, G1E2">
@@ -26,6 +26,10 @@
 ## How strong it is
 
 Caïssa played long matches against other chess programs for the C64. The score counts a win as one point and a draw as half. Below it is the 95% interval: the smaller the match, the wider it is.
+
+<p align="center">
+  <img src="docs/strength.svg" width="720" alt="Bar chart of Caïssa's score in the twelve matches of the table below: every bar is over the line of an even match, the longest against Colossus, the shortest against The Final ChessCard with its time credit">
+</p>
 
 | Opponent | Caïssa's score | Time a move | Games |
 |---|---|---|---|
@@ -53,6 +57,20 @@ Please read the scores with this beside them:
 - **Colossus's games were not all played out.** There a side that was ahead by a rook for ten half-moves won.
 
 [docs/RESULTS.md](docs/RESULTS.md) has every match with its conditions, and one more against Quirkafleeg, in which Caïssa had no clock.
+
+## How it was built
+
+**AI wrote all of the code in this repository, and I directed the work.** The code is by Anthropic's Claude: nearly all of it by Opus 5.6, with a few commits by Sonnet 5.6. That goes for the 6502 assembly, the C model, the tools and the tests. I take no credit for writing any of it.
+
+The project is mine. I decided what to build, how good it had to be, which engines it had to beat and when it was done. I'd challenge anybody to tell me I have no right to call it mine.
+
+I'd also challenge anybody to call it slop. The source is here, the tests run nearly every instruction of the engine, and the [results](docs/RESULTS.md) say under which conditions each match was played, also where they don't flatter it. Read it, run it, play it.
+
+I have mad respect for the developers who still write code for these old machines by hand. Quirkafleeg is hand-written, and it gave Caïssa one of its hardest fights. But those days are over. I'm absolutely proud to have a 6502 chess engine this strong in 2026.
+
+Anti-AI arguments go to `/dev/null`.
+
+*Barry Walker*
 
 ## Play it
 
