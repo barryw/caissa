@@ -345,7 +345,38 @@ Write the [limits](API.md#limits) and call `caissa_go`. The move is played when 
 
 ### By time
 
-`depth` = 32 is as good as no limit, and your clock ends the search with `move_now`. `game.a` counts `time` down in its interrupt, 60 times a second:
+`depth` = 32 is as good as no limit, and your clock ends the search with `move_now`. `game.a` hangs its interrupt before that of the KERNAL, which comes 60 times a second:
+
+<!-- examples/game.a -->
+```
+        sei
+        lda IRQ
+        sta old_irq
+        lda IRQ+1
+        sta old_irq+1
+        lda #<interrupt
+        sta IRQ
+        lda #>interrupt
+        sta IRQ+1
+        cli
+```
+
+Before each `go` it writes the time for the move, in jiffies, to `time`, a variable of its own outside the zero page. First it drops what is left of the last search:
+
+<!-- examples/game.a -->
+```
+; An order for the last search is not for the next one.
+no_time:
+        sei
+        lda #0
+        sta time
+        sta time+1
+        sta now
+        cli
+        rts
+```
+
+The interrupt counts `time` down, and gives the order:
 
 <!-- examples/game.a -->
 ```
@@ -373,7 +404,7 @@ Write the [limits](API.md#limits) and call `caissa_go`. The move is played when 
 ```
 
 - **Repeat `move_now` until it answers 0.** In the first moments of `go` it answers 9: too early for this search.
-- **Clear an old order before each `go`**, as `no_time` does here. `move_now` itself leaves nothing behind when no search runs.
+- **Clear an old order before each `go`**, as `no_time` does. `move_now` itself leaves nothing behind when no search runs.
 - The interrupt changes nothing in the zero page. `move_now` and `cancel` change A and flags only.
 - `caissa_cancel` for a wish may be called in every interrupt. If no search runs it does nothing.
 
