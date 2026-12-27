@@ -488,7 +488,7 @@ by_clock:
 
 **The reserve is there because no order is obeyed at once.** After `move_now` the search may go on for 100,000 cycles, in a rare position for 340,144, the most that was measured, and then the move is played: see [Longest times](API.md#longest-times). `RESERVE` is one second here. Without a gain of time for each move a player who has only seconds left will lose on time all the same.
 
-Which clock runs is known in the event `turn`, and none does after `position` and `gameover`. When one has fallen, the interrupt notes whose it was, at once: by the time the loop reads the wish, the move may be played and the other side to move.
+Which clock runs is known in the event `turn`, and none does after `position` and `gameover`. When one has fallen, the interrupt notes whose it was, at once: by the time the loop reads the wish, the move may be played and the other side to move. A new game stops the clock first and then drops the wish: a clock may have fallen while the disk was loading, and that must not end the game that was loaded.
 
 <!-- examples/game.a -->
 ```

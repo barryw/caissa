@@ -763,6 +763,19 @@ def test_a_game_saved_and_loaded(play):
     assert play.word("caissa_number") == 2
 
 
+def test_a_clock_that_falls_while_a_game_is_loaded_is_not_that_of_the_loaded_game(play):
+    play["computer"], play.memory[play.at["computer"] + 1] = 0, 0
+    slow = bytes((0xA2, 0, 0xA0, 0, 0x88, 0xD0, 0xFD, 0xCA, 0xD0, 0xFA, 0x18, 0x60))        # LOAD takes about 20 jiffies
+    play.memory[0xFFD5:0xFFD5 + len(slow)] = slow
+    play.memory[0xC800:0xC804] = 1, 0, 0x14, 0x34       # e2e4
+    play.set_word("clock", 5)
+    play.type(F8)
+    play.run(lambda: play.word("caissa_number") == 1, "the game")
+    play.quiet()
+    assert play["caissa_result"] == 0 and play["running"] == BLACK and play.row(13) == "BLACK TO MOVE"
+    assert play.word("clock") == 36000                  # and it stood while the moves were played
+
+
 def test_the_times_that_the_documents_name(play):
     """play in a game, and the cost of the ticks: not over what docs/RESULTS.md has as the most, and about its mean."""
     code = 0x0380

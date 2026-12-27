@@ -382,6 +382,10 @@ pieces: !text "NBRQ"
 ; ---- the other commands ----
 
 new_game:
+        lda #NONE                       ; no clock runs until the event turn, and one that has just fallen, perhaps
+        sta running                     ; during LOAD, was that of the old game
+        lda #0
+        sta wish
         ldx #3
 -       lda start,x
         sta clock,x
