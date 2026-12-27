@@ -19,8 +19,9 @@
 #   without it one test is skipped.
 PY ?= python3
 FC := ../tools/fastcolossus/fastcolossus
+# _DEFAULT_SOURCE: with c99 alone the C library of Linux hides getline and strdup.
 CFLAGS ?= -O2
-CFLAGS += -std=c99 -Wall -Wextra
+CFLAGS += -std=c99 -D_DEFAULT_SOURCE -Wall -Wextra
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all
 
 # The model in C and its tests go here.
