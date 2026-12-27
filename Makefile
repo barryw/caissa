@@ -241,14 +241,22 @@ test-game: has-python            ## the game in VICE, PAL and NTSC, played by ke
 	$(call NEED,$(X64SC),VICE)
 	$(PYTEST) tests/vice_chess.py
 
-# The same image on a Plus/4: so far a program that lets it think, and no game.
-.PHONY: smoke-plus4 test-plus4
-smoke-plus4: build/plus4/smoke.prg      ## the engine on a Plus/4: a test program, build/plus4/smoke.prg
+# The same image on a Plus/4: the game of examples/game.a, and a program that lets the engine think, for test-plus4.
+.PHONY: game-plus4 smoke-plus4 test-plus4
+game-plus4: build/plus4/caissa.d64      ## a game of chess on a Plus/4 with 64 KB, build/plus4/chess.prg, and a disk with it
+smoke-plus4: build/plus4/smoke.prg      ## the engine alone on a Plus/4, without a game, build/plus4/smoke.prg
+build/plus4/chess.prg: platforms/plus4/game.a examples/game.a $(IMAGE)/core.bin $(IMAGE)/caissa.a
+	$(call NEED,acme,the assembler ACME)
+	@mkdir -p $(@D)
+	acme -I $(IMAGE) -I examples -f cbm -l $(@D)/chess.labels -o $@ $<
+build/plus4/caissa.d64: build/plus4/chess.prg
+	$(call NEED,$(C1541),it is part of VICE)
+	$(C1541) -format "caissa plus4,64" d64 $@ -write $< chess
 build/plus4/smoke.prg: platforms/plus4/smoke.a $(IMAGE)/core.bin $(IMAGE)/caissa.a
 	$(call NEED,acme,the assembler ACME)
 	@mkdir -p $(@D)
 	acme -I $(IMAGE) -f cbm -o $@ $<
-test-plus4: has-python smoke-plus4 $(CORE_SIMS)       ## it runs in VICE, PAL and NTSC, and has to answer as the simulator does
+test-plus4: has-python smoke-plus4 game-plus4 $(CORE_SIMS)       ## it runs in VICE, PAL and NTSC, and has to answer as the simulator does
 	$(call NEED,$(XPLUS4),VICE)
 	$(PYTEST) tests/vice_plus4.py
 
@@ -452,7 +460,7 @@ match: has-python all   ## a match, ARGS="SIDE SIDE --openings FILE --count N --
 .PHONY: clean
 clean:          ## removes what the build made, by name: matches and data in build/ stay
 	rm -rf build/pycache build/pytest $(COVERAGE) "$(IMAGE)/links" "$(RELEASE)/book"
-	rm -f build/plus4/smoke.prg $(RELEASE)/caissa-$(VERSION).tar.gz $(RELEASE)/caissa-$(VERSION).zip
+	rm -f $(addprefix build/plus4/,smoke.prg chess.prg chess.labels caissa.d64) $(RELEASE)/caissa-$(VERSION).tar.gz $(RELEASE)/caissa-$(VERSION).zip
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/curve.dylib
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i

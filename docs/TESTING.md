@@ -10,7 +10,7 @@
 | `make test-place` | the engine placed at every address there is | 1 to 2 minutes on 20 cores |
 | `make test-game` | the chess game in VICE, PAL and NTSC, played by its keys and its screen | 10 minutes; needs VICE, the ROMs of the C64 and the SDK of llvm-mos |
 | `make test-vice` | the example hosts and the simulator beside VICE | needs VICE and the ROMs of the C64 |
-| `make test-plus4` | the same image on a Plus/4 in VICE, PAL and NTSC, beside the simulator | seconds; needs VICE, the ROMs of the Plus/4 and ACME |
+| `make test-plus4` | the same image on a Plus/4 in VICE, PAL and NTSC, beside the simulator, and the game of `make game-plus4`, played by its keys | 3 minutes; needs VICE, the ROMs of the Plus/4 and ACME |
 | `make test-san` | the tests in C with the sanitizers of the compiler | 1 minute |
 
 `make` alone lists all targets. What needs a program that you do not have, such as another chess program for a match, is skipped and says so (`python3 -m pytest -rs tests`). The pipeline in `.woodpecker.yml` runs the sim6502 suites, `test-fast`, `coverage`, which has all of `test` in it, and `lint` on every pull request. A tag such as `v1.0.0` runs the same, and then publishes the archives of `make release` as a release on GitHub.
