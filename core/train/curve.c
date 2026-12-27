@@ -1,12 +1,14 @@
-/* The gradient of fit_curve.py for one batch, from the few pieces on each board, in slices at a
- * time (dispatch, part of macOS). fit_curve.py builds and calls it. The batch is always cut
- * into the same slices, so the result does not depend on timing.
+/* The gradient of fit_curve.py for one batch, from the few pieces on each board. fit_curve.py builds and
+ * calls it. The batch is cut into slices, whose sums are then added up.
+ *
+ * Another rounding anywhere gives another net after some hundred thousand batches. So that every machine
+ * makes the net of curve_weights.h again, the arithmetic is written out as clang ordered it for the Mac
+ * that made it: fma where it says so, nowhere else (-ffp-contract=off), and exponential().
  *
  * net: w[768][8], b[8], f[8][KNOTS], c, one after the other, and out the derivatives in the same
  * order. A sum of 1 is 127 of the integers. The response of a unit goes through its KNOTS values in
  * straight lines, 16 integers apart: units 0 to 3 from -128 on, units 4 to 7 from 0 on, where
  * only the first 9 are used. It counts for the unit's own side and against the other. */
-#include <dispatch/dispatch.h>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -27,9 +29,16 @@ typedef struct {
     struct { Net g; double loss; } part[SLICES];
 } Batch;
 
-static void run(void *batch, size_t number)
+/* expf() of macOS to the bit, for all of -87 to 87: 2^(step / 128) and a parabola for the rest. Its coefficients
+ * were fitted to what expf() returns. */
+static float exponential(float x)
 {
-    Batch *t = batch;
+    double at = x * (128 * 0x1.71547652b82fep+0), step = rint(at), rest = at - step;
+    return exp2(step / 128) * fma(fma(0x1.ebfbdff9aca8bp-17, rest, 0x1.62e4453e100f5p-8), rest, 1);
+}
+
+static void run(Batch *t, size_t number)
+{
     const Net *net = t->net;
     Net *g = &t->part[number].g;
     int first = t->count * number / SLICES, last = t->count * (number + 1) / SLICES;
@@ -39,7 +48,7 @@ static void run(void *batch, size_t number)
         const uint8_t *record = t->records + RECORD_SIZE * t->chosen[i];
         float target = t->target[t->chosen[i]], z = net->c, dz;
         int input[2][64], pieces = 0;
-        float sum[2][UNITS], d[2][UNITS], slope[2][UNITS], beyond[2][UNITS];
+        float says[UNITS], sum[2][UNITS], d[2][UNITS], slope[2][UNITS], beyond[2][UNITS];
         int knot[2][UNITS];
 
         for (int square = 0; square < 64; square++) {
@@ -58,17 +67,19 @@ static void run(void *batch, size_t number)
             for (int k = 0; k < pieces; k++)
                 for (int j = 0; j < UNITS; j++) sum[side][j] += net->w[input[side][k]][j];
             for (int j = 0; j < UNITS; j++) {
-                float at = sum[side][j] * 127 / 16 + (j < 4 ? 8 : 0), end = j < 4 ? 16 : 8;
+                float at = fmaf(sum[side][j], 127 / 16.f, j < 4 ? 8 : 0), end = j < 4 ? 16 : 8;
                 int inside = at > 0 && at < end;
                 at = fminf(fmaxf(at, 0), end - 1e-3f);
                 knot[side][j] = at;
                 beyond[side][j] = at - knot[side][j];
                 const float *f = net->f[j] + knot[side][j];
                 slope[side][j] = inside ? sign * (f[1] - f[0]) * 127 / 16 : 0;
-                z += sign * (f[0] + beyond[side][j] * (f[1] - f[0]));
+                says[j] = fmaf(f[1] - f[0], beyond[side][j], f[0]);
             }
+            for (int j = 0; j < 4; j++) says[j] += says[j + 4];
+            z += sign * ((says[0] + says[1]) + (says[2] + says[3]));
         }
-        dz = 1 / (1 + expf(-z)) - target;
+        dz = 1 / (1 + exponential(-z)) - target;
         t->part[number].loss += (z > 0 ? z + log1pf(expf(-z)) : log1pf(expf(z))) - target * z;
         g->c += dz;
         for (int side = 0; side < 2; side++) {
@@ -78,8 +89,8 @@ static void run(void *batch, size_t number)
                 float *f = g->f[j] + knot[side][j];
                 d[side][j] = dz * slope[side][j] + (s > 1 ? t->penalty : s < -128 / 127.f ? -t->penalty : 0);
                 g->b[j] += d[side][j];
-                f[0] += sign * dz * (1 - beyond[side][j]);
-                f[1] += sign * dz * beyond[side][j];
+                f[0] = fmaf(1 - beyond[side][j], sign * dz, f[0]);
+                f[1] = fmaf(beyond[side][j], sign * dz, f[1]);
             }
             for (int k = 0; k < pieces; k++)
                 for (int j = 0; j < UNITS; j++) g->w[input[side][k]][j] += d[side][j];
@@ -96,7 +107,7 @@ double gradient(int count, const uint8_t *records, const float *target, const in
 
     t.count = count, t.records = records, t.target = target, t.chosen = chosen;
     t.flip = flip, t.view = view, t.penalty = penalty, t.net = (const Net *)net;
-    dispatch_apply_f(SLICES, DISPATCH_APPLY_AUTO, &t, run);
+    for (size_t s = 0; s < SLICES; s++) run(&t, s);
     memset(out, 0, sizeof(Net));
     for (int s = 0; s < SLICES; s++) {
         const float *part = (const float *)&t.part[s].g;

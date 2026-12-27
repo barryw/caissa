@@ -101,8 +101,8 @@ def fast_gradient():
     library = source.parents[1] / "build" / "curve.dylib"
     if not library.exists() or library.stat().st_mtime < source.stat().st_mtime:
         library.parent.mkdir(exist_ok=True)
-        subprocess.run(["cc", "-O3", "-ffast-math", "-mcpu=native", "-Wall", "-Wextra", "-shared",
-                        source, "-o", library], check=True)
+        subprocess.run(["cc", "-O3", "-ffp-contract=off", "-march=native", "-Wall", "-Wextra", "-shared", "-fPIC",
+                        source, "-o", library, "-lm"], check=True)
     function = ctypes.CDLL(str(library)).gradient
     function.restype = ctypes.c_double
     array = [np.ctypeslib.ndpointer(kind, flags="C") for kind in

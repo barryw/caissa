@@ -1,4 +1,5 @@
 """The network with response curves: its gradient, its integers in Python and in C, its training."""
+import hashlib
 import subprocess
 import sys
 
@@ -94,6 +95,13 @@ def test_gradient_matches_finite_differences(records):
         step = 2e-3 / max(1, np.sqrt(np.count_nonzero(here) / 8))
         numeric = (at(values + step * move)[0] - at(values - step * move)[0]) / (2 * step)
         assert abs(numeric - exact @ move) <= .05 * abs(numeric), part
+
+
+def test_training_rounds_as_it_did_for_the_delivered_net(records):
+    """To the bit, with any compiler: otherwise the command in curve_weights.h makes another net. The digest is of
+    the build that made it, clang with -ffast-math on a Mac."""
+    values = fit_curve.train(records, fit_curve.own_target(records, .4), 10, 256, .001, 1, 3e-4)
+    assert hashlib.sha256(values.tobytes()).hexdigest() == "8163f6f912fdd7b9f023c22e078e59141a6ea2a5d5ed74c7379b1b1d459b724e"
 
 
 def test_half_tables_stay_on_one_side():
