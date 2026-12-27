@@ -199,6 +199,7 @@ def main():
 ```c
 __attribute__((used)) volatile uint8_t wish;            /* the key that ended the search */
 __attribute__((used)) volatile uint16_t began, limit;   /* of this search */
+__attribute__((used)) volatile uint8_t sure;            /* a new game has been asked for once */
 
 __attribute__((used)) void heard(uint8_t event)
 {
@@ -213,14 +214,16 @@ __asm__(
     "tick:   lda 0xC6\n"                       /* how many keys wait */
     "        beq 1f\n"
     "        jsr 0xFFE4\n"                     /* GETIN: the first of them. For it the KERNAL needs nothing from $02 to $8F */
-    "        cmp #0x20\n"
-    "        beq 2f\n"
     "        cmp #0x86\n"
-    "        bcc 1f\n"
+    "        bcc 3f\n"
     "        cmp #0x8C\n"
-    "        bcs 1f\n"
+    "        bcs 3f\n"
     "        sta wish\n"
     "        jmp " CAISSA_ASM(CAISSA_CANCEL) "\n"      /* answers 0 */
+    "3:      ldx #0\n"                         /* any other key is a no, if a new game has been asked for */
+    "        stx sure\n"
+    "        cmp #0x20\n"
+    "        beq 2f\n"
     "1:      ldy 0xA1\n"                       /* the KERNAL's clock, which may go on between two reads */
     "        lda 0xA2\n"
     "        cpy 0xA1\n"

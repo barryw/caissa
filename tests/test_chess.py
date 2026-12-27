@@ -397,6 +397,27 @@ def test_a_new_game_only_if_one_is_sure(game):
     game.new_is_sure()
 
 
+@pytest.mark.parametrize("key", ("N", "\r", " "))
+def test_any_key_says_no_to_a_new_game_while_it_thinks_too(game, key):
+    game.level(60)
+    game.move("e4")
+    thinks(game)
+    game.machine.type(NEW)
+    game.message(SURE)
+    thinks(game)
+    game.machine.type(key)
+    if key == " ":
+        game.computer_moves()
+    for _ in range(9):
+        game.machine.go_on()
+    game.machine.type(NEW)                              # it asks again
+    for _ in range(50):
+        game.machine.go_on()
+    game.message(SURE)
+    game.agree()
+    game.new_is_sure()
+
+
 def test_resigning(game):
     game.level(1)
     game.move("e4")
