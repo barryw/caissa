@@ -98,7 +98,9 @@ loop:   sei
         jsr is_computers_turn
         beq person
         jsr set_level
+        inc searching
         jsr caissa_go
+        dec searching
         jmp loop
 
 person: jsr think_ahead
@@ -145,15 +147,17 @@ hook:   cmp #events_end - events        ; a later engine may have more events
         pha
         txa                             ; A is 0 for the tick
 +       rts
-events: !word tick-1, nothing-1, info-1, nothing-1, hinted-1
-        !word moved-1, moved-1, position-1, turn-1, game_over-1, nothing-1
+events: !word tick-1, nothing-1, info-1, info-1, hinted-1
+        !word moved-1, unmoved-1, position-1, turn-1, game_over-1, nothing-1
 events_end:
 
 nothing:
         rts
 
 ; In the middle of a search: only A, X and Y, and nothing of $02 to $5A.
-tick:   lda KEYS
+tick:   lda searching                   ; caissa_back has ticks, too: then the keys wait for the loop
+        beq go_on
+        lda KEYS
         beq go_on
         lda ahead                       ; on the player's time any key ends it, and stays for the loop
         bne stop_it
@@ -280,7 +284,10 @@ no_time:
 ; ---- hints, and thinking on the player's time ----
 
 hint:   jsr set_level
-        jmp caissa_hint                 ; the event hinted shows it
+        inc searching
+        jsr caissa_hint                 ; the event hinted shows it
+        dec searching
+        rts
 
 ; While a person thinks and the computer has the other side. It ends with the first key, or at depth 32.
 think_ahead:
@@ -295,7 +302,9 @@ think_ahead:
         lda #32
         sta caissa_depth
         sta ahead
+        inc searching
         jsr caissa_hint
+        dec searching                   ; 0 again
         lda #0
         sta ahead
 +       rts
@@ -393,13 +402,17 @@ take_back:
         jmp caissa_back
 +       rts
 
-; A person gives up, also while the computer thinks.
+; A person gives up, also while the computer thinks. Between two computers nobody does.
 resign: jsr is_computers_turn
         beq +
+        lda computer
+        and computer+1
+        bne ++
         lda caissa_side
         eor #CAISSA_BLACK
         sta caissa_side
 +       jmp caissa_resign
+++      rts
 
 flag_fell:
         lda caissa_result               ; the last move may have been mate
@@ -492,22 +505,12 @@ replay: lda #0
 -       lda loaded
         ora loaded+1
         beq +                           ; A = 0: all are played
-        ldy #0
-        lda (pointer),y
-        sta caissa_from
-        iny
-        lda (pointer),y
-        and #$77
-        sta caissa_to
-        lda (pointer),y
-        and #$88                        ; the piece of a promotion
-        ldx #CAISSA_Q
---      cmp codes-CAISSA_N,x
-        beq ++
-        dex
-        bne --                          ; always: there are no more than these four
-++      stx caissa_promotion            ; a queen in all other moves: it does no harm there
-        jsr caissa_play
+        jsr get_move
+        lda caissa_promotion
+        bne ++
+        lda #CAISSA_Q                   ; it does no harm in a move that is no promotion
+        sta caissa_promotion
+++      jsr caissa_play
         bne +
         lda loaded
         bne ++
@@ -531,7 +534,28 @@ replay: lda #0
 +       jsr game_over
 ++      pla
         rts
-codes:  !byte CAISSA_KNIGHT, CAISSA_BISHOP, CAISSA_ROOK, 0
+
+; From the 2 bytes at pointer to from, to and promotion, which is 0 for a queen and in a move that is no promotion.
+get_move:
+        ldy #0
+        lda (pointer),y
+        sta caissa_from
+        iny
+        lda (pointer),y
+        and #$77
+        sta caissa_to
+        lda (pointer),y
+        and #$88
+        ldx #CAISSA_R
+-       cmp codes-CAISSA_N,x
+        beq +
+        dex
+        cpx #CAISSA_N
+        bcs -
+        ldx #0
++       stx caissa_promotion
+        rts
+codes:  !byte CAISSA_KNIGHT, CAISSA_BISHOP, CAISSA_ROOK
 
 ; ---- what the events show ----
 
@@ -553,10 +577,45 @@ position:
         and #$88                        ; not a square
         bne --
         beq -                           ; always
-+       rts
++       jmp last_move
+
+moved:  jsr draw_move
+        jsr caissa_write_text           ; one of the four commands that the hook may give
+        lda #11
+        jmp show_move
+
+unmoved:
+        jsr draw_move
+; The last move that is still in the log, or nothing.
+last_move:
+        lda caissa_log_count
+        ora caissa_log_count+1
+        bne +
+        ldx #<empty_text
+        ldy #>empty_text
+        lda #11
+        jmp print
++       lda caissa_log_count            ; pointer = log + 2 * log_count - 2
+        asl
+        sta pointer
+        lda caissa_log_count+1
+        rol
+        sta pointer+1
+        clc
+        lda pointer
+        adc #<(log - 2)
+        sta pointer
+        lda pointer+1
+        adc #>(log - 2)
+        sta pointer+1
+        jsr get_move
+        jsr caissa_write_text
+        lda #11
+        jmp show_move
 
 ; A move there or back: draw what has changed. taken_at, rook_from, rook_to, from and to lie one after the other.
-moved:  ldx #<(caissa_to - caissa_taken_at)
+draw_move:
+        ldx #<(caissa_to - caissa_taken_at)
 -       lda caissa_taken_at,x
         bmi +                           ; $FF: nothing taken, no castling
         stx count
@@ -564,9 +623,7 @@ moved:  ldx #<(caissa_to - caissa_taken_at)
         ldx count
 +       dex
         bpl -
-        jsr caissa_write_text           ; one of the four commands that the hook may give
-        lda #11
-        jmp show_move
+        rts
 
 turn:   lda caissa_side
         lsr
@@ -791,7 +848,8 @@ computer:       !byte 0, 1              ; White, Black: 1 is the computer
 level:          !byte 2                 ; 0 by the clock, 1 to 3 as in levels
 wish:           !byte 0                 ; what the loop has to do: a function key, or CAISSA_FLAG_FELL
 now:            !byte 0                 ; the search has to move
-ahead:          !byte 0                 ; it thinks on the player's time
+searching:      !byte 0                 ; go or hint runs
+ahead:          !byte 0                 ; and it thinks on the player's time
 running:        !byte NONE              ; whose clock: 0 White's, 2 Black's
 loser:          !byte 0
 clock:          !word 0, 0              ; jiffies that are left

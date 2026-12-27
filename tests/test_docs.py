@@ -219,7 +219,9 @@ def compiled(source, out):
     return out.read_bytes()
 
 
-@pytest.mark.parametrize("call, why, played", [("caissa_move_now()", 4, 1), ("caissa_cancel()", 6, 0)])
+@pytest.mark.parametrize("call, why, played", [("caissa_move_now()", 4, 1), ("caissa_cancel()", 6, 0),
+                                               ("(caissa_cancel(), caissa_move_now())", 6, 0),
+                                               ("(caissa_move_now(), caissa_cancel())", 6, 0)])
 def test_the_first_program_in_c_and_the_two_calls_that_end_a_search(built, library, tmp_path, call, why, played):
     source = tmp_path / "first.c"
     text = (ROOT / "examples/first.c").read_text()
@@ -368,6 +370,65 @@ def test_people_play_every_kind_of_move(play):
         assert play.shown() == board.piece_map()
 
 
+def uci(move):
+    """As the screen has it."""
+    return move.uci().upper()
+
+
+def test_no_key_is_lost_while_moves_are_taken_back(play):
+    """`back` sends ticks, too. The keys that come meanwhile are for the loop: commands, and the letters of a move."""
+    play["computer"] = play.memory[play.at["computer"] + 1] = 0
+    line = ["G1F3", "G8F6", "F3G1", "F6G8", "E2E4", "E7E5", "D2D4", "D7D5"]
+    for text in line:
+        play.type(text + "\r")
+    play.run(lambda: play.word("caissa_number") == len(line), "the moves")
+    play.quiet()
+    play.type(F3 * 4 + "D2D3\r")
+    play.run(lambda: play.row(11) == "D2D3", "the move")
+    play.quiet()
+    assert play.word("caissa_number") == 5
+
+
+def test_the_last_move_is_shown_after_taking_back(play):
+    """From the log: castling, en passant and a promotion too. A queen in it is not told from a move without a promotion."""
+    play["computer"] = play.memory[play.at["computer"] + 1] = 0
+    board = chess.Board()
+    for text in "e2e4 a7a6 e4e5 d7d5 e5d6 g8f6 g1f3 h7h5 f1e2 h5h4 e1g1 h4h3 d6c7 h3g2 c7b8n g2f1q g1f1".split():
+        board.push_uci(text)
+        play.type(text.upper() + "\r")
+        play.run(lambda: play.word("caissa_number") == len(board.move_stack), text)
+        play.quiet()
+        assert play.row(11) == text.upper()
+    while board.move_stack:
+        play.type(F3)
+        board.pop()
+        play.run(lambda: play.word("caissa_number") == len(board.move_stack), "back")
+        play.quiet()
+        assert play.row(11) == (uci(board.peek()).rstrip("Q") if board.move_stack else ""), board
+
+
+def test_taking_back_against_the_computer(play):
+    """Its move and the player's. If only its own first move is there, that one, and it begins again."""
+    play.type("+++E2E4\r")                             # one half-move deep
+    play.run(lambda: play.word("caissa_number") == 2, "the answer")
+    play.type(F3)
+    play.run(lambda: play.word("caissa_number") == 0, "the beginning")
+    play.quiet()
+    assert play.word("caissa_log_count") == 0 and play.shown() == chess.Board().piece_map()
+    assert play.row(13) == "WHITE TO MOVE"
+
+
+def test_the_best_move_on_the_screen_is_the_one_played(play):
+    """The final move may be another one than that of the last report."""
+    play.type(F2)                                       # two computers
+    for n in range(40):
+        play.run(lambda: play["running"] == (BLACK if n % 2 else WHITE) and play.word("time") > 9, "a search", step=100)
+        play.set_word("time", 20 + n % 7)
+        play.run(lambda: play.word("caissa_number") == n + 1, "the move", step=100)
+        play.run(lambda: play.row(11)[:4] == uci(chess.Move(*move_of(play))), "its text", step=100)
+        assert play.row(12)[:4] == play.row(11)[:4], n
+
+
 def test_mate_and_a_draw_and_resigning(play):
     play.type(F4)
     for text in ("F2F3", "E7E5", "G2G4", "D8H4"):
@@ -385,6 +446,16 @@ def test_mate_and_a_draw_and_resigning(play):
     play.type(F7)
     play.run(lambda: play.row(14) == "RESIGNED", "the end")
     assert play.row(13) == "BLACK WINS"
+
+
+def test_only_a_person_resigns(play):
+    """Also while the computer thinks; between two computers nobody does."""
+    play.type("+++" + F2)
+    play.run(lambda: play.word("caissa_number") >= 3, "some moves")
+    play.type(F7)
+    number = play.word("caissa_number")
+    play.run(lambda: play.word("caissa_number") >= number + 3, "more moves")
+    assert play["caissa_result"] == 0
 
 
 def test_the_computer_answers_by_its_level_and_its_clock(play):
@@ -491,7 +562,7 @@ def test_an_old_order_is_not_for_the_next_search(play):
 def test_a_clock_falls_at_any_moment(library, program):
     """Also between the end of the search and the event turn. The side that thought has lost."""
     numbers = []
-    for moment in (*range(0, 5_000_000, 700_000), *range(4_880_000, 5_100_000, 9_000)):
+    for moment in (*range(0, 5_000_000, 700_000), *range(4_900_000, 5_020_000, 4_000)):
         play = Play(library, *program)
         play.type("E2E4\r")
         play.run(lambda: play["running"] == BLACK, "its turn", step=100)
@@ -499,8 +570,9 @@ def test_a_clock_falls_at_any_moment(library, program):
         if play["running"] != BLACK:
             continue                                    # it has moved
         play.set_word("clock", 1, 2)
-        play.run(lambda: play["caissa_result"] or play["running"] == WHITE, "the end")
-        if play["running"] == WHITE:
+        library.next_interrupt_after(1)
+        play.run(lambda: play["caissa_result"] or play["running"] == WHITE and play.word("clock", 2), "the end")
+        if not play["caissa_result"]:
             continue                                    # it has moved before the interrupt came
         assert (play["caissa_result"], play["caissa_game_state"]) == (RESULT_WHITE, 9)
         play.quiet()

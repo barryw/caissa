@@ -535,6 +535,18 @@ def test_a_new_game_and_take_back_while_it_thinks(game):
     game.computer_moves()
 
 
+def test_no_key_is_lost_while_moves_are_taken_back(game):
+    """Taking back sends ticks, as a search does, but the keys are for the loop."""
+    game.two_people()
+    game.moves("Nf3 Nf6 Ng1 Ng8 e4 e5 d4 d5")
+    game.machine.type(BACK * 4 + "D2D3\r")
+    for _ in range(4):
+        game.board.pop()
+    game.board.push_uci("d2d3")
+    game.wait(lambda: game.panel(LAST) == "3.D2D3", "the move")
+    game.agree()
+
+
 def hint(game):
     """The move that the game says when it has thought about one."""
     game.wait(lambda: re.fullmatch("HINT: ([A-H][1-8]){2}", game.look()[MESSAGE].strip()), "a hint")

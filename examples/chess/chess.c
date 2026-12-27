@@ -36,6 +36,7 @@ enum { PANEL = 27, PLAYERS = 3, LEVEL = 7, LAST = 10, BEST = 13, STATE = 19, MES
 
 /* `tick` is in assembly, and these are its variables. */
 __attribute__((used)) volatile uint8_t wish;        /* a key that ended the search, for the loop in main */
+__attribute__((used)) volatile uint8_t searching;   /* `go` or `hint` runs */
 __attribute__((used)) volatile uint16_t began, limit;       /* of this search, in jiffies */
 __attribute__((used)) volatile uint8_t sure;        /* a new game has been asked for once */
 
@@ -49,7 +50,9 @@ __asm__(
     "hook:   tax\n"
     "        beq tick\n"
     "        jmp heard\n"                      /* all else is in C */
-    "tick:   lda 0xC6\n"                       /* how many keys wait */
+    "tick:   lda searching\n"                  /* `back` has ticks, too: then the keys wait for the loop */
+    "        beq 1f\n"
+    "        lda 0xC6\n"                       /* how many keys wait */
     "        beq 1f\n"
     "        jsr 0xFFE4\n"                     /* GETIN: the first of them. For it the KERNAL needs nothing from $02 to $8F */
     "        cmp #0x86\n"
@@ -309,7 +312,9 @@ static void think(uint8_t (*command)(void), const char *what)
     do now = JIFFIES; while (now != JIFFIES);
     began = now << 8 | now >> 8;
     limit = 60 * SECONDS[level];
+    searching = 1;
     command();
+    searching = 0;
 }
 
 static void set_line(uint8_t new_length)

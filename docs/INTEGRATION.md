@@ -154,8 +154,8 @@ hook:   cmp #events_end - events        ; a later engine may have more events
         pha
         txa                             ; A is 0 for the tick
 +       rts
-events: !word tick-1, nothing-1, info-1, nothing-1, hinted-1
-        !word moved-1, moved-1, position-1, turn-1, game_over-1, nothing-1
+events: !word tick-1, nothing-1, info-1, info-1, hinted-1
+        !word moved-1, unmoved-1, position-1, turn-1, game_over-1, nothing-1
 events_end:
 ```
 
@@ -178,7 +178,8 @@ __asm__(
 <!-- examples/game.a -->
 ```
 ; A move there or back: draw what has changed. taken_at, rook_from, rook_to, from and to lie one after the other.
-moved:  ldx #<(caissa_to - caissa_taken_at)
+draw_move:
+        ldx #<(caissa_to - caissa_taken_at)
 -       lda caissa_taken_at,x
         bmi +                           ; $FF: nothing taken, no castling
         stx count
@@ -186,6 +187,7 @@ moved:  ldx #<(caissa_to - caissa_taken_at)
         ldx count
 +       dex
         bpl -
+        rts
 ```
 
 `draw_square` looks up the piece in the engine's board. Its address is in the header, and stays the same:
@@ -268,7 +270,9 @@ loop:   sei
         jsr is_computers_turn
         beq person
         jsr set_level
+        inc searching
         jsr caissa_go
+        dec searching
         jmp loop
 
 person: jsr think_ahead
@@ -539,7 +543,7 @@ Take the engine from `build/6502-with-book`, and set bit 0 of `caissa_flags`. `w
 
 ## Showing what it thinks
 
-The event `info` comes when the best move or the depth is another one. The zero page is yours, so draw as you like:
+The event `info` comes when the best move or the depth is another one. **Draw `bestmove` in the same way**: the move that is played in the end may be better than that of the last `info`. The table of `game.a` has the same routine for both:
 
 <!-- examples/game.a -->
 ```
@@ -584,12 +588,14 @@ info:   lda ahead                       ; it would be a hint
 
 ### From a key
 
-The tick comes many times a second, so it can read the keys:
+The tick comes many times a second, so it can read the keys. **But only while `go` or `hint` runs**: `caissa_back` sends ticks, too, and a key that is read there is lost. So the loop sets `searching` around these two calls and nothing else:
 
 <!-- examples/game.a -->
 ```
 ; In the middle of a search: only A, X and Y, and nothing of $02 to $5A.
-tick:   lda KEYS
+tick:   lda searching                   ; caissa_back has ticks, too: then the keys wait for the loop
+        beq go_on
+        lda KEYS
         beq go_on
         lda ahead                       ; on the player's time any key ends it, and stays for the loop
         bne stop_it
@@ -613,7 +619,9 @@ The tick of `chess.c` does the same, and looks at the KERNAL's clock:
 
 <!-- examples/chess/chess.c -->
 ```c
-    "tick:   lda 0xC6\n"                       /* how many keys wait */
+    "tick:   lda searching\n"                  /* `back` has ticks, too: then the keys wait for the loop */
+    "        beq 1f\n"
+    "        lda 0xC6\n"                       /* how many keys wait */
     "        beq 1f\n"
     "        jsr 0xFFE4\n"                     /* GETIN: the first of them. For it the KERNAL needs nothing from $02 to $8F */
     "        cmp #0x86\n"
@@ -679,7 +687,9 @@ think_ahead:
         lda #32
         sta caissa_depth
         sta ahead
+        inc searching
         jsr caissa_hint
+        dec searching                   ; 0 again
         lda #0
         sta ahead
 +       rts
@@ -706,23 +716,87 @@ take_back:
 +       rts
 ```
 
-- It needs [the log](API.md#the-log): 2 bytes a half-move, 600 for a game of 300.
-- It takes time, 1,502,063 cycles after 300 half-moves, a little over 1.5 seconds, for the game is played again from its start.
-- It also undoes the end of a game. **After `resign`, `draw` or `flag`** it takes the last move with it, and leaves it in `from`, `to` and `promotion`: call `play` with them as they are. If no move has been played, `back` answers 3, and only a new game goes on.
-
-## Resigning, and agreeing on a draw
-
-`resign` is for the side to move. If the other one gives up, write it to `caissa_side` first:
+**The last move** is another one now, and `unmove` does not say which: it has the move that was taken back. Look into [the log](API.md#the-log), where a move is 2 bytes:
 
 <!-- examples/game.a -->
 ```
-; A person gives up, also while the computer thinks.
+; The last move that is still in the log, or nothing.
+last_move:
+        lda caissa_log_count
+        ora caissa_log_count+1
+        bne +
+        ldx #<empty_text
+        ldy #>empty_text
+        lda #11
+        jmp print
++       lda caissa_log_count            ; pointer = log + 2 * log_count - 2
+        asl
+        sta pointer
+        lda caissa_log_count+1
+        rol
+        sta pointer+1
+        clc
+        lda pointer
+        adc #<(log - 2)
+        sta pointer
+        lda pointer+1
+        adc #>(log - 2)
+        sta pointer+1
+        jsr get_move
+        jsr caissa_write_text
+        lda #11
+        jmp show_move
+```
+
+<!-- examples/game.a -->
+```
+; From the 2 bytes at pointer to from, to and promotion, which is 0 for a queen and in a move that is no promotion.
+get_move:
+        ldy #0
+        lda (pointer),y
+        sta caissa_from
+        iny
+        lda (pointer),y
+        and #$77
+        sta caissa_to
+        lda (pointer),y
+        and #$88
+        ldx #CAISSA_R
+-       cmp codes-CAISSA_N,x
+        beq +
+        dex
+        cpx #CAISSA_N
+        bcs -
+        ldx #0
++       stx caissa_promotion
+        rts
+codes:  !byte CAISSA_KNIGHT, CAISSA_BISHOP, CAISSA_ROOK
+```
+
+The log does not tell a new queen from a move without a promotion, so that move is shown as `e7e8`.
+
+- It needs [the log](API.md#the-log): 2 bytes a half-move, 600 for a game of 300.
+- It sends ticks. Their answer means nothing there, and the tick [must leave the keys alone](#from-a-key).
+- It takes time, 1,502,063 cycles after 300 half-moves, a little over 1.5 seconds, for the game is played again from its start.
+- It also undoes the end of a game. **After `resign`, `draw` or `flag`** it takes the last move with it, and leaves it in `from`, `to` and `promotion`: call `play` with them as they are. `last_move` above writes to all three, so keep them first. If no move has been played, `back` answers 3, and only a new game goes on.
+
+## Resigning, and agreeing on a draw
+
+`resign` is for the side to move. If the other one gives up, write it to `caissa_side` first. Here the loser is always a person:
+
+<!-- examples/game.a -->
+```
+; A person gives up, also while the computer thinks. Between two computers nobody does.
 resign: jsr is_computers_turn
         beq +
+        lda computer
+        and computer+1
+        bne ++
         lda caissa_side
         eor #CAISSA_BLACK
         sta caissa_side
 +       jmp caissa_resign
+++      rts
 ```
 
 `caissa_draw` ends the game when both agree. The engine itself never resigns and offers nothing: look at `score` if your program shall.
@@ -745,22 +819,12 @@ replay: lda #0
 -       lda loaded
         ora loaded+1
         beq +                           ; A = 0: all are played
-        ldy #0
-        lda (pointer),y
-        sta caissa_from
-        iny
-        lda (pointer),y
-        and #$77
-        sta caissa_to
-        lda (pointer),y
-        and #$88                        ; the piece of a promotion
-        ldx #CAISSA_Q
---      cmp codes-CAISSA_N,x
-        beq ++
-        dex
-        bne --                          ; always: there are no more than these four
-++      stx caissa_promotion            ; a queen in all other moves: it does no harm there
-        jsr caissa_play
+        jsr get_move
+        lda caissa_promotion
+        bne ++
+        lda #CAISSA_Q                   ; it does no harm in a move that is no promotion
+        sta caissa_promotion
+++      jsr caissa_play
         bne +
         lda loaded
         bne ++
@@ -784,8 +848,9 @@ replay: lda #0
 +       jsr game_over
 ++      pla
         rts
-codes:  !byte CAISSA_KNIGHT, CAISSA_BISHOP, CAISSA_ROOK, 0
 ```
+
+`get_move` is that of [taking back](#taking-back).
 
 A game that did not begin with the usual position needs its FEN in the file, too. Clocks and levels are yours to save.
 
