@@ -27,8 +27,11 @@ def built(tmp_path_factory):
     environment = {**os.environ, "CFLAGS": "-O1 -DCOVERAGE"}
     subprocess.run(["make", "-j4", "-C", tree, "image", "relocatable", "build/6502/core_sim"], check=True, capture_output=True, env=environment)
     mos = subprocess.run(["make", "-s", "-C", tree, "-f", "Makefile", "-f", "where.mk", "where"], check=True, capture_output=True, text=True)
+    mos = Path(mos.stdout.strip())
+    if not (mos / "llvm-dwarfdump").exists():
+        pytest.skip(f"no llvm-dwarfdump in {mos}: MOS= is the bin directory of an llvm-mos that has it")
     sources = {file.name: file.read_text().splitlines() for file in [*(tree / "src").glob("*.s"), tree / "build/6502/tables.s"]}
-    return tree, sources, report.Image(tree / "build/6502", sources, Path(mos.stdout.strip()))
+    return tree, sources, report.Image(tree / "build/6502", sources, mos)
 
 
 def seen(built, directory, orders):
