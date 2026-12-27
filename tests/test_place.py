@@ -127,6 +127,7 @@ def test_a_wrong_file_or_command_is_no_refused_place(made, tmp_path):
         wrong.append((file, out, *USUAL[:n], bad, *USUAL[n + 1:]))
     cut = 0, 40, 0x2C, 0x2D, 0x2E, 0x2F, 20000, 24575, 24576, 25000, len(good) - 1
     for name, data in (("text", b"something else" * 9), ("longer", good + b"\0"), ("address", b"\0\x10" + good),
+                       ("header", b"CAISSA\1".rjust(39, b"\0") + bytes(6) + b"\x27\0"),       # no image, four empty lists
                        ("table", good[:24576] + b"\xFE" * 200 + good[24576:]), *((n, good[:n]) for n in cut)):
         (tmp_path / f"{name}.rel").write_bytes(data)
         wrong += [(tmp_path / f"{name}.rel", out, *USUAL), (tmp_path / f"{name}.rel", out, *bad_place)]
@@ -140,10 +141,13 @@ def test_the_file_fits_where_the_document_says_to_load_it(made, machine):
     files, routine = made
     document = (ROOT / "docs/EMBEDDING.md").read_text()
     rule, = [line for line in document.splitlines() if line.startswith("1. Load `caissa.rel` at BASE")]
+    for size, (end, when) in itertools.product((4, 2, 0), ((0xA000, "while BASIC is switched in"),
+                                                           (0xD000, "while only BASIC is out"))):
+        without, with_it = (end - len(files[book, size]) & 0xFF00 for book in (0, 1))
+        assert f"no higher than `${without:04X}`, with the book `${with_it:04X}`, {when}" in rule, size
     for (book, size), end in itertools.product(VARIANTS, (0xA000, 0xD000)):
         file = files[book, size]
         highest = end - len(file) & 0xFF00
-        assert f"`${highest:04X}`" in rule, (book, size, hex(highest))
         base = max(at for at in bases((book, size)) if at + place.length_of(file) <= end)
         where = base, 0x1000, 0x2000, 0x02
         status, image, _ = machine.place(routine, 0x0301, file, highest, *where)

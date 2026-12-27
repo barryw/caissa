@@ -53,7 +53,7 @@ def read(file):
     """The image, and its lists: what it is linked for, and which bytes change. Raises ValueError for another file."""
     image, rest, lists = bytearray(file[:length_of(file)]), iter(file[length_of(file):]), []
     try:
-        if file[0x20:0x27] != b"CAISSA\1":
+        if file[0x20:0x27] != b"CAISSA\1" or len(image) < 0x2F:         # the header has to be there
             raise IndexError
         for _ in range(4):
             linked, places, at = next(rest), [], 0
