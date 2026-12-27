@@ -110,9 +110,10 @@ def test_the_command(made, tmp_path):
     (tmp_path / "out").unlink()
     code, said = run("0x1000", "0x6000", "0x8000", "0x02")
     assert code == 4 and "overlap" in said and not (tmp_path / "out").exists()
+    assert run("0x1000", "0x7000", "0x8000")[0] == 5
     (tmp_path / "file").write_bytes(b"something else" * 9)
     code, said = run("0x1000", "0x7000", "0x8000", "0x02")
-    assert code == 1 and "not a file of make relocatable" in said
+    assert code == 5 and "not a file of make relocatable" in said
 
 
 # ---- the maker of the table ----

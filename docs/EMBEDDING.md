@@ -300,7 +300,7 @@ It takes 0.2 seconds if the file lies at BASE, and up to 1.3 if the image has to
 | 3 | something would touch `$0000`-`$01FF`, `$D000`-`$DFFF` or `$FF00`-`$FFFF` |
 | 4 | image, working memory and table overlap |
 
-`place.py` ends with the same numbers.
+`place.py` has the same numbers as exit codes, and 5 for a wrong file or command.
 
 - Interrupts may go on, but must leave the 16 bytes, the file and the image alone, and may not call `stop` before the routine has returned.
 - The file must be RAM that the processor sees. The new place may lie under a ROM, for it is only written to.

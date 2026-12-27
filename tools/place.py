@@ -6,7 +6,8 @@
     python3 tools/place.py build/6502/caissa.rel engine.bin 0x1000 0x7000 0x8000 0x02
 
 OUT is what `make image` with these addresses makes, byte for byte. Nothing but Python is needed. tools/place.s does the
-same in the C64, with the same rules and the same status, which is the exit code here. docs/EMBEDDING.md explains both.
+same in the C64, with the same rules and the same status, which is the exit code here; 5 is a wrong file or command.
+docs/EMBEDDING.md explains both.
 
 The file is the image, whose header says how long it is, and four lists of the bytes that change: with BASE, WORK, TT and
 ZP. A list begins with what the image in the file is linked for: the high byte of the address, or ZP. Then each byte says
@@ -62,19 +63,23 @@ def place(file, base, work, table, zp):
     return bytes(image)
 
 
+def end(status, text):
+    print(text, file=sys.stderr)
+    sys.exit(status)
+
+
 def main():
     if len(sys.argv) != 7:
-        sys.exit(__doc__)
+        end(5, __doc__)
     source, out, *where = sys.argv[1:]
     with open(source, "rb") as f:
         file = f.read()
     if file[0x20:0x27] != b"CAISSA\1" or len(file) <= length_of(file):
-        sys.exit(f"{source} is not a file of make relocatable")
+        end(5, f"{source} is not a file of make relocatable")
     try:
         image = place(file, *(int(n, 0) for n in where))
     except Refused as refused:
-        print(refused, file=sys.stderr)
-        sys.exit(refused.status)
+        end(refused.status, refused)
     with open(out, "wb") as f:
         f.write(image)
 
