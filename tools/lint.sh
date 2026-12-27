@@ -9,6 +9,7 @@ LAYOUT='^(README\.md|LICENSE|CHANGELOG\.md|VERSION|Makefile|cog\.toml|\.woodpeck
 ^src/[^/]+\.(s|inc|ld|c|bin)$
 ^src/include/[^/]+\.h$
 ^(model|tools/sim)/[^/]+\.[ch]$
+^platforms/plus4/[^/]+\.a$
 ^examples/([^/]+\.(c|bas|a|asm|s)|chess/[^/]+\.c)$
 ^tests/[^/]+\.(py|c|h|txt|json)$
 ^tests/sim6502/[^/]+$
