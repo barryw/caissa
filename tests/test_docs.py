@@ -22,7 +22,7 @@ PROGRAMS = {
     "examples/game.a": "here", "examples/placed.a": "here", "examples/chess/chess.c": "tests/test_chess.py",
     "examples/example.c": "tests/vice_check.py", "examples/example.bas": "tests/vice_check.py",
     "tools/sim/core_sim.c": "tests/test_core.py"}
-KICKASS = os.environ.get("KICKASS", os.path.expanduser("~/Development/Kickassembler/KickAss.jar"))
+KICKASS = os.environ.get("KICKASS", "")
 CC64 = shutil.which("mos-c64-clang") or os.path.join(
     os.environ.get("MOS", os.path.expanduser("~/Git/llvm-mos/build/bin")), "mos-c64-clang")
 WHITE, BLACK, NONE = 0, 2, 0xFF         # clocks of game.a
