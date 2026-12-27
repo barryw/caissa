@@ -5,7 +5,7 @@
 The sets were made in this order: openings_tune.txt 400, openings_final.txt 600,
 openings_selfplay.txt 4000, openings_asm.txt 400, openings_strength.txt 2000. Each continues the same
 random stream, leaving out every position that ends an opening of a set already
-in this directory. After them came openings_long.txt 100 20261224, with its own seed
+in openings/. After them came openings_long.txt 100 20261224, with its own seed
 and leaving out the same positions; then openings_confirm.txt 1000 20261225,
 openings_speed.txt 400 20261227, openings_rating.txt 820 20261229, openings_uneven.txt 1300
 20261234, openings_levels.txt 320 20261235, openings_tournament.txt 240 20261236,

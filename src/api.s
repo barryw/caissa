@@ -27,7 +27,7 @@
 ; or a new position neither.
 ;
 ; With this a host can spend its time unevenly: stop early when nothing changes, and go on in trouble. The core has
-; no rule for that; says_stop in sim/core_sim.c is one, and what it was worth is in RESULTS.md.
+; no rule for that; says_stop in tools/sim/core_sim.c is one, and what it was worth is in RESULTS.md.
 ;
 ; IN is the address of a text for set_fen, or of 70 bytes for set_board: 64 pieces from a8 to h8, then the ranks
 ; below down to h1, each 0 or 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king, and 8 more for Black;
