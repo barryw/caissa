@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
 import colossus  # noqa: E402
+import dump_colossus_runtime  # noqa: E402
 import engines  # noqa: E402
 from colossus import ColossusGame, parse_moves  # noqa: E402
 
@@ -433,3 +434,33 @@ def test_the_stall_limits_grow_with_the_level(monkeypatch):
     with pytest.raises(colossus.ColossusStall, match="no reply"):
         normal.reply()
     assert normal._col.cycles < colossus.BUDGET_CYCLES + 20_000_000
+
+
+def test_the_dump_is_of_the_board_and_vice_gets_whole_names(tmp_path, monkeypatch):
+    """The lines of LOAD and the title name Colossus too. VICE has a directory of its own, and the
+    place of the program differs between disk images."""
+    asked, memory = [], bytearray(b" " * 0x10000)
+    shown = [b"LOAD COLOSSUS 4.0-D FILE NOT FOUND", b"COLOSSUS 4.0  LOADING", b"* COLOSSUS 4.0 *",
+             b"* COLOSSUS 4.0 *  WHITE  BLACK  OPPONENT  COLOSSUS  00:00:00  00:00:00"]
+
+    def call(self, tool, arguments=None):
+        asked.append((tool, arguments))
+        if tool == "vice.memory.read":
+            start = int(arguments["address"][1:], 16)
+            if arguments["size"] == 1000:
+                text = shown.pop(0) if len(shown) > 1 else shown[0]
+                memory[0x400:0x400 + len(text)] = bytes(c & 0x3F for c in text)
+            return {"data": list(memory[start:start + arguments["size"]])}
+
+    (tmp_path / "disk.d64").touch()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dump_colossus_runtime.ViceMCPClient, "call", call)
+    monkeypatch.setattr(dump_colossus_runtime, "OUTPUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(dump_colossus_runtime.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(sys, "argv", ["dump", "--d64", "disk.d64"])
+    dump_colossus_runtime.main()
+    assert (tmp_path / "out" / "ready.ram.bin").read_bytes() == memory and len(shown) == 1
+    asked = dict(asked)
+    path = str((tmp_path / "disk.d64").resolve())
+    assert asked["vice.disk.attach"]["path"] == asked["vice.autostart"]["path"] == path
+    assert asked["vice.autostart"]["program"] == "COLOSSUS 4.0-D" and "index" not in asked["vice.autostart"]

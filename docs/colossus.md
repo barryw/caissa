@@ -4,12 +4,14 @@ Colossus runs in the simulator `tools/fastcolossus`, from two memory snapshots o
 
 ## Its files
 
-Make the two snapshots, `build/colossus_extract/runtime/ready.ram.bin` and `ready_cpu.ram.bin`, from its disk image, with a VICE that has an MCP server:
+Make the two snapshots, `build/colossus_extract/runtime/ready.ram.bin` and `ready_cpu.ram.bin`, from its disk image, with a VICE that has an MCP server and runs as `x64sc -mcpserver -mcpserverport 6510`:
 
 ```sh
 python3 tools/dump_colossus_runtime.py --d64 COLOSSUS.D64
 python3 tools/dump_colossus_runtime.py --bank cpu --tag ready_cpu --no-boot
 ```
+
+The program is `COLOSSUS 4.0-D` on the disk; for an image that names it otherwise there is `--program`. No two snapshots are the same: clocks, the stack, the line of LOAD in BASIC's input buffer and memory that Colossus never writes differ. Its moves do not, but a clock that stands elsewhere shifts the time of some by half a second.
 
 ## Verified Control Bytes
 

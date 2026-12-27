@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Boot Colossus in VICE and dump the 64K memory of it waiting for input. VICE needs an MCP server (--vice-url).
+"""Boot Colossus in VICE and dump the 64K memory of it waiting for input. VICE needs an MCP server,
+x64sc -mcpserver -mcpserverport 6510 (--vice-url).
 
     dump_colossus_runtime.py --d64 COLOSSUS.D64                     ready.ram.bin, from the disk image
     dump_colossus_runtime.py --bank cpu --tag ready_cpu --no-boot   ready_cpu.ram.bin, then, as the CPU sees it
@@ -28,7 +29,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--vice-url", default="http://localhost:6510/mcp")
     parser.add_argument("--d64", type=Path, help="disk image of Colossus Chess 4; needed but with --no-boot")
-    parser.add_argument("--program-index", type=int, default=4, help="of Colossus on the disk")
+    parser.add_argument("--program", default="COLOSSUS 4.0-D",
+                        help='its name on the disk, on some "COLOSSUS 4.0 (D)"; default: %(default)s')
     parser.add_argument("--tag", default="ready", help="name of the file, TAG.ram.bin")
     parser.add_argument("--no-boot", action="store_true", help="dump what VICE runs now")
     parser.add_argument("--boot-timeout-seconds", type=float, default=120.0)
@@ -36,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     if not args.no_boot and not (args.d64 and args.d64.is_file()):
         parser.error("--d64 must name the disk image, unless --no-boot is given")
+    args.d64 = args.d64 and args.d64.resolve()      # VICE has a directory of its own
     return args
 
 
@@ -93,15 +96,15 @@ def boot_colossus(vice: ViceMCPClient, args: argparse.Namespace) -> None:
     """Returns when the board is shown."""
     vice.call("vice.disk.attach", {"unit": 8, "path": str(args.d64)})
     vice.call("vice.machine.reset", {"mode": "hard", "run_after": True})
-    vice.call("vice.autostart", {"path": str(args.d64), "index": args.program_index, "run": True})
+    vice.call("vice.autostart", {"path": str(args.d64), "program": args.program, "run": True})
     deadline = time.monotonic() + args.boot_timeout_seconds
     screen = ""
     while time.monotonic() < deadline:
         set_warp(vice)
         screen = decode_screen_bytes(list(vice.read(0x0400, 1000)))
-        if "COLOSSUS 4.0" in screen.upper() and "LOADING" not in screen.upper():
+        time.sleep(1)               # with the board shown, for it to wait for input: in warp that is long
+        if "OPPONENT" in screen.upper() and "00:00:00" in screen:       # title and LOAD name it too
             return
-        time.sleep(1)
     raise TimeoutError(f"Colossus did not reach the board within {args.boot_timeout_seconds:.1f}s\n{screen}")
 
 
