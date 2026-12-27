@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 577" width="720" height="577" role="img" aria-labelledby="t">
+<title id="t">Bar chart: Caïssa's score in twelve matches against five chess programs. All bars are over 50%, an even match.</title>
+<style>text{font:14px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#fff}.h{font-size:20px;font-weight:700}.g{font-weight:700}.l,.a,.s{fill:#d6d1f0}.a,.s{font-size:13px}.v{font-weight:700;fill:#1c1545}.b{fill:#9ad284}.i{stroke:#1c1545;stroke-width:1.5;fill:none}.j{stroke:#fff;stroke-width:1.5;fill:none}.r{stroke:#4d409a}.m{stroke:#fff;stroke-width:1.5;stroke-dasharray:4 4}</style>
+<rect width="720" height="577" rx="8" fill="#352879"/>
+<text x="24" y="36" class="h">Caïssa's score against each opponent</text>
+<text x="24" y="58" class="s">Wins count one point, draws half. Thin lines: 95% interval.</text>
+<path class="r" d="M232.0 84V519"/><path class="r" d="M337.0 84V519"/><path class="r" d="M547.0 84V519"/><path class="r" d="M652.0 84V519"/>
+<text x="24" y="105" class="g">Colossus Chess 4.0</text>
+<text x="222" y="128" class="l" text-anchor="end">at its strongest</text><path class="b" d="M232 114H636.5a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M631.4 123H640.5M631.4 119v8"/><path class="j" d="M640.5 123H649.5M649.5 119v8"/><text x="240" y="128" class="v">97.25%</text>
+<text x="222" y="151" class="l" text-anchor="end">default level</text><path class="b" d="M232 137H628.0a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M624.3 146H632.0M624.3 142v8"/><path class="j" d="M632.0 146H639.8M639.8 142v8"/><text x="240" y="151" class="v">95.25%</text>
+<text x="24" y="182" class="g">Chess XL 1.1.2</text>
+<text x="222" y="205" class="l" text-anchor="end">with a 16 MB REU</text><path class="b" d="M232 191H549.7a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M539.0 200H553.7M539.0 196v8"/><path class="j" d="M553.7 200H568.8M568.8 196v8"/><text x="240" y="205" class="v">76.6%</text>
+<text x="222" y="228" class="l" text-anchor="end">about 17 s a move</text><path class="b" d="M232 214H543.4a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M531.5 223H547.4M531.5 219v8"/><path class="j" d="M547.4 223H563.4M563.4 219v8"/><text x="240" y="228" class="v">75.1%</text>
+<text x="222" y="251" class="l" text-anchor="end">level of 3 minutes</text><path class="b" d="M232 237H539.9a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M523.1 246H543.9M523.1 242v8"/><path class="j" d="M543.9 246H564.6M564.6 242v8"/><text x="240" y="251" class="v">74.25%</text>
+<text x="24" y="282" class="g">The Final ChessCard, 5 MHz cartridge</text>
+<text x="222" y="305" class="l" text-anchor="end">level 244</text><path class="b" d="M232 291H592.4a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M578.9 300H596.4M578.9 296v8"/><path class="j" d="M596.4 300H613.8M613.8 296v8"/><text x="240" y="305" class="v">86.75%</text>
+<text x="222" y="328" class="l" text-anchor="end">level 15</text><path class="b" d="M232 314H535.0a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M521.8 323H539.0M521.8 319v8"/><path class="j" d="M539.0 323H556.7M556.7 319v8"/><text x="240" y="328" class="v">73.1%</text>
+<text x="222" y="351" class="l" text-anchor="end">level 15, 1.8 times our time</text><path class="b" d="M232 337H484.6a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M469.3 346H488.6M469.3 342v8"/><path class="j" d="M488.6 346H508.4M508.4 342v8"/><text x="240" y="351" class="v">61.1%</text>
+<text x="24" y="382" class="g">LEO VIII.1</text>
+<text x="222" y="405" class="l" text-anchor="end">tournament level</text><path class="b" d="M232 391H528.3a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M507.5 400H532.3M507.5 396v8"/><path class="j" d="M532.3 400H557.1M557.1 396v8"/><text x="240" y="405" class="v">71.5%</text>
+<text x="222" y="428" class="l" text-anchor="end">15 s a move</text><path class="b" d="M232 414H513.2a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M499.1 423H517.2M499.1 419v8"/><path class="j" d="M517.2 423H535.2M535.2 419v8"/><text x="240" y="428" class="v">67.9%</text>
+<text x="24" y="459" class="g">Quirkafleeg C64 1.4.0</text>
+<text x="222" y="482" class="l" text-anchor="end">tournament level</text><path class="b" d="M232 468H511.5a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M489.5 477H515.5M489.5 473v8"/><path class="j" d="M515.5 477H541.5M541.5 473v8"/><text x="240" y="482" class="v">67.5%</text>
+<text x="222" y="505" class="l" text-anchor="end">15 s a move</text><path class="b" d="M232 491H490.1a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H232z"/><path class="i" d="M475.2 500H494.1M475.2 496v8"/><path class="j" d="M494.1 500H513.0M513.0 496v8"/><text x="240" y="505" class="v">62.4%</text>
+<path class="m" d="M442.0 84V519"/><text x="442" y="78" class="a" text-anchor="middle">even match</text>
+<text x="232" y="537" class="a" text-anchor="middle">0%</text><text x="337" y="537" class="a" text-anchor="middle">25%</text><text x="442" y="537" class="a" text-anchor="middle">50%</text><text x="547" y="537" class="a" text-anchor="middle">75%</text><text x="652" y="537" class="a" text-anchor="middle">100%</text>
+<text x="24" y="563" class="s">Played in simulators and VICE. The conditions differ: see the table.</text>
+</svg>
