@@ -11,7 +11,7 @@ python3 tools/dump_colossus_runtime.py --d64 COLOSSUS.D64
 python3 tools/dump_colossus_runtime.py --bank cpu --tag ready_cpu --no-boot
 ```
 
-The program is `COLOSSUS 4.0-D` on the disk; for an image that names it otherwise there is `--program`. No two snapshots are the same: clocks, the stack, the line of LOAD in BASIC's input buffer and memory that Colossus never writes differ. Its moves do not, but a clock that stands elsewhere shifts the time of some by half a second.
+The program is `COLOSSUS 4.0-D` on the disk; for an image that names it otherwise there is `--program`. No two snapshots are the same: clocks, the stack, the line of LOAD in BASIC's input buffer and memory that Colossus never writes differ. In four games from an old and a new snapshot the moves were the same, and a few of them took another time, for its clock stood elsewhere.
 
 ## Verified Control Bytes
 
