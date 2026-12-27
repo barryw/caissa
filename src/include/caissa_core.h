@@ -1,11 +1,12 @@
-/* The Caissa chess core for a host in C. EMBEDDING.md says what each call and each field does; api.s is the contract.
+/* The Caissa chess core for a host in C. EMBEDDING.md says what each call and each field does; game.s and api.s are the
+ * contract.
  *
  * The host loads the image at CAISSA_BASE, fills in the fields of CAISSA that a call reads, calls, and reads the
- * answer there. Define CAISSA_BASE before including this if the image was built with another BASE.
+ * answer there. Define CAISSA_BASE before including this if the image has another BASE.
  *
  * While a call runs the core uses the zero page from ZP on ($02 to $5A by default), and so does the compiler. Compiled
- * code is fine again on return, but an interrupt and the callback must be in assembly, with their variables
- * elsewhere, or the image needs a ZP that the compiler does not use. */
+ * code is fine again on return, and in every event of the hook but the tick. But an interrupt, the tick and the
+ * callback must be in assembly, with their variables elsewhere, or the image needs a ZP that the compiler does not use. */
 #ifndef CAISSA_CORE_H
 #define CAISSA_CORE_H
 
@@ -16,7 +17,24 @@
 #define CAISSA_BASE 0x2000
 #endif
 
-/* The entries of the jump table, from CAISSA_BASE on, for assembly too. */
+/* Entries for a user interface, from CAISSA_BASE on. They tell the hook what happens. */
+#define CAISSA_NEW_GAME   0x5800
+#define CAISSA_FROM_FEN   0x5803
+#define CAISSA_FROM_BOARD 0x5806
+#define CAISSA_PLAY       0x5809
+#define CAISSA_BACK       0x580C
+#define CAISSA_GO         0x580F
+#define CAISSA_HINT       0x5812
+#define CAISSA_MOVE_NOW   0x5815
+#define CAISSA_CANCEL     0x5818
+#define CAISSA_RESIGN     0x581B
+#define CAISSA_DRAW       0x581E
+#define CAISSA_FLAG       0x5821
+#define CAISSA_TARGETS    0x5824
+#define CAISSA_WRITE_TEXT 0x5827
+#define CAISSA_READ_TEXT  0x582A
+
+/* Entries of the bare core, from CAISSA_BASE on. The hook hears nothing of them. */
 #define CAISSA_INIT      0x00
 #define CAISSA_SET_FEN   0x03
 #define CAISSA_SET_BOARD 0x06
@@ -34,7 +52,12 @@ enum {
     CAISSA_BAD_MOVE = 2,            /* make: not legal, nothing changed */
     CAISSA_NO_TAKE_BACK = 3,        /* take_back: no move in the log, it missed one, or none is set */
     CAISSA_NO_POSITION = 4,         /* any call that needs one */
-    CAISSA_NO_LIMIT = 5             /* search: it would never end, or jiffies without callback */
+    CAISSA_NO_LIMIT = 5,            /* search: it would never end, or jiffies without callback */
+    /* Of the entries for a user interface alone: */
+    CAISSA_GAME_IS_OVER = 6,        /* only a new game or caissa_back goes on */
+    CAISSA_WHICH_PIECE = 7,         /* play: the move is right, but promotion is missing */
+    CAISSA_BUSY = 8,                /* another command runs. Returned, not in status */
+    CAISSA_NOT_THINKING = 9         /* move_now, cancel: no search runs. Returned, not in status */
 };
 
 /* What legal and state say of the game: game_state. From CAISSA_REPEATED on it is a draw. */
@@ -45,8 +68,56 @@ enum {
     CAISSA_STALEMATE = 3,
     CAISSA_REPEATED = 4,            /* the position is there for the third time */
     CAISSA_FIFTY_MOVES = 5,
-    CAISSA_INSUFFICIENT = 6         /* nobody can mate */
+    CAISSA_INSUFFICIENT = 6,        /* nobody can mate */
+    /* What the host has said: */
+    CAISSA_RESIGNED = 7,
+    CAISSA_AGREED = 8,              /* a draw */
+    CAISSA_FLAG_FELL = 9            /* the time is lost */
 };
+
+/* The events: the hook gets one in A. A later version may have more; do nothing for one that you do not know. */
+enum {
+    CAISSA_EVENT_TICK = 0,          /* a search or caissa_back runs: return A = 0 to go on, X and Y the time */
+    CAISSA_EVENT_THINKING = 2,      /* a search begins */
+    CAISSA_EVENT_INFO = 4,          /* another best move or depth */
+    CAISSA_EVENT_BESTMOVE = 6,      /* the search of go has ended; if why is not CAISSA_WHY_CANCEL, MOVE follows */
+    CAISSA_EVENT_HINT = 8,          /* that of hint has ended */
+    CAISSA_EVENT_MOVE = 10,         /* a move has been played, by whomever */
+    CAISSA_EVENT_UNMOVE = 12,       /* the same, taken back */
+    CAISSA_EVENT_POSITION = 14,     /* another position: draw all 64 squares */
+    CAISSA_EVENT_TURN = 16,         /* side is to move */
+    CAISSA_EVENT_GAMEOVER = 18,     /* see result and game_state */
+    CAISSA_EVENT_REFUSED = 20       /* see status */
+};
+
+/* result: 0 while the game goes on. */
+enum {
+    CAISSA_WHITE_WON = 1,
+    CAISSA_BLACK_WON = 2,
+    CAISSA_DRAWN = 3
+};
+
+/* why the search ended. */
+enum {
+    CAISSA_WHY_DEPTH = 1,
+    CAISSA_WHY_NODES = 2,
+    CAISSA_WHY_TIME = 3,            /* jiffies, or the answer to a tick */
+    CAISSA_WHY_MOVE_NOW = 4,
+    CAISSA_WHY_BOOK = 5,
+    CAISSA_WHY_CANCEL = 6
+};
+
+/* piece, taken and promotion; 0 is none. A black one has 8 more. */
+enum {
+    CAISSA_P = 1,
+    CAISSA_N = 2,
+    CAISSA_B = 3,
+    CAISSA_R = 4,
+    CAISSA_Q = 5,
+    CAISSA_K = 6,
+    CAISSA_BLACK = 8                /* side, too */
+};
+#define CAISSA_NONE 0xFF            /* taken_at, rook_from */
 
 #define CAISSA_USE_BOOK 1           /* flags */
 
@@ -83,7 +154,22 @@ struct caissa_params {
     uint8_t stopped;                /* a host may write 0 when no call runs */
     uint8_t valid;
     uint8_t trouble;                /* not 0: the score is falling */
-    uint8_t reserved[27];
+    /* For a user interface. */
+    void (*hook)(void);             /* written by the host; in assembly: see EMBEDDING.md */
+    uint8_t side;                   /* to move; the host writes who loses, for resign and flag */
+    uint8_t result;
+    uint8_t why;
+    uint8_t piece;                  /* the move of an event: what moves, */
+    uint8_t taken;                  /*   what it captures, */
+    uint8_t taken_at;               /*   where, */
+    uint8_t rook_from;              /*   and the rook's way in castling */
+    uint8_t rook_to;
+    uint8_t from;                   /* the host writes these three for play, and from alone for targets */
+    uint8_t to;
+    uint8_t promotion;
+    uint16_t number;                /* of half-moves played since the position was set up */
+    uint32_t check;                 /* another one for another position */
+    char text[8];                   /* ASCII, ends with a 0 */
 };
 
 #define CAISSA_AT(field, place) \
@@ -109,7 +195,21 @@ CAISSA_AT(log_count, 32);
 CAISSA_AT(stopped, 34);
 CAISSA_AT(valid, 35);
 CAISSA_AT(trouble, 36);
-CAISSA_AT(reserved, 37);
+CAISSA_AT(hook, 37);
+CAISSA_AT(side, 39);
+CAISSA_AT(result, 40);
+CAISSA_AT(why, 41);
+CAISSA_AT(piece, 42);
+CAISSA_AT(taken, 43);
+CAISSA_AT(taken_at, 44);
+CAISSA_AT(rook_from, 45);
+CAISSA_AT(rook_to, 46);
+CAISSA_AT(from, 47);
+CAISSA_AT(to, 48);
+CAISSA_AT(promotion, 49);
+CAISSA_AT(number, 50);
+CAISSA_AT(check, 52);
+CAISSA_AT(text, 56);
 _Static_assert(sizeof(struct caissa_params) == 64, "the parameter block has 64 bytes");
 
 #define CAISSA ((volatile struct caissa_params *)(CAISSA_BASE + 0x40))
@@ -121,7 +221,7 @@ static inline uint8_t caissa_is_loaded(void)
 
     /* In ASCII, whatever the compiler makes of a string. */
     return name[0] == 0x43 && name[1] == 0x41 && name[2] == 0x49 && name[3] == 0x53 && name[4] == 0x53
-           && name[5] == 0x41 && name[6] == 1;
+           && name[5] == 0x41 && name[6] == 2;
 }
 
 static inline uint8_t caissa_call(uint8_t entry)
@@ -129,6 +229,71 @@ static inline uint8_t caissa_call(uint8_t entry)
     ((void (*)(void))(CAISSA_BASE + entry))();
     return CAISSA->status;
 }
+
+/* The piece on a square between calls, and in every event but the tick. */
+static inline uint8_t caissa_piece_at(uint8_t square)
+{
+    return (*(const volatile uint8_t *const volatile *)(CAISSA_BASE + 0x3D))[square];
+}
+
+/* ---- for a user interface ---- */
+
+/* They return their status: CAISSA->status stays as it was if that is CAISSA_BUSY or CAISSA_NOT_THINKING. */
+static inline uint8_t caissa_command(uint16_t entry) { return ((uint8_t (*)(void))(CAISSA_BASE + entry))(); }
+
+static inline uint8_t caissa_new_game(void) { return caissa_command(CAISSA_NEW_GAME); }
+static inline uint8_t caissa_from_fen(const char *fen)              /* as caissa_set_fen */
+{
+    CAISSA->in = fen;
+    return caissa_command(CAISSA_FROM_FEN);
+}
+static inline uint8_t caissa_from_board(const uint8_t *board)       /* as caissa_set_board */
+{
+    CAISSA->in = board;
+    return caissa_command(CAISSA_FROM_BOARD);
+}
+
+/* promotion: 0, or CAISSA_N to CAISSA_Q. */
+static inline uint8_t caissa_play(uint8_t from, uint8_t to, uint8_t promotion)
+{
+    CAISSA->from = from;
+    CAISSA->to = to;
+    CAISSA->promotion = promotion;
+    return caissa_command(CAISSA_PLAY);
+}
+static inline uint8_t caissa_back(void) { return caissa_command(CAISSA_BACK); }
+
+/* The core thinks within the limits, and plays; or only says what it would play. */
+static inline uint8_t caissa_go(void) { return caissa_command(CAISSA_GO); }
+static inline uint8_t caissa_hint(void) { return caissa_command(CAISSA_HINT); }
+
+/* loser: 0 or CAISSA_BLACK. */
+static inline uint8_t caissa_resign(uint8_t loser)
+{
+    CAISSA->side = loser;
+    return caissa_command(CAISSA_RESIGN);
+}
+static inline uint8_t caissa_flag(uint8_t loser)
+{
+    CAISSA->side = loser;
+    return caissa_command(CAISSA_FLAG);
+}
+static inline uint8_t caissa_draw(void) { return caissa_command(CAISSA_DRAW); }
+
+/* Where the piece on this square can go: count squares, 1 byte each, at list. */
+static inline uint8_t caissa_targets(uint8_t from)
+{
+    CAISSA->from = from;
+    return caissa_command(CAISSA_TARGETS);
+}
+
+/* From from, to and promotion to text, as e7e8q, and back. */
+static inline uint8_t caissa_write_text(void) { return caissa_command(CAISSA_WRITE_TEXT); }
+static inline uint8_t caissa_read_text(void) { return caissa_command(CAISSA_READ_TEXT); }
+
+/* CAISSA_MOVE_NOW and CAISSA_CANCEL are for the hook and interrupts, in assembly. */
+
+/* ---- the bare core ---- */
 
 /* A new game from the usual position. */
 static inline uint8_t caissa_init(void) { return caissa_call(CAISSA_INIT); }

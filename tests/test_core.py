@@ -81,7 +81,7 @@ def test_a_game_with_what_the_searches_before_left(image):
 # BASE, and what else is given; WORK and TT where they have to be then.
 PLACES = {"low": ("BASE=0x0900", 0x6900, 0x7900), "usual": ("BASE=0x2000", 0x8000, 0x9000),
           "apart": ("BASE=0x4000 WORK=0x3000 TT=0xC000", 0x3000, 0xC000),
-          "tight": ("WORK=0x1000 TT=0x7800", 0x1000, 0x7800),
+          "tight": ("WORK=0x1000 TT=0x8000", 0x1000, 0x8000),
           "after": ("BASE=0x0A00 WORK=0x7000", 0x7000, 0x8000)}
 
 
@@ -113,7 +113,7 @@ def test_it_plays_the_same_wherever_it_is(image, whole_game, tmp_path):
         list(pool.map(run, itertools.product(PLACES, (0x02, 0xA0))))
 
 
-ELSEWHERE = ("BASE=0x4000", "WORK=0xC000", "TT=0x1000", "ZP=0x90", "BOOK=1")
+ELSEWHERE = ("BASE=0x3800", "WORK=0xC000", "TT=0x1000", "ZP=0x90", "BOOK=1")
 
 
 def test_the_host_interface(image, tmp_path):
@@ -127,7 +127,7 @@ def test_the_host_interface(image, tmp_path):
                               capture_output=True, text=True)
     with ThreadPoolExecutor() as pool:
         environments = {"TICK": "1000"}, {}, {"FLAGS": "1"}
-        results = pool.map(run, ("usual", "elsewhere", "book"), ((), ELSEWHERE, ("BOOK=1",)), environments)
+        results = pool.map(run, ("usual", "elsewhere", "book"), ((), ELSEWHERE, ("BOOK=1", "TT=0xC000")), environments)
         for environment, result in zip(environments, results):
             assert result.returncode == 0, result.stderr
             assert result.stdout.count("stops") == 2 and "cancelled 200 " in result.stdout

@@ -36,7 +36,7 @@ def pages(at, count):
 
 def sizes(variant):
     """Pages of the image, WORK and TT."""
-    return 0x60 if variant[0] else 0x58, 16, 4 * variant[1]
+    return 0x68 if variant[0] else 0x60, 16, 4 * variant[1]
 
 
 def right(variant, base, work, table, zp):
@@ -162,7 +162,7 @@ def every_place():
             for work, table in ways(variant, base):
                 yield variant, base, work, table, 0x02
         for zp in range(2, 0x101 - ZERO_PAGE):
-            yield variant, 0x2000, 0x8000, 0x9000, zp
+            yield variant, 0x2000, 0x8800, 0xC000, zp
 
 
 def compare(directory, placed, jobs):

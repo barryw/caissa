@@ -4,9 +4,10 @@
 
 CODE_LIMIT = 14336;
 EVAL_LIMIT = 8192;
+GAME_LIMIT = 2048;
 BOOK_LIMIT = 2048;
 WORK_LIMIT = 4096;
-IMAGE_END = BASE + CODE_LIMIT + EVAL_LIMIT + (BOOK ? BOOK_LIMIT : 0);
+IMAGE_END = BASE + CODE_LIMIT + EVAL_LIMIT + GAME_LIMIT + (BOOK ? BOOK_LIMIT : 0);
 
 ENTRY(image_start)
 
@@ -22,8 +23,11 @@ SECTIONS
     code_end = .;
     .eval BASE + CODE_LIMIT : { *(.eval) }
     eval_end = .;
-    .book BASE + CODE_LIMIT + EVAL_LIMIT : { *(.book) }
-    load_end = BOOK ? . : eval_end;
+    /* What a user interface plugs into. It is behind all that plays, which so lies where it did without it. Filled up,
+     * so that the length in the header, by which the placers go, is that of the room to grow, too. */
+    .game BASE + CODE_LIMIT + EVAL_LIMIT : { *(.game) game_end = .; . += MAX(BASE + CODE_LIMIT + EVAL_LIMIT + GAME_LIMIT, .) - .; }
+    .book BASE + CODE_LIMIT + EVAL_LIMIT + GAME_LIMIT : { *(.book) }
+    load_end = .;
     /DISCARD/ : { *(.comment) }
 }
 
@@ -32,6 +36,7 @@ ASSERT(TT_KB == 0 || TT_KB == 2 || TT_KB == 4, "TT_KB must be 0, 2 or 4")
 ASSERT(BOOK == 0 || BOOK == 1, "BOOK must be 0 or 1")
 ASSERT(text_end <= tables_start && code_end - BASE <= CODE_LIMIT, "code and fixed tables exceed 14336 bytes")
 ASSERT(eval_end - (BASE + CODE_LIMIT) <= EVAL_LIMIT, "evaluation data exceeds 8192 bytes")
+ASSERT(game_end - (BASE + CODE_LIMIT + EVAL_LIMIT) <= GAME_LIMIT, "the interface for a game exceeds 2048 bytes")
 ASSERT(BOOK == 0 || SIZEOF(.book) <= BOOK_LIMIT, "the book exceeds 2048 bytes")
 
 /* The BASIC ROM, then the I/O and the KERNAL ROM. With ROMS=0 the host has them switched out while a call runs, but
@@ -42,9 +47,9 @@ HIGH_END = ROMS ? 0xD000 : 0xFF00;
 ASSERT(ROMS == 0 || ROMS == 1, "ROMS must be 0 or 1")
 ASSERT(BASE + CODE_LIMIT <= RAM_END || (BASE >= HIGH_START && BASE + CODE_LIMIT <= HIGH_END),
        "code touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
-ASSERT(BASE + CODE_LIMIT + EVAL_LIMIT <= RAM_END,
-       "evaluation data touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
-ASSERT(BOOK == 0 || BASE + CODE_LIMIT + EVAL_LIMIT + BOOK_LIMIT <= RAM_END,
+ASSERT(BASE + CODE_LIMIT + EVAL_LIMIT + GAME_LIMIT <= RAM_END,
+       "evaluation data or game.s touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
+ASSERT(BOOK == 0 || BASE + CODE_LIMIT + EVAL_LIMIT + GAME_LIMIT + BOOK_LIMIT <= RAM_END,
        "book touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
 ASSERT(WORK + WORK_LIMIT <= RAM_END || (WORK >= HIGH_START && WORK + WORK_LIMIT <= HIGH_END),
        "working memory touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
@@ -63,6 +68,7 @@ ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= WORK || TT >= WORK + WORK_LIMIT,
 
 ASSERT(header_end == BASE + 0x80, "the header is not at BASE")
 ASSERT(attack_scan == BASE + 0x100, "more than a page before attack.s, which begins one")
+ASSERT(tick / 256 == only_tick / 256, "hook_in takes tick and only_tick to be in one page")
 
 /* A taken branch to another page costs a cycle, and the hottest code has none. */
 ASSERT(move_legal / 256 == legality_end / 256, "move_legal crosses a page: slower, move it")

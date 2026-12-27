@@ -22,7 +22,7 @@
         .include "layout.inc"
 
         .text
-        .globl look, table_clock, search_run, search_clear, search_end, stage_from, stage_make_quiets, stage_quiets, MARGIN_LOW, MARGIN_HIGH
+        .globl report, look, table_clock, search_run, search_clear, search_end, stage_from, stage_make_quiets, stage_quiets, MARGIN_LOW, MARGIN_HIGH
 
 ; node_flags.
         .set RAISED, 0x80               ; a move beat alpha: the best score is exact, or a bound below

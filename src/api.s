@@ -106,6 +106,7 @@
 
         .include "layout.inc"
 
+        .globl make_move, replay, state, search, exchange, log_next     ; for game.s
         .globl header_end, enter, leave, stop, poll, any_nodes, stop_cleared, LETTERS, SPARE
 
         .section .text.front,"ax"
@@ -140,7 +141,7 @@ stop:
         .error "the name must be at BASE+$20"
         .endif
 name:   .ascii "CAISSA"
-        .byte 1                         ; version of this interface
+        .byte 2                         ; version of this interface: 2 has game.s
         .word WORK, TT
         .byte 4*TT_KB, ZP
         .word load_end-BASE             ; length of the image, book included
@@ -150,6 +151,7 @@ SPARE:                                  ; those a side has at first, at 0 its pa
         .byte 8, 0, 2, 2, 2, 1, 1, 0
 LETTERS:
         .ascii "PNBRQK"
+        .word board                     ; where the pieces are: the one on a square is at board + square
 
         .fill PARAMETERS-BASE-(. - header)
         .fill 64                        ; the parameter block

@@ -3,7 +3,7 @@
 
     python3 tools/place.py build/6502/caissa.rel OUT BASE WORK TT ZP
 
-    python3 tools/place.py build/6502/caissa.rel engine.bin 0x1000 0x7000 0x8000 0x02
+    python3 tools/place.py build/6502/caissa.rel engine.bin 0x1000 0x7800 0x8800 0x02
 
 OUT is what `make image` with these addresses makes, byte for byte. Nothing but Python is needed. tools/place.s does the
 same in the C64, with the same rules and the same status, which is the exit code here; 5 is a wrong file or command.
@@ -53,7 +53,7 @@ def read(file):
     """The image, and its lists: what it is linked for, and which bytes change. Raises ValueError for another file."""
     image, rest, lists = bytearray(file[:length_of(file)]), iter(file[length_of(file):]), []
     try:
-        if file[0x20:0x27] != b"CAISSA\1" or len(image) < 0x2F:         # the header has to be there
+        if file[0x20:0x27] != b"CAISSA\2" or len(image) < 0x2F:         # the header has to be there
             raise IndexError
         for _ in range(4):
             linked, places, at = next(rest), [], 0

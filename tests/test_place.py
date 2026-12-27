@@ -31,10 +31,9 @@ def machine(tmp_path_factory):
     return places.Machine(tmp_path_factory.mktemp("cpu"))
 
 
-def test_the_file_begins_with_the_image_as_delivered(made):
+def test_placed_for_the_usual_addresses_it_is_the_image_as_delivered(made):
     files, _ = made
     image = (BUILD / "core.bin").read_bytes()
-    assert files[0, 4][:len(image)] == image
     assert python(files[0, 4], 0x2000, 0x8000, 0x9000, 2) == (0, image)
     assert place.ZERO_PAGE == places.ZERO_PAGE == symbols(BUILD / "core")["zp_end"] - symbols(BUILD / "core")["ZP"]
 
@@ -46,24 +45,22 @@ def test_placed_is_as_linked(made, tmp_path):
         every = bases(variant)
         for i, base in enumerate([every[0], *every[5 + n::37], every[-1]]):
             jobs.append((variant, base, *list(ways(variant, base))[(i + n) % 3], 0x02))
-        jobs += [(variant, 0x2000, 0x8000, 0x9000, zp) for zp in (0x03, 0x10 + 17 * n, 0xA7)]
+        jobs += [(variant, 0x2000, 0x8800, 0xC000, zp) for zp in (0x03, 0x10 + 17 * n, 0xA7)]
     assert compare(tmp_path, made[0], jobs) > 40
 
 
 def test_the_routine_does_what_place_py_does(made, machine):
     """From wherever the file is, itself anywhere, with nothing else changed."""
     files, routine = made
-    # An image that ends with its page is not among them, so here is one: with 164 bytes more.
-    image, rest = files[0, 4][:22364], files[0, 4][22364:]
-    files = {**files, "full": image[:0x2D] + b"\0\x58" + image[0x2F:] + bytes(0x5800 - len(image)) + rest}
+    # An image that ends with its page, and one that does not.
+    assert [place.length_of(files[book, 4]) % 256 for book in (0, 1)] == [0, 255]
     longest, seen = 0, set()
-    for n, (variant, page) in enumerate(itertools.product([*VARIANTS, "full"], (0x07, 0x10, 0x3A, 0x64, -1))):
-        like = (0, 4) if variant == "full" else variant
-        base = page << 8 if page > 0 else bases(like)[-1]
+    for n, (variant, page) in enumerate(itertools.product(VARIANTS, (0x07, 0x10, 0x3A, 0x64, -1))):
+        base = page << 8 if page > 0 else bases(variant)[-1]
         some = sources(files[variant], base)
         source = some[n % len(some)]
         seen.add((source > base) - (source < base))
-        where = base, *list(ways(like, base))[n % 3], (0x02, 0xA7, 0x5B)[n % 3]
+        where = base, *list(ways(variant, base))[n % 3], (0x02, 0xA7, 0x5B)[n % 3]
         status, image, cycles = machine.place(routine, 0x0301 + n, files[variant], source, *where, block=0x40 + n)
         assert (status, image) == python(files[variant], *where) and not status, (variant, hex(source), hex(base))
         longest = max(longest, cycles)
@@ -76,9 +73,9 @@ def test_both_refuse_what_cannot_work(made, machine):
     named = [(plain[0], *where) for where in (
         (0x2001, 0x8000, 0x9000, 2), (0x2000, 0x8080, 0x9000, 2), (0x2000, 0x8000, 0x90FF, 2),
         (0x2000, 0x8000, 0x9000, 1), (0x2000, 0x8000, 0x9000, 0xA8), (0x0100, 0x8000, 0x9000, 2),
-        (0x7900, 0x1000, 0x2000, 2), (0xE000, 0x1000, 0x2000, 2), (0x2000, 0x0100, 0x9000, 2),
+        (0x7100, 0x1000, 0x2000, 2), (0xE000, 0x1000, 0x2000, 2), (0x2000, 0x0100, 0x9000, 2),
         (0x2000, 0xCF00, 0x9000, 2), (0x2000, 0xDF00, 0x9000, 2), (0x2000, 0xF000, 0x9000, 2),
-        (0x2000, 0x8000, 0xF000, 2), (0x2000, 0x7700, 0x9000, 2), (0x2000, 0x8000, 0x1100, 2),
+        (0x2000, 0x8000, 0xF000, 2), (0x2000, 0x7F00, 0x9000, 2), (0x2000, 0x8000, 0x1100, 2),
         (0x2000, 0x8000, 0x8F00, 2), (0x2000, 0x8000, 0x7100, 2))]
     assert [right(*job) for job in named] == [1, 1, 1, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4]
     seen = set()
@@ -103,32 +100,32 @@ def command(*arguments):
     return done.returncode, done.stderr
 
 
-USUAL = "0x1000", "0x7000", "0x8000", "0x02"
+USUAL = "0x1000", "0x7800", "0x8800", "0x02"
 
 
 def test_the_command(made, tmp_path):
     file, out = tmp_path / "file", tmp_path / "out"
     file.write_bytes(made[0][1, 4])
     assert command(file, out, *USUAL) == (0, "")
-    assert out.read_bytes() == python(made[0][1, 4], 0x1000, 0x7000, 0x8000, 2)[1]
+    assert out.read_bytes() == python(made[0][1, 4], 0x1000, 0x7800, 0x8800, 2)[1]
     out.unlink()
-    code, said = command(file, out, "0x1000", "0x6000", "0x8000", "0x02")
+    code, said = command(file, out, "0x1000", "0x7700", "0x8800", "0x02")
     assert code == 4 and "overlap" in said and not out.exists()
 
 
 def test_a_wrong_file_or_command_is_no_refused_place(made, tmp_path):
     """One line and 5, whatever is wrong, also when the place would be refused."""
     good, file, out = made[0][1, 4], tmp_path / "file", tmp_path / "out"
-    bad_place = "0x1001", "0x7000", "0x8000", "0x02"
+    bad_place = "0x1001", "0x7800", "0x8800", "0x02"
     file.write_bytes(good)
     wrong = [(file, out), (file, out, *USUAL[:3]), (file, out, *USUAL, "0x02"), (tmp_path / "none", out, *USUAL),
              (tmp_path, out, *USUAL), (file, tmp_path, *USUAL), (file, tmp_path / "none/out", *USUAL)]
     for n, bad in ((0, "$1000"), (0, "02000"), (1, ""), (2, "0x10000"), (2, "-0x100"), (3, "0x100"), (3, "-1")):
         wrong.append((file, out, *USUAL[:n], bad, *USUAL[n + 1:]))
-    cut = 0, 40, 0x2C, 0x2D, 0x2E, 0x2F, 20000, 24575, 24576, 25000, len(good) - 1
+    cut = 0, 40, 0x2C, 0x2D, 0x2E, 0x2F, 20000, 26623, 26624, 27000, len(good) - 1
     for name, data in (("text", b"something else" * 9), ("longer", good + b"\0"), ("address", b"\0\x10" + good),
-                       ("header", b"CAISSA\1".rjust(39, b"\0") + bytes(6) + b"\x27\0"),       # no image, four empty lists
-                       ("table", good[:24576] + b"\xFE" * 200 + good[24576:]), *((n, good[:n]) for n in cut)):
+                       ("header", b"CAISSA\2".rjust(39, b"\0") + bytes(6) + b"\x27\0"),       # no image, four empty lists
+                       ("table", good[:26624] + b"\xFE" * 200 + good[26624:]), *((n, good[:n]) for n in cut)):
         (tmp_path / f"{name}.rel").write_bytes(data)
         wrong += [(tmp_path / f"{name}.rel", out, *USUAL), (tmp_path / f"{name}.rel", out, *bad_place)]
     for arguments in wrong:
@@ -141,10 +138,9 @@ def test_the_file_fits_where_the_document_says_to_load_it(made, machine):
     files, routine = made
     document = (ROOT / "docs/EMBEDDING.md").read_text()
     rule, = [line for line in document.splitlines() if line.startswith("1. Load `caissa.rel` at BASE")]
-    for size, (end, when) in itertools.product((4, 2, 0), ((0xA000, "while BASIC is switched in"),
-                                                           (0xD000, "while only BASIC is out"))):
-        without, with_it = (end - len(files[book, size]) & 0xFF00 for book in (0, 1))
-        assert f"no higher than `${without:04X}`, with the book `${with_it:04X}`, {when}" in rule, size
+    for end, when in (0xA000, "while BASIC is switched in"), (0xD000, "while only BASIC is out"):
+        without, with_it = (min(end - len(files[book, size]) & 0xFF00 for size in (4, 2, 0)) for book in (0, 1))
+        assert f"no higher than `${without:04X}`, with the book `${with_it:04X}`, {when}" in rule
     for (book, size), end in itertools.product(VARIANTS, (0xA000, 0xD000)):
         file = files[book, size]
         highest = end - len(file) & 0xFF00
@@ -153,9 +149,9 @@ def test_the_file_fits_where_the_document_says_to_load_it(made, machine):
         status, image, _ = machine.place(routine, 0x0301, file, highest, *where)
         assert base > highest and (status, image) == python(file, *where) and not status
     # Its example.
-    where = 0x4000, 0x3000, 0xC000, 0x02
-    assert "`$3000` to `$9CB4`" in rule and 0x3000 + len(files[1, 4]) - 1 == 0x9CB4
-    assert machine.place(routine, 0x0301, files[1, 4], 0x3000, *where)[:2] == python(files[1, 4], *where)
+    where = 0x3800, 0x2800, 0xC000, 0x02
+    assert "`$2800` to `$9E51`" in rule and 0x2800 + len(files[1, 4]) - 1 == 0x9E51
+    assert machine.place(routine, 0x0301, files[1, 4], 0x2800, *where)[:2] == python(files[1, 4], *where)
 
 
 # ---- the maker of the table ----
@@ -197,7 +193,7 @@ def test_a_byte_that_no_rule_or_two_explain_ends_the_build(changes, said):
 
 # BOOK and TT_KB, then BASE, WORK, TT and ZP. The first is the plan of BOS64; the next two need BASIC's ROM out, and
 # what lies from $E000 on the KERNAL's too.
-PLACES = [((1, 4), 0x1000, 0x7000, 0x8000, 0x02), ((0, 4), 0x7800, 0xE000, 0x6800, 0x02),
+PLACES = [((1, 4), 0x1000, 0x7800, 0x8800, 0x02), ((0, 4), 0x7000, 0xE000, 0x6000, 0x02),
           ((0, 4), 0x5800, 0xC000, 0xEF00, 0xA7), ((1, 4), 0x0A00, 0xBF00, 0xA000, 0x5B),
           ((0, 4), 0x4000, 0xB000, 0x3000, 0x37)]
 
@@ -209,7 +205,7 @@ def test_it_plays_the_same_and_as_fast(made, tmp_path):
     lines = ["new"] + [line for position in POSITIONS[:180:15] for line in (f"position {position}", "go nodes 300")]
     usual = {}
     for book in (0, 1):                 # an image with the book looks at FLAGS before each search: 12 cycles more
-        assert places.link(tmp_path / f"usual{book}", (book, 4), 0x2000, 0x8000, 0x9000, 0x02)
+        assert places.link(tmp_path / f"usual{book}", (book, 4), 0x2000, 0x8800, 0xC000, 0x02)
         usual[book, 4] = ask([BUILD / "core_sim", tmp_path / f"usual{book}/core"], lines)
         assert [answer.split(" cycles")[0] for answer in usual[book, 4]] == ask([MODEL], lines)
 

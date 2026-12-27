@@ -51,12 +51,40 @@
         .set TROUBLE, PARAMETERS+36     ; not 0: all moves failed low at the root, and that iteration goes on.
                                         ;   0 when no search runs
 
+; The rest is that of game.s. Written by the host:
+        .set HOOK, PARAMETERS+37        ; address of what hears the events; none if the high byte is 0
+; By the core:
+        .set SIDE, PARAMETERS+39        ; to move: 0 White, 8 Black; for resign and flag the side that loses
+        .set RESULT, PARAMETERS+40      ; 0 while the game goes on, then WHITE_WON, BLACK_WON or DRAWN
+        .set WHY, PARAMETERS+41         ; the search ended: see DEPTH_REACHED and the others below
+; The move of an event, squares and pieces as set_board has them:
+        .set PIECE, PARAMETERS+42       ; that moves
+        .set TAKEN, PARAMETERS+43       ; captured, or 0
+        .set TAKEN_AT, PARAMETERS+44    ;   and its square, or NONE
+        .set ROOK_FROM, PARAMETERS+45   ; of the rook when the king castles, or NONE
+        .set ROOK_TO, PARAMETERS+46
+; These 9 bytes tell another machine of a move. The host writes the first three for play, and FROM alone for targets.
+        .set FROM, PARAMETERS+47
+        .set TO, PARAMETERS+48
+        .set PROMOTION, PARAMETERS+49   ; KNIGHT to QUEEN, or 0: none, or not said
+        .set NUMBER, PARAMETERS+50      ; half-moves played since the position was set up, 2 bytes
+        .set CHECK, PARAMETERS+52       ; the hash of the position, 4 bytes
+        .set TEXT, PARAMETERS+56        ; of a move, 8 bytes, ASCII, ends with a 0
+        .if TEXT+8 != PARAMETERS+64
+        .error "the parameter block has 64 bytes"
+        .endif
+
         .set DONE, 0
         .set BAD_POSITION, 1
         .set BAD_MOVE, 2
         .set NO_TAKE_BACK, 3
         .set NO_POSITION, 4
         .set NO_LIMIT, 5
+; Those of game.s alone:
+        .set GAME_IS_OVER, 6
+        .set WHICH_PIECE, 7             ; PROMOTION is missing, and the move is legal with one
+        .set BUSY, 8                    ; a command runs: only in A
+        .set NOT_THINKING, 9            ; there is no search to end: only in A
 
 ; GAME_STATE.
         .set IN_PLAY, 0
@@ -66,6 +94,37 @@
         .set REPEATED, 4                ; for the third time or more
         .set FIFTY_MOVES, 5
         .set INSUFFICIENT, 6            ; material: nobody can mate
+; What the host says of the end, so only game.s has these:
+        .set RESIGNED, 7
+        .set AGREED, 8                  ; a draw
+        .set FLAG_FELL, 9               ; the time is lost
+
+; RESULT.
+        .set WHITE_WON, 1
+        .set BLACK_WON, 2
+        .set DRAWN, 3
+
+; WHY.
+        .set DEPTH_REACHED, 1
+        .set NODES_SEARCHED, 2
+        .set TIME_UP, 3                 ; JIFFIES, or the answer to TICK
+        .set MOVE_NOW, 4
+        .set FROM_BOOK, 5
+        .set CANCELLED, 6
+
+; The events, in A when HOOK is called: see game.s. A later version may have more; a hook does nothing for one that it
+; does not know.
+        .set TICK, 0
+        .set THINKING, 2
+        .set INFO, 4
+        .set BESTMOVE, 6
+        .set HINT, 8
+        .set MOVED, 10
+        .set UNMOVED, 12
+        .set POSITION_SET, 14
+        .set TURN, 16
+        .set GAMEOVER, 18
+        .set REFUSED, 20
 
 ; ---- zero page ----
 

@@ -31,8 +31,8 @@ RESULTS = 0x0FC0
 NODES, TICKS = 100, 120                 # of the first search, and when the second one ends
 LATE = 100_000 // 16_421 + 2            # interrupts from the call of stop to the end, at most
 # BOOK and TT_KB; BASE, WORK, TT, ZP; what is in $01. The file is in place, below it, and below it with an overlap.
-PLACES = {"BOS64's plan, both ROMs in": ((1, 4), 0x1000, 0x7000, 0x8000, 0x02, 0x37),
-          "up to $CFFF, BASIC out": ((0, 4), 0x7800, 0x1000, 0x2000, 0x37, 0x36),
+PLACES = {"BOS64's plan, both ROMs in": ((1, 4), 0x1000, 0x7800, 0x8800, 0x02, 0x37),
+          "up to $CFFF, BASIC out": ((0, 4), 0x7000, 0x1000, 0x2000, 0x37, 0x36),
           "memory from $E000 on, BASIC and KERNAL out": ((0, 2), 0x2000, 0xE000, 0xF000, 0xA7, 0x35)}
 
 HOST = """

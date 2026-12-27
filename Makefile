@@ -60,23 +60,23 @@ export MOS X64SC
 
 # The 6502 core: core.bin and core.sym in IMAGE, build/6502. BASE, WORK, TT and ZP place it (numbers as
 # 0x2000; the first three begin a page), TT_KB is 0, 2 or 4, and BOOK=1 adds the opening book, src/book.bin,
-# which tools/train/make_book.py makes. Left out, WORK is the first page after the image, with room for the
-# book whether it is there or not, and TT the first after WORK. src/link.ld checks that all of it lies
-# in RAM that is free, and nothing twice; ROMS=0 is for a host that switches BASIC and KERNAL out while the core runs.
+# which tools/train/make_book.py makes. Left out, WORK is the first page after the image, with the room that it has to
+# grow, and TT the first after WORK: with the book that is too high for a BASE over 0x1800. src/link.ld checks that all
+# of it lies in RAM that is free, and nothing twice; ROMS=0 is for a host that switches BASIC and KERNAL out while the core runs.
 #   make image build/6502/shadow
 #   build/6502/shadow build/6502/core tests/positions.txt 1750
 BASE := 0x2000
-WORK := $(shell printf '0x%04X' $$(($(BASE) + 0x6000)))
+BOOK := 0
+WORK := $(shell printf '0x%04X' $$(($(BASE) + 0x6000 + $(BOOK) * 0x800)))
 TT := $(shell printf '0x%04X' $$(($(WORK) + 0x1000)))
 TT_KB := 4
 ZP := 0x02
-BOOK := 0
 ROMS := 1
 STORAGE_MOVES := 448
 ASM := src
 IMAGE := build/6502
 CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK ROMS STORAGE_MOVES,--defsym=$(v)=$($(v)))
-CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen book tables)
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen game book tables)
 
 .PHONY: image FORCE
 image: $(IMAGE)/core.bin          ## the engine, build/6502/core.bin, and its symbols, core.sym; BASE, TT_KB and others place it
@@ -121,18 +121,18 @@ $(IMAGE)/core.bin: $(IMAGE)/core.elf
 
 # The image as a file that can be placed at load time, by tools/place.py or in the C64 by place.bin: see tools/relocatable.py.
 # It takes six links, whose addresses are these whatever BASE is; BOOK and TT_KB are those of the command line. The first
-# is the usual one, and the others change BASE, WORK, TT, ZP, and all four.
+# is the one that the table is made from, and the others change BASE, WORK, TT, ZP, and all four.
 .PHONY: relocatable
 relocatable: $(IMAGE)/caissa.rel $(IMAGE)/place.bin     ## the engine to be placed when it is loaded, build/6502/caissa.rel, and the 6502 routine for it
 LINKS := usual base work tt zp all
-LINK_usual := BASE=0x2000 WORK=0x8000 TT=0x9000 ZP=0x02
-LINK_base := BASE=0x1300 WORK=0x8000 TT=0x9000 ZP=0x02
-LINK_work := BASE=0x2000 WORK=0x0A00 TT=0x9000 ZP=0x02
-LINK_tt := BASE=0x2000 WORK=0x8000 TT=0x0B00 ZP=0x02
-LINK_zp := BASE=0x2000 WORK=0x8000 TT=0x9000 ZP=0x6D
-LINK_all := BASE=0x3700 WORK=0x1500 TT=0xC000 ZP=0xA7
+LINK_usual := BASE=0x2000 WORK=0x8800 TT=0xC000 ZP=0x02
+LINK_base := BASE=0x1300 WORK=0x8800 TT=0xC000 ZP=0x02
+LINK_work := BASE=0x2000 WORK=0x0A00 TT=0xC000 ZP=0x02
+LINK_tt := BASE=0x2000 WORK=0x8800 TT=0x0B00 ZP=0x02
+LINK_zp := BASE=0x2000 WORK=0x8800 TT=0xC000 ZP=0x6D
+LINK_all := BASE=0x3700 WORK=0x1500 TT=0x2500 ZP=0xA7
 
-$(IMAGE)/caissa.rel: $(IMAGE)/core.bin tools/relocatable.py tools/place.py
+$(IMAGE)/caissa.rel: $(CORE_OBJECTS) $(ASM)/link.ld tools/relocatable.py tools/place.py
 	rm -rf "$(IMAGE)/links"
 	$(foreach link,$(LINKS),mkdir -p $(IMAGE)/links/$(link) && \
 	    cp -p $(addprefix $(IMAGE)/,gen_tables tables.s constants.inc) $(IMAGE)/links/$(link) && \
@@ -282,7 +282,7 @@ test-fast: has-python all c-test        ## without the longest: engine against m
 .PHONY: test-exact test-place core-speed
 test-exact: has-python all      ## thousands of whole searches, engine and model side by side; minutes
 	$(PY) tests/exact.py
-# 3,066 links and as many runs of the routine in the simulator, WORKERS of them at once: 1 min 15 s with 20.
+# 2,922 links and as many runs of the routine in the simulator, WORKERS of them at once: 1 min 15 s with 20.
 test-place: has-python image    ## the engine placed at every address there is, against the linker; minutes
 	$(PY) tests/places.py
 core-speed: has-python all      ## how many positions the engine searches in the time of a move

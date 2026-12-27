@@ -134,8 +134,8 @@ def test_games_as_python_chess_knows_them(image, tmp_path):
 
 def test_an_image_built_again_for_other_places_is_as_a_new_one(image, tmp_path):
     """In the same directory: the two commands of EMBEDDING.md, and one that moves nothing but the table and WORK."""
-    places = ("BASE=0x3000 TT=0xC000 BOOK=1", "BASE=0x4000 WORK=0x3000 TT=0xC000 BOOK=1",
-              "BASE=0x4000 WORK=0xC000 TT=0x3000 BOOK=1")
+    places = ("BASE=0x2800 TT=0xC000 BOOK=1", "BASE=0x3800 WORK=0x2800 TT=0xC000 BOOK=1",
+              "BASE=0x3800 WORK=0xC000 TT=0x2800 BOOK=1")
     for n, variables in enumerate(places):
         for where in (tmp_path / "again", tmp_path / str(n)):
             made = make("image", f"IMAGE={where}", *variables.split())
@@ -160,7 +160,7 @@ def with_book(image, tmp_path_factory):
     where = tmp_path_factory.mktemp("book")
     for name in ("gen_tables", "tables.s", "constants.inc"):
         shutil.copy2(image.parent / name, where)
-    made = make("image", f"IMAGE={where}", "BOOK=1")
+    made = make("image", f"IMAGE={where}", "BOOK=1", "TT=0xC000")
     assert made.returncode == 0, made.stdout + made.stderr
     return where / "core"
 
@@ -170,9 +170,11 @@ def test_the_book_answers(with_book):
     ask_the_book(with_book, 400)
 
 
-def test_all_but_the_book_is_as_without_it(image, with_book):
+def test_all_but_the_book_is_as_without_it(image, with_book, tmp_path):
     """So a search that does not use it is the same search, cycle for cycle, but for the way into it."""
-    without, with_it = (i.with_suffix(".bin").read_bytes() for i in (image, with_book))
+    made = make("image", f"IMAGE={tmp_path}", "WORK=0x8800", "TT=0xC000")
+    assert made.returncode == 0, made.stdout + made.stderr
+    without, with_it = (i.with_suffix(".bin").read_bytes() for i in (tmp_path / "core", with_book))
     names, start = symbols(with_book), symbols(with_book)["image_start"]
     changed = {start + i for i, (a, b) in enumerate(zip(without, with_it)) if a != b}
     lookup = range(symbols(image)["text_end"], names["text_end"])

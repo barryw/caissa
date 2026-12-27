@@ -22,6 +22,8 @@
  *                                           time makes of it, are the model's: see check_reports, check_uneven
  *   core_sim IMAGE --book N                 an image with BOOK=1: every entry of the book, every Nth position a
  *                                           move behind it, and entries that are of no use: see check_book
+ *   core_sim IMAGE --ui                     the commands and events of game.s, for a user interface that writes lines:
+ *                                           see run_ui, and tests/test_game.py
  *
  * IMAGE.bin and IMAGE.sym are the linked core and its symbols. An answer has the cycles of the
  * search, from the host's JSR to the RTS. A position line that goes on from the last one plays only its new
@@ -89,7 +91,10 @@ enum { INIT = 0x00, SET_FEN = 0x03, SET_BOARD = 0x06, MAKE_MOVE = 0x09, TAKE_BAC
        STATE = 0x12, SEARCH = 0x15, STOP = 0x18, NAME = 0x20, STATUS = 0x40, FLAGS_AT = 0x41, IN = 0x42, MOVE = 0x44,
        JIFFIES = 0x46, NODES = 0x48, DEPTH = 0x4C, CALLBACK = 0x4D, LOG = 0x4F, LOG_MAX = 0x51, BEST = 0x53,
        SCORE = 0x55, NODES_DONE = 0x57, DEPTH_DONE = 0x5B, GAME_STATE = 0x5C, COUNT = 0x5D, LIST = 0x5E,
-       LOG_COUNT = 0x60, STOPPED = 0x62, VALID = 0x63, TROUBLE = 0x64, PARAMETERS_END = 0x80 };
+       LOG_COUNT = 0x60, STOPPED = 0x62, VALID = 0x63, TROUBLE = 0x64, HOOK = 0x65, SIDE = 0x67, PARAMETERS_END = 0x80 };
+/* The commands of game.s, and the events that this host has to tell from others. */
+enum { GAME = 0x5800, UI_PLAY = GAME + 9, UI_BACK = GAME + 12, UI_GO = GAME + 15, TICK_EVENT = 0, THINKING_EVENT = 2,
+       BESTMOVE_EVENT = 6, HINT_EVENT = 8 };
 enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT };
 enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIENT };
 
@@ -99,6 +104,8 @@ enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIE
  * and reads nothing: the BIT over lda #STAGE_KNOWN_QUIETS in search.s reads one byte wherever that is. */
 #define HANDLER   0x0320
 #define HOST_CALL 0x0340
+#define HOST_HOOK 0x0344              /* what HOOK has, and where a command that the hook calls returns to */
+#define HOOK_BACK 0x0348
 #define TICKER    0x0350
 #define TICKS     0x0370
 #define TEXT_END  0x0800
@@ -117,6 +124,7 @@ static struct {
     uint16_t killer_from, killer_to, best_from, nodes, look;
     uint16_t last_rank[2];
     uint8_t last[2];
+    uint16_t game, game_end, game_memory, game_memory_end;
 } the;
 
 typedef struct {
@@ -182,6 +190,9 @@ static bool put_back(uint16_t address) { return address == the.last_rank[0] || a
 
 static bool is_answer(int place)
 {
+    if (at_pc >= the.game && at_pc < the.game_end)
+        return place != HOOK && place != HOOK + 1 && (place >= SIDE || (place >= MOVE && place < JIFFIES)
+               || (place >= CALLBACK && place < LOG) || place == STATUS || (place >= BEST && place <= TROUBLE));
     return place == STATUS || (place >= BEST && place <= TROUBLE);
 }
 
@@ -197,8 +208,9 @@ static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
         if (!is_answer(address - image_start)) fail("a write to %04x from %s", address, place(c->pc));
     }
     else if (address >= image_start && address < image_end) patched[address] = !put_back(address);
+    else if (address >= the.game_memory && address < the.game_memory_end) ;
     else if (address >= at.ROW_LOW && address < at.ROW_LOW + 128) patched[address] = true;
-    else if (entry_now == MAKE_MOVE && address >= log_start && address < log_end) ;
+    else if ((entry_now == MAKE_MOVE || entry_now == UI_PLAY || entry_now == UI_GO) && address >= log_start && address < log_end) ;
     else if (tick.on && address == TICKS) ;
     else fail("a write to %04x from %s", address, place(c->pc));       /* pushes do not come here */
     c->mem[address] = value;
@@ -225,7 +237,8 @@ static uint8_t read_byte(cpu6502_t *c, uint16_t address)
     if ((address >= 0xD000 && !is_core(address)) || (address >= TEXT_END && address < TEXT_END + 256))
         fail("a read of %04x from %s", address, place(c->pc));
     if (address >> 13 == 5 && !is_core(address) && !excused()) fail("a read of %04x from %s", address, place(c->pc));
-    if (address >= log_at && address < log_at + LOG_SPAN && (entry_now != TAKE_BACK || address >= log_written))
+    if (address >= log_at && address < log_at + LOG_SPAN
+        && ((entry_now != TAKE_BACK && entry_now != UI_BACK) || address >= log_written))
         fail("a read of %d bytes into the log from %s", address - log_at, place(c->pc));
     if (address == image_start + STOPPED && c->mem[at_pc] == 0xAD) {
         last_look = steps;
@@ -258,6 +271,9 @@ static void find_search(void)
     the.best_from = symbol("best_from");
     the.nodes = symbol("nodes");
     the.look = symbol("look");
+    the.game = symbol("game");
+    the.game_end = the.game_memory = symbol("game_memory");
+    the.game_memory_end = symbol("game_memory_end");
 }
 
 static bool overlap(int start, int end) { return log_at < end && log_at + LOG_SPAN > start; }
@@ -1256,10 +1272,12 @@ static void check_identity(void)
 {
     const uint8_t *name = &cpu.mem[image_start + NAME];
 
-    CHECK(!memcmp(name, "CAISSA\1", 7));
+    CHECK(!memcmp(name, "CAISSA\2", 7));
     CHECK((name[7] | name[8] << 8) == at.work && (name[9] | name[10] << 8) == at.table_first);
     CHECK(name[11] == TT_ENTRIES / 32 && name[12] == at.zp);
     CHECK((name[13] | name[14] << 8) == symbol("load_end") - image_start);
+    CHECK((name[29] | name[30] << 8) == the.board && the.game == image_start + GAME);
+    for (int i = 0; i < 15; i++) CHECK(cpu.mem[the.game + 3 * i] == 0x4C);
     for (int i = 0; i < 9; i++) CHECK(cpu.mem[image_start + 3 * i] == 0x4C);
 }
 
@@ -2350,15 +2368,210 @@ static void check_book(int every)
     printf("stack %u polls %llu\n", deepest, (unsigned long long)longest);
 }
 
+/* ---- a user interface ---- */
+
+/* Lines from the standard input, numbers in hex but for N:
+ *   block PLACE BYTES       the host writes to the parameter block
+ *   fen TEXT | bytes BYTES  puts them into memory, and IN to them
+ *   log N                   a log with room for so many moves; 0: none
+ *   hook                    HOOK is this host
+ *   when WHAT N ENTRY       in the next call, once: ENTRY is called by an interrupt before step N or at cycle N, or by the hook
+ *                           at the Nth tick, or at the Nth other event. ENTRY 0 with a tick: the hook says to stop
+ *   call ENTRY              answers "event E CYCLE BLOCK" for each but TICK; "answer A" for that of when; and last
+ *                           "status A cycles C ticks T gap G stack S known K": the longest time between two ticks of
+ *                           a search or take_back; when the first legal move was known; cycles are of the call
+ *   read ADDRESS N          N bytes of memory
+ *
+ * Whatever call and its checks promise of a call of version 1 has to be so here too. In every event but TICK the host uses
+ * all of its zero page, and changes it. Every operand that was ever patched holds junk when a command begins. */
+static struct { char what; uint64_t at; int entry; } ui_when;
+static struct { uint32_t ticks, events; uint64_t last_tick, gap; bool counts, in_command; } ui;
+
+static void ui_time_since_tick(void)
+{
+    if (ui.counts && cpu.cycles - ui.last_tick > ui.gap) ui.gap = cpu.cycles - ui.last_tick;
+}
+
+static void print_bytes(uint16_t address, int count)
+{
+    while (count--) printf("%02x", cpu.mem[address++]);
+    putchar('\n');
+}
+
+static void ui_return(void)
+{
+    uint16_t now = during.clock + cpu.cycles / JIFFY;
+
+    cpu.a = during.cancel ? 0x40 : 0;
+    during.cancel = 0;
+    cpu.x = now;
+    cpu.y = now >> 8;
+    cpu.status = (cpu.status & (FLAG_I | FLAG_U)) | FLAG_D | (ui.ticks & 1 ? FLAG_C | FLAG_Z : FLAG_N | FLAG_V);
+    cpu.pc = pull();
+    cpu.pc |= pull() << 8;
+    cpu.pc++;
+    cpu.cycles += 6;                /* it does nothing but RTS */
+    ui.last_tick = cpu.cycles;
+}
+
+static void ui_hook(void)
+{
+    int event = cpu.a;
+    bool now;
+
+    if ((cpu.status ^ host_flags) & FLAG_I || cpu.status & FLAG_D) fail("the hook gets a wrong I or D");
+    if (event == TICK_EVENT) {
+        ui_time_since_tick();
+        now = ui_when.what == 't' && ++ui.ticks == ui_when.at;
+        if (ui_when.what != 't') ui.ticks++;
+        for (int i = 0; i < 256; i++)
+            if ((i < at.zp || i >= at.zp_end) && cpu.mem[i] != host_zp[i]) fail("a tick finds the host's zero page changed");
+    } else {
+        ui.events++;
+        now = ui_when.what == 'e' && ui.events == ui_when.at;
+        if (event == BESTMOVE_EVENT || event == HINT_EVENT) ui_time_since_tick(), ui.counts = false;
+        else if (event == THINKING_EVENT) ui.counts = true;
+        if (memcmp(cpu.mem, host_zp, sizeof host_zp)) fail("event %d does not find the host's zero page", event);
+        for (int i = 0; i < 256; i++) cpu.mem[i] = host_zp[i] = chance(256);
+        printf("event %d %llu ", event, (unsigned long long)cpu.cycles);
+        print_bytes(parameters, 64);
+    }
+    if (!now) {
+        ui_return();
+        return;
+    }
+    ui_when.what = 0;
+    if (!ui_when.entry) {
+        during.cancel = 1;
+        ui_return();
+        return;
+    }
+    push((HOOK_BACK - 1) >> 8);
+    push((HOOK_BACK - 1) & 0xFF);
+    cpu.pc = image_start + ui_when.entry;
+    ui.in_command = true;
+}
+
+static void ui_call(int entry)
+{
+    uint8_t lowest = 0xFF, before = 0xFF;       /* as in call */
+    uint8_t *mem = cpu.mem;
+
+    for (int i = 0; i < 65536; i++) if (patched[i]) mem[i] = fill;
+    memcpy(mem, host_zp, sizeof host_zp);
+    cpu.a = cpu.x = cpu.y = fill;
+    cpu.status = FLAG_U | host_flags;
+    cpu.sp = 0xFF;
+    push((CALLER + 2) >> 8);
+    push((CALLER + 2) & 0xFF);
+    cpu.pc = image_start + entry;
+    cpu.cycles = 6;
+    entry_now = entry;
+    log_start = get(image_start + LOG, 2);
+    log_end = log_start + 2 * get(image_start + LOG_MAX, 2);
+    log_written = log_start + 2 * get(image_start + LOG_COUNT, 2);
+    memset(&ui, 0, sizeof ui);
+    ui.last_tick = 6;
+    ui.counts = entry == UI_BACK && mem[image_start + HOOK + 1];
+    steps = during.known = during.told = 0;
+    while (cpu.pc != CALLER + 3) {
+        if (cpu.pc == HOST_HOOK) {
+            ui_hook();
+            continue;
+        }
+        if (cpu.pc == HOOK_BACK) {
+            printf("answer %d\n", cpu.a);
+            ui.in_command = false;
+            ui_return();
+            continue;
+        }
+        if (before != 0xFF && cpu.pc == HANDLER + 5) printf("answer %d\n", cpu.a);
+        if (tick.every && before == 0xFF && !ui.in_command && cpu.cycles >= tick.next) run_tick();
+        if (before == 0xFF && !ui.in_command) steps++;
+        if (before == 0xFF && ((ui_when.what == 's' && steps == ui_when.at) || (ui_when.what == 'c' && cpu.cycles >= ui_when.at))) {
+            before = cpu.sp;
+            put(HANDLER + 3, image_start + ui_when.entry, 2);
+            interrupt(HANDLER);
+            cpu.cycles += 7;
+            ui_when.what = 0;
+        }
+        at_pc = cpu.pc;
+        nmos6502_step(&cpu);
+        if (cpu.sp == before) before = 0xFF;
+        if (before == 0xFF && !ui.in_command && cpu.sp < lowest) lowest = cpu.sp;
+        if (before == 0xFF && (cpu.status ^ host_flags) & FLAG_I) fail("I changes at %s", place(at_pc));
+        if (cpu.cycles > 20000000000u) fail("the core does not come back: %s", place(cpu.pc));
+    }
+    tick.cycles += cpu.cycles;
+    tick.next = tick.next > cpu.cycles ? tick.next - cpu.cycles : 0;
+    ui_time_since_tick();
+    if (cpu.status & FLAG_D || !cpu.a != !!(cpu.status & FLAG_Z)) fail("command %04x returns with flags %02x", entry, cpu.status);
+    if (cpu.sp != 0xFF) fail("command %04x leaves the stack at %02x", entry, cpu.sp);
+    if (memcmp(mem, host_zp, sizeof host_zp)) fail("command %04x changes the host's zero page", entry);
+    if (mem[image_start + STOPPED]) fail("command %04x leaves an order to stop", entry);
+    for (int i = the.game_memory; i < the.game_memory + 2; i++) if (mem[i]) fail("command %04x leaves %s set", entry, place(i));
+    printf("status %d cycles %llu ticks %u gap %llu stack %u known %llu\n", cpu.a, (unsigned long long)cpu.cycles, ui.ticks,
+           (unsigned long long)ui.gap, 0xFFu - lowest, (unsigned long long)during.known);
+}
+
+static void run_ui(void)
+{
+    char *line = NULL;
+    size_t size = 0;
+
+    while (getline(&line, &size, stdin) >= 0) {
+        char *rest = strtok(line, "\n");
+        char *word = strtok(rest, " ");
+        rest = strtok(NULL, "");
+        if (!strcmp(word, "hook")) put(image_start + HOOK, HOST_HOOK, 2);
+        else if (!strcmp(word, "log")) {
+            int room = atoi(rest);
+            if (room > LOG_ROOM) fail("the log has %d moves", LOG_ROOM);
+            set_log(room ? log_at : 0, room);
+        }
+        else if (!strcmp(word, "fen")) {
+            if (!rest) rest = "";
+            size_t length = strlen(rest) + 1;
+            memcpy(&cpu.mem[TEXT_END - length], rest, length);
+            put(image_start + IN, TEXT_END - length, 2);
+        }
+        else if (!strcmp(word, "block") || !strcmp(word, "bytes")) {
+            uint16_t address = parameters;
+            if (*word == 'b' && word[1] == 'l') address += strtol(strtok(rest, " "), &rest, 16), rest = strtok(NULL, "");
+            else address = TEXT_END - strlen(rest) / 2, put(image_start + IN, address, 2);
+            for (; rest[0] && rest[1]; rest += 2) {
+                char digits[3] = { rest[0], rest[1] };
+                cpu.mem[address++] = strtol(digits, NULL, 16);
+            }
+        }
+        else if (!strcmp(word, "when")) {
+            ui_when.what = *strtok(rest, " ");
+            ui_when.at = strtoull(strtok(NULL, " "), NULL, 10);
+            ui_when.entry = strtol(strtok(NULL, " "), NULL, 16);
+        }
+        else if (!strcmp(word, "call")) {
+            ui_call(strtol(rest, NULL, 16));
+            ui_when.what = 0;
+        }
+        else if (!strcmp(word, "read")) {
+            uint16_t address = strtol(strtok(rest, " "), NULL, 16);
+            print_bytes(address, atoi(strtok(NULL, " ")));
+        }
+        else fail("unknown: %s", word);
+        fflush(stdout);
+    }
+    free(line);
+}
+
 int main(int argc, char **argv)
 {
     const char *text = getenv("FILL"), *call_text = getenv("CALL"), *flags_text = getenv("FLAGS");
     const char *tick_text = getenv("TICK");
     const char *mode = argc > 2 ? argv[2] : "";
 
-    if (argc != 2 && !(argc == 3 && (!strcmp(mode, "--host") || !strcmp(mode, "--beside")))
+    if (argc != 2 && !(argc == 3 && (!strcmp(mode, "--host") || !strcmp(mode, "--beside") || !strcmp(mode, "--ui")))
         && !(argc == 4 && (!strcmp(mode, "--games") || !strcmp(mode, "--book"))) && !(argc == 5 && (!strcmp(mode, "--compare") || !strcmp(mode, "--fen") || !strcmp(mode, "--reports")))) {
-        fprintf(stderr, "usage: core_sim IMAGE [--beside | --host | --games FILE | --book N | --fen FILE COUNT | --compare|--reports FILE NODES[,NODES...]]\n");
+        fprintf(stderr, "usage: core_sim IMAGE [--beside | --host | --ui | --games FILE | --book N | --fen FILE COUNT | --compare|--reports FILE NODES[,NODES...]]\n");
         return 2;
     }
     fill = text ? strtol(text, NULL, 0) : 0xAA;
@@ -2376,6 +2589,7 @@ int main(int argc, char **argv)
     beside = !strcmp(mode, "--beside");
     if (argc == 2 || beside) run_core_protocol();
     else if (!strcmp(mode, "--host")) check_host();
+    else if (!strcmp(mode, "--ui")) run_ui();
     else if (!strcmp(mode, "--games")) play_games(argv[3]);
     else if (!strcmp(mode, "--book")) check_book(read_integer(argv[3], 1, 1000000));
     else if (!strcmp(mode, "--fen")) try_texts(argv[3], read_integer(argv[4], 0, 1000000));

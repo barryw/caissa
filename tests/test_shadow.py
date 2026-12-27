@@ -361,7 +361,7 @@ def with_faults(image, where, positions, nodes, file, changes, *arguments):
         assert "CODE_LIMIT = 14336;" in link
         link = link.replace("CODE_LIMIT = 14336;", "CODE_LIMIT = 15360;")
         (source / "link.ld").write_text(re.sub(r'ASSERT\(.*"\w+ crosses a page: slower, move it"\)', "", link))
-        made = make("image", f"ASM={source}", f"IMAGE={built}")
+        made = make("image", f"ASM={source}", f"IMAGE={built}", "WORK=0x8400", "TT=0xC000")
         assert made.returncode == 0, made.stdout + made.stderr
         return shadow(built / "core", *(arguments or (where / "positions" if positions else "games", nodes)))
     with ThreadPoolExecutor(8) as pool:
@@ -602,7 +602,7 @@ def builds(where, image, cases):
 
 def test_a_wrong_configuration_does_not_link(image, tmp_path):
     cases = [
-        ("BASE=0x5000", "evaluation data touches $A000-$BFFF or $D000-$FFFF"),
+        ("BASE=0x5000", "evaluation data or game.s touches $A000-$BFFF or $D000-$FFFF"),
         ("BASE=0x7000", "code touches $A000-$BFFF or $D000-$FFFF"),
         ("WORK=0x9800", "working memory touches $A000-$BFFF or $D000-$FFFF"),
         ("WORK=0xD000", "working memory touches $A000-$BFFF or $D000-$FFFF"),
@@ -616,7 +616,7 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         ("STORAGE_MOVES=320", "STORAGE_MOVES must be over 320"),
         ("BOOK=2", "BOOK must be 0 or 1"),
         ("ROMS=2", "ROMS must be 0 or 1"),
-        ("BOOK=1 BASE=0x4800", "book touches $A000-$BFFF or $D000-$FFFF"),
+        ("BOOK=1 BASE=0x4000", "book touches $A000-$BFFF or $D000-$FFFF"),
         ("TT=0xD000", "transposition table touches $A000-$BFFF or $D000-$FFFF"),
         # Left out, WORK follows the image and TT follows WORK: there has to be room.
         ("BASE=0x4000", "working memory touches $A000-$BFFF or $D000-$FFFF"),
@@ -626,20 +626,20 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         ("WORK=0x0100", "working memory touches the zero page or the stack"),
         ("TT=0x0000 TT_KB=2", "transposition table touches the zero page or the stack"),
         ("TT=0x0100", "transposition table touches the zero page or the stack"),
-        # The first and the last page of each: code, evaluation data, book.
+        # The first and the last page of each: code, the room of game.s, book.
         ("WORK=0x1100", "working memory and the image overlap"),
         ("WORK=0x5700", "working memory and the image overlap"),
-        ("WORK=0x7700", "working memory and the image overlap"),
-        ("WORK=0x7800 BOOK=1", "working memory and the image overlap"),
-        ("WORK=0x7F00 BOOK=1", "working memory and the image overlap"),
+        ("WORK=0x7F00", "working memory and the image overlap"),
+        ("WORK=0x8000 BOOK=1", "working memory and the image overlap"),
+        ("WORK=0x8700 BOOK=1", "working memory and the image overlap"),
         ("TT=0x1100", "transposition table and the image overlap"),
         ("TT=0x1900 TT_KB=2", "transposition table and the image overlap"),
-        ("TT=0x7700", "transposition table and the image overlap"),
-        ("TT=0x7F00 BOOK=1 TT_KB=2", "transposition table and the image overlap"),
+        ("TT=0x7F00", "transposition table and the image overlap"),
+        ("TT=0x8700 BOOK=1 TT_KB=2", "transposition table and the image overlap"),
         ("TT=0x8000", "transposition table and working memory overlap"),
         ("TT=0x8F00", "transposition table and working memory overlap"),
-        ("WORK=0x8800 TT=0x7900", "transposition table and working memory overlap"),
-        ("WORK=0x8000 TT=0x7900 TT_KB=2", "transposition table and working memory overlap"),
+        ("WORK=0x8900 TT=0x8000", "transposition table and working memory overlap"),
+        ("WORK=0x8700 TT=0x8000 TT_KB=2", "transposition table and working memory overlap"),
     ]
     for (variables, message), said in zip(cases, builds(tmp_path, image,
                                                        [variables.split() for variables, _ in cases])):
@@ -710,6 +710,7 @@ def test_a_region_over_its_limit_does_not_link(image, tmp_path):
     cases = [
         ("attack.s", ".space 14336", "code and fixed tables exceed 14336 bytes"),
         ("attack.s", '.section .eval,"a"\n.space 8193', "evaluation data exceeds 8192 bytes"),
+        ("game.s", ".space 1024", "the interface for a game exceeds 2048 bytes"),
         ("book.s", '.section .book,"a"\n.space 8', "the book exceeds 2048 bytes"),
         ("fen.s", "beq move_legal", "R_MOS_PCREL_8 out of range"),
         ("layout.inc", "zp one_more, 33", "zero page exceeds 96 bytes"),
