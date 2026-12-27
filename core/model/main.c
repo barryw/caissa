@@ -4,9 +4,6 @@
  *   model gen SEED GAMES NODES OUT [MOVES]
  *                            play itself and record positions for training
  *   model evaluate IN OUT    write eval() of each position in self-play data
- *   model features           name the evaluation's feature groups and their sizes
- *   model features IN OUT    write the features of each position in self-play data
- *                            (hand evaluation only)
  *   model                    read commands from standard input, one per line:
  *
  *     new                                        forget the last game; first position
@@ -484,82 +481,35 @@ static void read_record(Position *p, const uint8_t record[RECORD_SIZE], long num
     if (record[32] > 1 || !pos_from_fen(p, fen)) fail("record %ld is no position: %s", number, fen);
 }
 
-/* Writes OUT with put, once for every position of IN; separators are left out. */
-static void convert(const char *in_path, const char *out_path,
-                    void (*put)(FILE *out, const Position *p))
+/* OUT gets one little-endian word per position of IN, eval() for the side to move; separators are left out. */
+static int run_evaluate(int argc, char **argv)
 {
     uint8_t record[RECORD_SIZE];
     size_t size;
-    FILE *in = fopen(in_path, "rb"), *out;
+    FILE *in, *out;
 
-    if (!in) fail("cannot open %s: %s", in_path, strerror(errno));
-    out = create_output(out_path);
-    for (long n = 0; (size = fread(record, 1, RECORD_SIZE, in)) == RECORD_SIZE; n++) {
-        Position p;
-
-        if (record[32] == 0xFF) continue;       /* separator */
-        read_record(&p, record, n);
-        put(out, &p);
-    }
-    if (size || ferror(in)) fail("cannot read %s to the end of a record", in_path);
-    fclose(in);
-    finish_output(out, out_path);
-}
-
-static void put_word(FILE *out, uint16_t word)
-{
-    putc(word & 0xFF, out);
-    putc(word >> 8, out);
-}
-
-/* OUT of evaluate: one little-endian word per position, for the side to move. */
-static void put_eval(FILE *out, const Position *p) { put_word(out, eval(p)); }
-
-static int run_evaluate(int argc, char **argv)
-{
     if (argc != 2) {
         fprintf(stderr, "usage: model evaluate IN OUT\n");
         return 2;
     }
-    convert(argv[0], argv[1], put_eval);
+    in = fopen(argv[0], "rb");
+    if (!in) fail("cannot open %s: %s", argv[0], strerror(errno));
+    out = create_output(argv[1]);
+    for (long n = 0; (size = fread(record, 1, RECORD_SIZE, in)) == RECORD_SIZE; n++) {
+        Position p;
+        uint16_t score;
+
+        if (record[32] == 0xFF) continue;       /* separator */
+        read_record(&p, record, n);
+        score = eval(&p);
+        putc(score & 0xFF, out);
+        putc(score >> 8, out);
+    }
+    if (size || ferror(in)) fail("cannot read %s to the end of a record", argv[0]);
+    fclose(in);
+    finish_output(out, argv[1]);
     return 0;
 }
-
-#ifdef EVAL_HAND
-/* OUT of features: cells of 4 bytes, two little-endian words; train/fit_hand.py
- * reads them. Every position has a cell 0xFFFF, phase; a cell 0xFFFE, eval() from
- * White's view; and one cell per feature whose count is not 0: its number, the
- * count of White less that of Black. */
-static void put_cell(FILE *out, uint16_t a, uint16_t b)
-{
-    put_word(out, a);
-    put_word(out, b);
-}
-
-static void put_features(FILE *out, const Position *p)
-{
-    int8_t count[EVAL_FEATURES];
-
-    put_cell(out, 0xFFFF, eval_features(p, count));
-    put_cell(out, 0xFFFE, p->side == WHITE ? eval(p) : -eval(p));
-    for (int i = 0; i < EVAL_FEATURES; i++)
-        if (count[i]) put_cell(out, i, count[i]);
-}
-
-static int run_features(int argc, char **argv)
-{
-    if (argc == 0) {
-        for (const FeatureGroup *g = eval_groups; g->name; g++) printf("%s %d\n", g->name, g->count);
-        return 0;
-    }
-    if (argc != 2) {
-        fprintf(stderr, "usage: model features [IN OUT]\n");
-        return 2;
-    }
-    convert(argv[0], argv[1], put_features);
-    return 0;
-}
-#endif
 
 int main(int argc, char **argv)
 {
@@ -567,14 +517,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "perft")) return run_perft(argc - 2, argv + 2);
     if (!strcmp(argv[1], "gen")) return run_gen(argc - 2, argv + 2);
     if (!strcmp(argv[1], "evaluate")) return run_evaluate(argc - 2, argv + 2);
-#ifdef EVAL_HAND
-    if (!strcmp(argv[1], "features")) return run_features(argc - 2, argv + 2);
-#endif
     fprintf(stderr, "usage: model [perft FEN DEPTH | gen SEED GAMES NODES OUT [MOVES]"
-                    " | evaluate IN OUT"
-#ifdef EVAL_HAND
-                    " | features [IN OUT]"
-#endif
-                    "]\n");
+                    " | evaluate IN OUT]\n");
     return 2;
 }

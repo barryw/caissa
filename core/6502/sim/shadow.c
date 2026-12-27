@@ -7,7 +7,7 @@
  *   shadow IMAGE perft DEPTH FEN...    the core alone counts the moves
  *
  * IMAGE.bin and IMAGE.sym are the linked core and its symbols. POSITIONS has a line per
- * position, as run_timing's: startpos|fen FEN [moves MOVE...]; the position two moves
+ * position: startpos|fen FEN [moves MOVE...]; the position two moves
  * earlier is searched first, uncounted, as in a game. Each search has NODES nodes.
  *
  * The model runs with its functions wrapped. Every call also runs the assembly routine, if
@@ -44,7 +44,6 @@ static int16_t evaluate_both(const Position *p);
 #define pos_unmake_null   model_pos_unmake_null
 #define pos_commit        model_pos_commit
 #define pos_is_repetition model_pos_is_repetition
-#undef eval_root
 #define eval_root(p)      reset_evaluation(p)
 #include "position.c"
 #undef square_attacked
@@ -617,7 +616,7 @@ static void step(int routine, Position *p, void (*model)(Position *))
 void pos_unmake(Position *p) { step(UNMAKE, p, model_pos_unmake); }
 void pos_make_null(Position *p) { step(MAKE_NULL, p, model_pos_make_null); }
 void pos_unmake_null(Position *p) { step(UNMAKE_NULL, p, model_pos_unmake_null); }
-static void reset_evaluation(Position *p) { step(EVAL_RESET, p, eval_curve_root); }
+static void reset_evaluation(Position *p) { step(EVAL_RESET, p, eval_root); }
 
 bool pos_is_repetition(const Position *p)
 {

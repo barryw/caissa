@@ -18,7 +18,7 @@ MODEL = CORE / "build" / "curve" / "model"
 @pytest.fixture(scope="module")
 def played(tmp_path_factory):
     path = tmp_path_factory.mktemp("curve") / "played.bin"
-    subprocess.run(["make", "-s", "-C", str(CORE), "EVAL=curve", "build/curve/model"], check=True)
+    subprocess.run(["make", "-s", "-C", str(CORE), "build/curve/model"], check=True)
     subprocess.run([MODEL, "gen", "5", "200", "200", path], check=True)
     return path
 

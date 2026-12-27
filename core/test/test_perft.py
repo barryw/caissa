@@ -54,10 +54,8 @@ def expected():
 
 @pytest.fixture(scope="module")
 def model():
-    """The model with the default evaluation."""
-    made = subprocess.run(["make", "-s", "-C", str(CORE), "default-model"], check=True,
-                          capture_output=True, text=True)
-    return CORE / made.stdout.split()[-1]
+    subprocess.run(["make", "-s", "-C", str(CORE), "build/curve/model"], check=True)
+    return CORE / "build/curve/model"
 
 
 def run(model, *args):

@@ -11,11 +11,10 @@ from random import Random
 import chess
 import pytest
 
-from test_perft import POSITIONS as PERFT
-from test_timing import CORE
+from test_perft import CORE, POSITIONS as PERFT
 
 BUILD = CORE / "build/6502"
-POSITIONS = (CORE / "6502/timing/positions.txt").read_text().splitlines()
+POSITIONS = (CORE / "test/positions.txt").read_text().splitlines()
 ROUTINES = ("move_legal", "in_check_after", "in_check", "gen_captures",
             "gen_quiets", "make", "unmake", "make_null", "unmake_null", "is_repetition",
             "evaluate_net", "move_pseudo_legal", "is_quiet", "exchange_ok", "take_best_capture",
@@ -145,7 +144,7 @@ def bare_kings(count, seed):
 
 
 def make(*arguments):
-    return subprocess.run(["make", "-s", "-C", str(CORE), "EVAL=curve", *map(str, arguments)],
+    return subprocess.run(["make", "-s", "-C", str(CORE), *map(str, arguments)],
                           capture_output=True, text=True)
 
 
@@ -298,6 +297,12 @@ def test_a_wrong_table_is_noticed(image, tmp_path, table, offset, change, routin
     result = shadow(wrong, tmp_path / "positions", 200)
     assert result.returncode == 1
     assert re.search(rf"{routine} is wrong in [\w/]+ [wb] .*: ", result.stderr), result.stderr
+
+
+def test_a_missing_toolchain_is_an_error(tmp_path):
+    made = make("core-image", "MOS=/nowhere", f"IMAGE={tmp_path}")
+    assert made.returncode != 0
+    assert "needs the llvm-mos toolchain, not found in /nowhere" in made.stderr
 
 
 def test_a_missing_routine_is_reported(image, tmp_path):

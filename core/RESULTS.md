@@ -40,6 +40,7 @@ The core and Colossus Chess 4.0 ran in simulators that count cycles, The Final C
 On 2026-12-26 everything went that the delivered engine does not need. Commit `b89fa4a` is the last with all of it, and `git show b89fa4a:PATH` prints a file. No number below was changed.
 
 - **Training of the evaluations before `curve`**: `fit_hand.py`, `fit_net.py` with `gradient.c`, `tune_net.py` with `duel.c` and `duel_weights.h`, all in `core/train/`, and their tests, `test_hand.py` and `test_net.py`. What `fit_curve.py` took from them is in `fit_curve.py` and `dataset.py`.
+- **The evaluations that lost to `curve`**: `eval_seed`, `eval_hand` and `eval_net` with their weights in `core/model/`, the timing kernels in `core/6502/timing/` with `test_timing.py`, and the switch `EVAL=` of `core/Makefile`; every build is `curve` now. The positions of the measurements, `core/6502/timing/positions.txt`, are `core/test/positions.txt`.
 
 ## 2026-12-22: baseline, old Caissa against Colossus Chess 4.0
 
@@ -121,7 +122,7 @@ Code: the commit that added this entry. Run from the repo root:
 
 This works as written only at that commit, where the seed evaluation was the only one. Builds now
 go to `core/build/EVAL/` and the default is `net8`: use `make -C core EVAL=seed build` and
-`model:core/build/seed/model:1750`. The search is today's then, not the one measured here.
+`model:core/build/seed/model:1750`, both up to commit `b89fa4a`. The search is that commit's then, not the one measured here.
 
 **Model (1,750 nodes, seed evaluation): +2 =2 -36, score 7.5%, 95% interval 2.6% to
 19.9%, about -436 Elo.**
@@ -150,7 +151,7 @@ Limits of this measurement:
 
 Code: the commit that added this entry. Per round, in `core/`: `model gen SEED 5000 1000 OUT`
 for eight seeds (40,000 games) with the best evaluation so far, then `train/fit_hand.py`
-(the exact command is in the header of `hand_weights.h`), then from the repo root:
+(the exact command is in the header of `hand_weights.h`; both files are gone, last in `b89fa4a`), then from the repo root:
 
     python3 core/match/run_match.py model:NEW:1750 model:BEST:1750 \
         --openings core/match/openings_selfplay.txt --offset 0 --count 4000 \
@@ -208,7 +209,7 @@ ended by adjudication.
 
 ## 2026-12-23: network evaluations, 8 and 16 hidden units
 
-Code: the commit that added this entry. `eval_net.c` describes the calculation. Data: all of
+Code: the commit that added this entry. `eval_net.c` (gone, last in `b89fa4a`) describes the calculation. Data: all of
 Task 9's shipped chain (seeds 1101-1108, 1401-1408, 1501-1508), then also 40,000 games by the
 better first network (`model gen SEED 5000 1000 OUT`, seeds 1601-1608). Positions with a bare
 king are left out, as for the hand evaluation. The full training command is in each header.
@@ -296,7 +297,7 @@ which this network has not been shown to allow.
 
 ## 2026-12-23: what the evaluations cost on a 6502
 
-Code: the commit that added this entry. Throwaway kernels in `6502/timing/` do the updates and
+Code: the commit that added this entry; the files are gone, last in `b89fa4a`. Throwaway kernels in `6502/timing/` do the updates and
 the evaluation of `hand`, `net8` and `net16`. `run_timing` runs them on the 6502 simulator inside
 the C model's own search, for every update and evaluation in the order in which the search makes
 them, and stops at the first state or score that differs from C. The simulator's cycle counts are
@@ -346,7 +347,7 @@ What this leaves open:
 
 ## 2026-12-23: evaluation contest at equal cycles; `net8` is the default
 
-**Added 2026-12-25: the default is `curve` now**, since the entry "the curve net in the 6502 core".
+**Added 2026-12-25: the default is `curve` now**, since the entry "the curve net in the 6502 core". The others are gone, last in `b89fa4a`.
 
 Code: the commit that added this entry; the evaluations and limits are those of the entry above.
 Each pair played openings 0 to 1999 of `openings_selfplay.txt`, both colours: 4,000 games, the
@@ -1033,7 +1034,7 @@ Loss 0.47662, as integers 0.47666, on its 895,692 validation positions; 0.47364 
 
 ### Training
 
-`fit_net.py` now gets its gradient from `gradient.c`, which adds up the few pieces on each board
+The tools of this section are gone but for `repair` of `port_net.py`, last in `b89fa4a`. `fit_net.py` now gets its gradient from `gradient.c`, which adds up the few pieces on each board
 instead of multiplying dense inputs. 6.5 million positions take 6 seconds an epoch. A test compares it
 with the plain gradient, which the finite differences check. The validation loss of the old recipe is
 the same (0.47679 against 0.47662, other random numbers).

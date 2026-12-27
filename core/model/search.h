@@ -31,8 +31,7 @@ typedef struct {
 } Result;
 
 /* p->ply must be 0: play game moves with pos_commit. On return p is unchanged but for p->eval, which is
- * what eval_root makes of the position: an evaluation may choose there how it looks at the board, and
- * eval(p) may differ from before.
+ * what eval_root makes of the position, so eval(p) may differ from before.
  * When not even one root move could be searched, best is the first legal move
  * in search order and score the evaluation. */
 void search(Position *p, const Limits *limits, Result *result);
