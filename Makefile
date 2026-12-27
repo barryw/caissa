@@ -21,7 +21,7 @@ X64SC ?= x64sc
 CC64 ?= mos-c64-clang
 # What Python keeps for itself would else lie beside the sources.
 export PYTHONPYCACHEPREFIX := $(CURDIR)/build/pycache
-# A test that runs for TEST_LIMIT seconds hangs: the run ends there and prints where it stood. The longest takes 2 minutes.
+# A test that runs for TEST_LIMIT seconds hangs: the run ends there and prints where it stood. The longest takes one minute.
 TEST_LIMIT := 900
 PYTEST = $(PY) -m pytest -q -o "cache_dir=$(CURDIR)/build/pytest" \
     -o faulthandler_timeout=$(TEST_LIMIT) -o faulthandler_exit_on_timeout=true
