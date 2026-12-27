@@ -190,7 +190,8 @@ class QuirkafleegGame(ProgramGame):
         """Its move (also pushed on self.board) and the cycles it thought."""
         if self._hand_over():
             self._once("F1", lambda look: self.vice.stops or look.panel(STATUS) == "THINKING...", lambda look:
-                       look.panel(STATUS) in GOES_ON and self.pieces.read(look) == self.board.board_fen())
+                       not self.vice.stops and look.panel(STATUS) in GOES_ON
+                       and self.pieces.read(look) == self.board.board_fen())
         began = self._stop("its search", False)
         look = self.vice.look()
         if self.pieces.read(look) != self.board.board_fen() or not self._set(look):

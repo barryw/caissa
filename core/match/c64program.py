@@ -241,7 +241,7 @@ class ProgramGame:
         for uci in opening:
             self.board.push_uci(uci)            # reject a bad line before booting
         self.log: list[str] = []                # one line for each reply, see reply()
-        self.retypes = 0                        # moves of ours that had to be typed again
+        self.retypes = 0                        # keys that had to be typed again
         self._pending: str | None = None
         self._colour: chess.Color | None = None  # its side, once it plays
         for attempt in range(3):            # nothing has been played yet: a fault here is the driver's

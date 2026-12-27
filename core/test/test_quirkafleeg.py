@@ -230,6 +230,31 @@ def test_a_start_that_shows_late_is_not_typed_again():
     assert g.reply()[0].uci() == "g1f3" and g.vice.keys.count("F1") == 1 and g.retypes == 0
 
 
+def test_a_start_that_only_the_last_look_brings_is_not_typed_again():
+    """VICE may already stand at the stop of its search while the screen still says "Your move"."""
+    class Late(FakeVice):
+        looks = None
+
+        def tap(self, *names, hold=0):
+            if names == ("F1",):
+                self.keys.append("F1")
+                self.looks = 0
+            else:
+                super().tap(*names, hold=hold)
+
+        def look(self):
+            shown = super().look()
+            if self.looks is not None:
+                self.looks += 1
+                if self.looks == 201:
+                    super().tap("F1")
+                    self.keys.pop()
+            return shown
+    Late.replies = ["g1f3"]
+    g = QuirkafleegGame(["e2e4", "e7e5"], vice=Late)
+    assert g.reply()[0].uci() == "g1f3" and g.vice.keys.count("F1") == 1 and g.retypes == 0
+
+
 def test_it_plays_either_side_after_the_opening():
     g = game("e2e4 e7e5", "g1f3 f1c4")
     move, cycles = g.reply()
