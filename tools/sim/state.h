@@ -79,6 +79,9 @@ static void load_image(const char *image)
     size = fread(cpu.mem + start, 1, sizeof cpu.mem - start, f);
     if (!size || fgetc(f) != EOF) fail("%s: bad size", path);
     fclose(f);
+#ifdef COVERAGE
+    coverage_begin(&cpu, start, size);
+#endif
 }
 
 /* ---- the model's state in the core's memory ---- */

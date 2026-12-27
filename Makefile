@@ -106,11 +106,12 @@ $(IMAGE)/tables.o: $(IMAGE)/tables.s $(IMAGE)/variables
 	$(ASSEMBLE)
 
 # Without --mos-force-pcrel-reloc, llvm-mc cuts the distance of a branch that is too long and
-# says nothing; with it the linker refuses.
+# says nothing; with it the linker refuses. -g changes no byte of the image: core.elf says for every instruction from which
+# line it is, and `make coverage` goes by that.
 define ASSEMBLE
 @test -x $(MOS)/llvm-mc && test -x $(MOS)/ld.lld || \
     { echo "the 6502 core needs the llvm-mos toolchain, not found in $(MOS)" >&2; exit 1; }
-$(MOS)/llvm-mc -triple=mos -mcpu=mos6502x --mos-force-pcrel-reloc -filetype=obj \
+$(MOS)/llvm-mc -g -triple=mos -mcpu=mos6502x --mos-force-pcrel-reloc -filetype=obj \
     -I$(ASM) -I$(IMAGE) $(CORE_VARIABLES) $< -o $@
 endef
 
@@ -330,6 +331,29 @@ test-place: has-python image    ## the engine placed at every address there is, 
 core-speed: has-python all      ## how many positions the engine searches in the time of a move
 	$(PY) tests/exact.py measure
 
+# How much of the engine, the model and the tools the tests run: docs/TESTING.md. In a copy of the tree, for there all is
+# built to count, and nothing of the usual build is touched. EXACT=1 counts test-exact as well. The floor and the reasons for
+# what never runs are in tests/coverage.json.
+COVERAGE := build/coverage
+COVERED := src model tests tools examples docs Makefile README.md .gitignore .woodpecker.yml
+.PHONY: coverage
+coverage: has-python            ## how much of the engine, the model and the tools the tests run; as long as `test` and more
+	@$(PY) -c 'import coverage' && test -x "$(MOS)/llvm-dwarfdump" || { echo "needs coverage in $(PY), and llvm-dwarfdump in MOS=" >&2; exit 1; }
+	rm -rf $(COVERAGE)
+	mkdir -p $(COVERAGE)/tree $(COVERAGE)/6502 $(COVERAGE)/exact
+	cp -R $(COVERED) $(COVERAGE)/tree
+	printf '[run]\nsource = %s\ndata_file = %s\nparallel = true\npatch = subprocess\n' \
+	    "$(CURDIR)/$(COVERAGE)/tree/tools" "$(CURDIR)/$(COVERAGE)/python.data" > $(COVERAGE)/coveragerc
+	CFLAGS='-O2 -DCOVERAGE --coverage' $(MAKE) -C $(COVERAGE)/tree all c-test
+	COVERAGE_6502="$(CURDIR)/$(COVERAGE)/6502" $(MAKE) -C $(COVERAGE)/tree test \
+	    PYTEST='$(PY) -m coverage run --rcfile="$(CURDIR)/$(COVERAGE)/coveragerc" $(wordlist 2,99,$(PYTEST))'
+	$(if $(EXACT),COVERAGE_6502="$(CURDIR)/$(COVERAGE)/exact" $(MAKE) -C $(COVERAGE)/tree test-exact)
+	set -e; for book in 0 1; do for table in 4 2 0; do $(MAKE) -C $(COVERAGE)/tree image \
+	    IMAGE=../images/book$$book-tt$$table BOOK=$$book TT_KB=$$table TT=0xC000; done; done
+	cd $(COVERAGE)/tree && $(PY) -m coverage combine -q --rcfile=../coveragerc && \
+	    $(PY) -m coverage json -q --rcfile=../coveragerc -o ../python.json
+	$(PY) tools/coverage_report.py $(COVERAGE) --mos "$(MOS)" --cc "$(CC)" --floor tests/coverage.json
+
 test-vice: has-python hosts     ## the example hosts, the placed engine and the simulator beside VICE, which needs the ROMs of the C64
 	$(call NEED,$(X64SC),VICE)
 	NM=$(MOS)/llvm-nm $(PY) tests/vice_check.py
@@ -368,7 +392,7 @@ match: has-python all   ## a match, ARGS="SIDE SIDE --openings FILE --count N --
 # By name, never a pattern, and no directory but the caches of Python and the links of caissa.rel: matches, training data and images made with IMAGE= are in build/ too.
 .PHONY: clean
 clean:          ## removes what the build made, by name: matches and data in build/ stay
-	rm -rf build/pycache build/pytest "$(IMAGE)/links"
+	rm -rf build/pycache build/pytest $(COVERAGE) "$(IMAGE)/links"
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/curve.dylib
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i

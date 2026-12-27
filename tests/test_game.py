@@ -13,7 +13,7 @@ import pytest
 
 from test_core import MODEL, ask
 from test_embed import code, state
-from test_shadow import BUILD, POSITIONS, RARE_LINES, ROOT, make, symbols
+from test_shadow import BUILD, MOST_MOVES, POSITIONS, RARE_LINES, ROOT, make, symbols
 
 GAME = 0x5800
 COMMANDS = ("NEW_GAME", "FROM_FEN", "FROM_BOARD", "PLAY", "BACK", "GO", "HINT", "MOVE_NOW", "CANCEL", "RESIGN", "DRAW",
@@ -470,6 +470,46 @@ def test_each_end_of_a_game(image, hook):
             ui.finish(command, loser, *want)
             ui.set_up()
             ui.play("e2e4")
+
+
+def test_a_game_of_more_than_255_half_moves(image):
+    """The number of half-moves has two bytes, and the log more than two pages."""
+    random = Random(2512)
+    with Table(image) as ui:
+        ui.set_up()
+        while len(ui.board.move_stack) < 260:
+            for move in random.sample(list(ui.board.legal_moves), ui.board.legal_moves.count()):
+                ui.board.push(move)
+                goes_on = state(ui.board, list(ui.board.legal_moves)) < CHECKMATE and ui.board.occupied.bit_count() > 8
+                ui.board.pop()
+                if goes_on:
+                    break
+            ui.play(move)
+        assert [move.uci()[:4] for move in ui.moves_of_log()] == [move.uci()[:4] for move in ui.board.move_stack]
+        while len(ui.board.move_stack) > 252:
+            ui.back()
+        ui.think(depth=1)
+
+
+def test_a_position_with_218_moves(image):
+    """No position has more. The list does not fit in 256 bytes."""
+    with Table(image) as ui:
+        ui.set_up(fen(MOST_MOVES))
+        assert ui.look().count == 218
+        for square in chess.SquareSet(ui.board.occupied_co[chess.WHITE]):
+            ui.write(from_=x88(square))
+            assert ui.call(TARGETS)[:2] == (DONE, [])
+            assert ui.look().count == len({move.to_square for move in ui.board.legal_moves if move.from_square == square})
+        ui.think(command=HINT, nodes=300)
+        ui.play("e5e8")
+
+
+@pytest.mark.parametrize("now, then", ((254, 255), (255, 256), (65534, 65535), (65535, 65535)))
+def test_the_number_of_the_move(image, now, then):
+    with Table(image) as ui:
+        ui.set_up(f"4k3/8/8/8/8/8/8/R3K3 b - - 0 {now}")
+        ui.play("e8d7")
+        assert int.from_bytes(ui.read(ui.names["fullmove"], 2), "little") == then
 
 
 # ---- commands in each state ----
@@ -972,6 +1012,19 @@ def test_why_a_search_ends(image):
         assert ui.think(depth=40, why=BY_DEPTH).seen.depth_done == 32
         ui.set_up("7k/8/5K2/6Q1/8/8/8/8 w - - 0 1")             # mates in one
         ui.think(depth=3, why=BY_DEPTH)
+
+
+def test_a_limit_taken_away_in_the_event_thinking(image):
+    """Without ticks the search then has none, and is refused as if go had been told so."""
+    with Table(image) as ui:
+        ui.set_up()
+        before = ui.memory()
+        for command in (GO, HINT):
+            ui.write(depth=1, flags=NO_TICK)
+            status, said, _ = ui.call(command, ("e", 1, lambda: ui.write(depth=0)))
+            assert status == NO_LIMIT and [kind for kind, *_ in said] == [THINKING, REFUSED]
+            assert ui.memory() == before
+        ui.think(depth=1)
 
 
 def test_what_a_hint_leaves(image):

@@ -1,6 +1,7 @@
 """Caissa placed when it is loaded: a sample of what tests/places.py, make test-place, does in full; the maker of the
 table; and the engine that plays at the places. vice_place.py runs it in VICE."""
 import itertools
+import os
 import shutil
 import subprocess
 import sys
@@ -216,7 +217,8 @@ def test_it_plays_the_same_and_as_fast(made, tmp_path):
         core.with_suffix(".bin").write_bytes(python(made[0][variant], *where)[1])
         assert ask([BUILD / "core_sim", core], lines) == usual[variant]
         assert ask([BUILD / "core_sim", core], lines, 1000) == usual[variant]
-        host = subprocess.run([BUILD / "core_sim", core, "--host"], env={"TICK": "1000"}, capture_output=True, text=True)
+        host = subprocess.run([BUILD / "core_sim", core, "--host"], env={**os.environ, "TICK": "1000"},
+                              capture_output=True, text=True)
         assert host.returncode == 0, host.stderr
         assert host.stdout.count("stops") == 2 and "cancelled 200 " in host.stdout
     with ThreadPoolExecutor() as pool:

@@ -123,7 +123,7 @@ def compare(image, lines, nodes, name, fill, program="core_sim", call=0):
     FILES.mkdir(parents=True, exist_ok=True)
     path = FILES / name
     path.write_text("\n".join(lines) + "\n")
-    return subprocess.run([BUILD / program, image, "--compare", path, nodes], env={"FILL": str(fill), "CALL": str(call)},
+    return subprocess.run([BUILD / program, image, "--compare", path, nodes], env={**os.environ, "FILL": str(fill), "CALL": str(call)},
                           capture_output=True, text=True)
 
 

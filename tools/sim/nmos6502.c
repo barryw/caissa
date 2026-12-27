@@ -2,6 +2,10 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef COVERAGE
+#include <string.h>
+#include <unistd.h>
+#endif
 
 static uint8_t rd(cpu6502_t *c, uint16_t a) { return c->read_hook ? c->read_hook(c, a) : c->mem[a]; }
 
@@ -75,6 +79,51 @@ static void immediate(cpu6502_t *c, uint8_t op)
 
 /* Opcodes ending in binary 11, by bits 5 to 7. */
 enum { SLO, RLA, SRE, RRA, SAX, LAX, DCP, ISC };
+
+#ifdef COVERAGE
+static uint8_t step(cpu6502_t *c);
+static uint8_t happened[65536], loaded[65536];
+static uint16_t image_at;
+static size_t image_size;
+
+static void coverage_end(void)
+{
+    char path[1024];
+    const char *directory = getenv("COVERAGE_6502");
+    int file;
+
+    if (!directory) {                   /* a test that leaves it out would not be counted, and nobody would know */
+        fputs("COVERAGE_6502 is not set\n", stderr);
+        _exit(1);
+    }
+    snprintf(path, sizeof path, "%s/XXXXXX", directory);
+    if ((file = mkstemp(path)) < 0 || write(file, loaded, image_size) != (ssize_t)image_size
+        || write(file, happened + image_at, image_size) != (ssize_t)image_size || close(file)) {
+        perror(path);
+        _exit(1);
+    }
+}
+
+void coverage_begin(const cpu6502_t *c, uint16_t start, size_t size)
+{
+    memcpy(loaded, c->mem + start, size);
+    image_at = start;
+    image_size = size;
+    atexit(coverage_end);
+}
+
+uint8_t nmos6502_step(cpu6502_t *c)
+{
+    uint16_t pc = c->pc;
+    uint8_t op = step(c);
+
+    happened[pc] |= COVERAGE_RAN;
+    if ((op & 0x1F) == 0x10) happened[pc] |= c->pc == (uint16_t)(pc + 2) ? COVERAGE_NOT_TAKEN : COVERAGE_TAKEN;
+    return op;
+}
+
+#define nmos6502_step step
+#endif
 
 uint8_t nmos6502_step(cpu6502_t *c)
 {

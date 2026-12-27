@@ -94,7 +94,7 @@ def check_interrupts(said, tick):
 def play(image, path, lines, tick=0):
     """With an interrupt every so many cycles, if tick is not 0."""
     path.write_text("\n".join(lines) + "\n")
-    result = subprocess.run([BUILD / "core_sim", image, "--games", path], env={"TICK": str(tick)},
+    result = subprocess.run([BUILD / "core_sim", image, "--games", path], env={**os.environ, "TICK": str(tick)},
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     if tick:
