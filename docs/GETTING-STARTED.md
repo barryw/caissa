@@ -19,6 +19,7 @@ Unpack `caissa-VERSION.tar.gz` or `.zip`, and open a shell in the directory that
 | `build/6502/caissa.a`, `caissa.asm`, `caissa.inc` | the names of its interface for ACME, KickAssembler and ca65 |
 | `src/include/caissa_core.h` | the same for C. The other three are made from it |
 | `caissa.d64` | a disk with `CHESS`, a game to play, `CORE`, and `CAISSA.REL` and `PLACE` for [another place in memory](INTEGRATION.md#at-other-addresses). `CORE BOOK` and `CAISSA.REL BOOK` have the opening book |
+| `caissa-plus4.d64` | a disk for the Plus/4 with `CHESS`: `examples/game.a` with the same engine. `build/plus4/chess.prg` is that program, `platforms/plus4/game.a` what it does differently there |
 | `build/6502-with-book/` | the engine with the opening book. The table of its `core.bin` is at `$C000` |
 | `build/6502/caissa.rel`, `place.bin`, `tools/place.py` | the engine for other addresses, and the two tools that put it there |
 | `examples/` | the programs that these pages take their code from |
@@ -30,7 +31,7 @@ In the repository the files have the same names after
 make image relocatable headers game
 ```
 
-except for the directory with the book and `caissa.d64`, which `make release` puts into the archive. The other `make` commands of these pages work in the repository only.
+except for the directory with the book, the two disks and the game for the Plus/4, which `make release` puts into the archive. The other `make` commands of these pages work in the repository only.
 
 `chess.prg` has runtime code of the llvm-mos SDK in it (Apache 2.0 with LLVM Exceptions). The engine has none.
 

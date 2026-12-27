@@ -20,7 +20,8 @@ VERSION = (ROOT / "VERSION").read_text().strip()
 ARCHIVES = [f"caissa-{VERSION}{kind}" for kind in (".tar.gz", ".zip")]
 USUAL, BOOK = "build/6502/", "build/6502-with-book/"
 CONTENT = {
-    "README.md", "CHANGELOG.md", "LICENSE", "SHA256SUMS", "VERSION", "caissa.d64", "tools/place.py", "src/include/caissa_core.h",
+    "README.md", "CHANGELOG.md", "LICENSE", "SHA256SUMS", "VERSION", "caissa.d64", "caissa-plus4.d64",
+    "platforms/plus4/game.a", "build/plus4/chess.prg", "tools/place.py", "src/include/caissa_core.h",
     "examples/chess/chess.c", "examples/example.bas", "examples/example.c", "examples/first.a", "examples/first.asm",
     "examples/first.c", "examples/first.s", "examples/game.a", "examples/placed.a",
     *(USUAL + name for name in ("place.bin", "chess.prg", "caissa.a", "caissa.asm", "caissa.inc")),
@@ -46,7 +47,7 @@ def private(data):
 
 def release(tree):
     """`make release`, in a copy, for the archives in build/ may be those of the user."""
-    for folder in ("src", "examples", "model", "tools", "docs"):
+    for folder in ("src", "examples", "platforms", "model", "tools", "docs"):
         shutil.copytree(ROOT / folder, tree / folder, ignore=shutil.ignore_patterns("__pycache__"))
     for name in ("Makefile", "README.md", "VERSION", "LICENSE", "CHANGELOG.md"):
         shutil.copy(ROOT / name, tree)          # with a new time
@@ -57,6 +58,8 @@ def release(tree):
 @pytest.fixture(scope="module")
 def released(tmp_path_factory):
     """The archive, and unpacked too."""
+    if not shutil.which("acme"):
+        pytest.skip("acme is not here")
     made = make(ROOT, "build/6502/chess.prg")
     if "is part of the llvm-mos SDK" in made.stderr:
         pytest.skip(made.stderr.strip())
@@ -128,6 +131,13 @@ def test_the_disk_has_the_game_and_the_engine(released):
         for name, data in files.items():
             subprocess.run(["c1541", disk, "-read", name, released / "read.prg"], capture_output=True, check=True)
             assert (released / "read.prg").read_bytes() == data
+
+
+def test_the_disk_for_the_plus4_has_the_game_with_the_same_engine(released):
+    root = released / "unpacked" / f"caissa-{VERSION}"
+    game = (root / "build/plus4/chess.prg").read_bytes()
+    assert programs((root / "caissa-plus4.d64").read_bytes()) == {"chess": game}
+    assert game[:2] == b"\x01\x10" and game[2 + 0x2000 - 0x1001:] == (root / USUAL / "core.bin").read_bytes()
 
 
 @pytest.mark.parametrize("length", [1, 253, 254, 255, 508])

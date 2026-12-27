@@ -74,7 +74,7 @@ If you find a position that trips Caïssa up, I'd love to see it.
 
 ## Play it
 
-The archive of a [release](https://github.com/barryw/caissa/releases) has everything built, or make it yourself with `make release`. `caissa.d64` is a disk for the C64: type `LOAD"CHESS",8`, and then `RUN`. It was tried in the emulator VICE, not yet on a real C64.
+The archive of a [release](https://github.com/barryw/caissa/releases) has everything built, or make it yourself with `make release`. `caissa.d64` is a disk for the C64: type `LOAD"CHESS",8`, and then `RUN`. `caissa-plus4.d64` is one for a Plus/4 with 64 KB, with the same engine and a plainer game: type the same. Both were tried in the emulator VICE, not yet on a real C64 or Plus/4.
 
 To start the game in [VICE](https://vice-emu.sourceforge.io), in the directory of the archive:
 

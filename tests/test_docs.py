@@ -239,6 +239,7 @@ def test_every_other_number_of_the_readme_has_a_source(built):       # noqa: F81
     text = (ROOT / "README.md").read_text()
     text = re.sub(r"^\|[^\n]*–[^\n]*\|$|^```.*?^```$", lambda block: "\n".join(re.findall(r"https://\S+releases/download\S+", block[0])),
                   text, flags=re.M | re.S)
+    text = re.sub(r"\bPlus/4( with 64 KB)?|\bcaissa-plus4\.d64", "", text)     # names, too
     for fact in facts():
         assert fact in text, fact
     for fact in sorted(facts(), key=len, reverse=True):

@@ -62,7 +62,7 @@ def main():
     # Where they are in the repository after a build, so that a text or a command that names them is right in both.
     sources = {str(path.relative_to(ROOT)): path for path in (
         *(ROOT / name for name in ("README.md", "LICENSE", "CHANGELOG.md", "VERSION", "tools/place.py", "src/include/caissa_core.h",
-                                   "examples/chess/chess.c")),
+                                   "examples/chess/chess.c", "platforms/plus4/game.a", "build/plus4/chess.prg")),
         *(ROOT / "examples").glob("*.*"),
         *(path for kind in ("md", "png", "svg") for path in (ROOT / "docs").glob(f"*.{kind}")))}
     built = "core.bin", "core.sym", "core.prg", "caissa.rel"
@@ -76,6 +76,7 @@ def main():
         ("chess", files[usual + "chess.prg"]), ("core", files[usual + "core.prg"]), ("core book", files[book + "core.prg"]),
         ("caissa.rel", b"\0\x20" + files[usual + "caissa.rel"]), ("caissa.rel book", b"\0\x20" + files[book + "caissa.rel"]),
         ("place", b"\0\xC0" + files[usual + "place.bin"])])
+    files["caissa-plus4.d64"] = disk(f"caissa {version}", [("chess", files["build/plus4/chess.prg"])])
     files["SHA256SUMS"] = "".join(f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in sorted(files)).encode()
 
     out.mkdir(parents=True, exist_ok=True)
