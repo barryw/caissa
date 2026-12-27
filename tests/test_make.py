@@ -38,6 +38,18 @@ def test_a_missing_tool_is_named(target, variable, asked, tmp_path):
     assert code != 0 and "/nowhere/tool" in said and asked in said
 
 
+@pytest.mark.parametrize("target", ["build/6502/basic.prg", "build/6502/core_sim"])
+def test_a_target_alone_makes_its_directory(target, tmp_path):
+    for folder in ("examples", "model", "tools"):
+        shutil.copytree(ROOT / folder, tmp_path / folder)
+    shutil.copy2(ROOT / "Makefile", tmp_path)
+    petcat = tmp_path / "petcat"                # makes its output, and so needs the directory
+    petcat.write_text('#!/bin/sh\ncp "$6" "$4"\n')
+    petcat.chmod(0o755)
+    code, said = run("make", "-s", f"PETCAT={petcat}", target, cwd=tmp_path)
+    assert code == 0 and (tmp_path / target).exists(), said
+
+
 def test_a_match_without_its_sides_says_how():
     code, said = run("make", "-s", "match")
     assert code != 0 and "ARGS=" in said and "--openings" in said

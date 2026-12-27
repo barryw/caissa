@@ -170,6 +170,7 @@ $(IMAGE)/example.prg: examples/example.c $(ASM)/include/caissa_core.h Makefile $
 
 $(IMAGE)/basic.prg: examples/example.bas
 	$(call NEED,$(PETCAT),it is part of VICE)
+	@mkdir -p $(@D)
 	$(PETCAT) -w2 -f -o $@ -- $<
 
 $(IMAGE)/hosts.d64: $(IMAGE)/example.prg $(IMAGE)/basic.prg $(IMAGE)/core.prg
@@ -199,6 +200,7 @@ $(SHADOWS): tools/sim/shadow.c tools/sim/state.h tools/sim/nmos6502.h tools/sim/
 	$(CC) $(CFLAGS) $(INCLUDES) -Ibuild/6502 -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
 $(CORE_SIMS): tools/sim/core_sim.c tools/sim/state.h tools/sim/nmos6502.h tools/sim/cpu6502.h $(SIM) \
               model/main.c $(MODEL_DEPS)
+	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
 
 TOOLS := $(FC) build/keycolossus build/chesscard        # what the tests in Python play with
