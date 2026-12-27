@@ -5,7 +5,7 @@ model:BINARY:NODES[:option=value,...] |
 asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]] | stockfish:ELO[:SECONDS+INCREMENT] |
 stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament |
 leo:15 | leo:tournament | chesscard:SECONDS[:BROM[:credit]] |
-chessxl:SECONDS[:reu], a level by the seconds that it names
+chessxl:SECONDS[:reu], a level by the seconds that it names | caissa52:30
 """
 from __future__ import annotations
 
@@ -18,6 +18,10 @@ from pathlib import Path
 import chess
 
 from c64program import ProgramFault, x64sc
+from caissa52 import D64 as CAISSA52_D64
+from caissa52 import LEVELS as CAISSA52_LEVELS
+from caissa52 import Caissa52Game
+from caissa52 import require_files as require_caissa52
 from chessxl import LEVELS as CHESSXL_LEVELS
 from chessxl import MAX_PLIES as CHESSXL_PLIES
 from chessxl import PRG as CHESSXL_PRG
@@ -153,6 +157,7 @@ class ProgramEngine(Engine):
         programs = {
             "quirkafleeg": (LEVELS, require_quirkafleeg, PRG, QuirkafleegGame, "Quirkafleeg C64 1.4.0", ", screen off"),
             "leo": (LEO_LEVELS, require_leo, LEO_PRG, LeoGame, "CalcSim Chess C64 2026.9, LEO VIII.1 NN8", ""),
+            "caissa52": (CAISSA52_LEVELS, require_caissa52, CAISSA52_D64, Caissa52Game, "Caissa C64 5.2", ""),
             "chessxl": (CHESSXL_LEVELS, require_chessxl, CHESSXL_PRG, ChessXLGame, "Chess XL C64 1.1.2, no REU, network",
                         ", screen off"),
             "chessxl:reu": (CHESSXL_LEVELS, require_chessxl_reu, CHESSXL_REU_PRG, ChessXLReuGame,
@@ -168,8 +173,8 @@ class ProgramEngine(Engine):
         self.level, self.runner = level, x64sc()
         if name == "chessxl":
             self.max_plies = CHESSXL_PLIES
-        book = "its book, which cannot be switched off" if name == "chessxl" else "book off"
-        sound = "" if name == "chessxl" else ", sound off"
+        book = {"chessxl": "its book, which cannot be switched off", "caissa52": "no book seen"}.get(name, "book off")
+        sound = "" if name in ("chessxl", "caissa52") else ", sound off"
         self.settings = f"{title}, {levels[level][0]}, {book}, pondering off{more}{sound}"
         self.game, self._retypes = None, 0
 
@@ -414,7 +419,7 @@ def make_engine(spec: str) -> Engine:
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
         return StockfishEngine(strength, float(seconds), float(increment))
-    if kind in ("quirkafleeg", "leo", "chessxl"):
+    if kind in ("quirkafleeg", "leo", "chessxl", "caissa52"):
         return ProgramEngine(kind, rest)
     if kind == "chesscard":
         from chesscard import ChesscardEngine       # it needs the classes above

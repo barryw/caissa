@@ -136,13 +136,20 @@ class Vice:
             self.stops.append((bool(int(stop[1], 16) & 0x10), int(stop[2])))
         self.buffer = b""
 
-    def command(self, line: str, expected: str = "") -> str:
-        """The answer, which has to match expected: a prompt more or less does no harm."""
+    def command(self, line: str, expected: str = "", again: float | None = None) -> str:
+        """The answer, which has to match expected: a prompt more or less does no harm. On a busy machine a line can
+        reach VICE together with the "x" before it, and is lost: with again, it is sent once more after so many
+        seconds. That is for a command that may be done twice."""
         self.running = False
-        self.socket.sendall(line.encode() + b"\n")
         wanted = re.compile(expected.encode())
-        if not self._receive(lambda b: wanted.search(b) and self.PROMPT.search(b), 60):
+        for seconds in (again, 60) if again else (60,):
+            self.socket.sendall(line.encode() + b"\n")
+            if self._receive(lambda b: wanted.search(b) and self.PROMPT.search(b), seconds):
+                break
+        else:
             raise ProgramFault(f"no answer to {line!r} from the monitor: {self.buffer!r}")
+        if again and seconds != again:
+            self._receive(lambda b: False, 0.5)     # the first may only have been late: its answer too
         answer = self.buffer.decode("latin1")
         self._take_stops()
         return answer
@@ -192,7 +199,7 @@ class Vice:
     def block(self, first: int, last: int) -> bytes:
         """As memory(), through a file: 3 ms for 16 KB instead of 300."""
         file = Path(self.home.name) / "block"
-        self.command(f'bsave "{file}" 0 {first:04x} {last:04x}', "Saving file.*\n")
+        self.command(f'bsave "{file}" 0 {first:04x} {last:04x}', "Saving file.*\n", again=5)
         data = file.read_bytes()
         if len(data) != last + 1 - first:
             raise ProgramFault(f"the monitor saved {len(data)} bytes from {first:04x} to {last:04x}")
