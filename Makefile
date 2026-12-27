@@ -247,14 +247,15 @@ $(IMAGE)/chess.prg: $(IMAGE)/chess-alone.prg $(IMAGE)/core.bin
 # The engine with the book is built beside; with it the table has no room under the BASIC ROM and lies at $$C000.
 RELEASE := build/release
 .PHONY: version release
-version: image  ## the version, the commit and the hash of the engine's image
+version:        ## the version, the commit and the hash of the engine's image
+	@$(MAKE) -s image
 	@echo "Caissa $(VERSION)"
 	@echo "commit $$(git describe --always --dirty --exclude='*' --abbrev=40 2>/dev/null || echo unknown)"
 	@$(PY) -c 'import hashlib, sys; print("image ", hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' $(IMAGE)/core.bin
-release:        ## the archives for a release, build/release/caissa-VERSION.tar.gz and .zip; with a disk if c1541 is there
-	$(MAKE) image relocatable headers game BOOK=0
-	$(MAKE) image relocatable BOOK=1 TT=0xC000 IMAGE=$(RELEASE)/book
-	$(PY) tools/release.py $(IMAGE) $(RELEASE)/book $(RELEASE) "$(C1541)"
+release:        ## the archives for a release, build/release/caissa-VERSION.tar.gz and .zip
+	$(MAKE) image relocatable headers game $(IMAGE)/core.prg BOOK=0
+	$(MAKE) image relocatable $(RELEASE)/book/core.prg BOOK=1 TT=0xC000 IMAGE=$(RELEASE)/book
+	$(PY) tools/release.py $(IMAGE) $(RELEASE)/book $(RELEASE)
 	rm -rf "$(RELEASE)/book"
 
 # shadow is for an image with TT_KB=4; its table is the model's, so the other sizes have their own.

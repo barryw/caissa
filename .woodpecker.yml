@@ -63,13 +63,13 @@ steps:
       # Everything is built and tested by now, in a fresh clone.
       - |
         # The slow tests ran in the copy that `make coverage` made.
+        test -d build/coverage/tree
         written=$(for tree in . build/coverage/tree; do
           git --git-dir=.git --work-tree=$tree status --porcelain --ignored | grep -vx '!! build/' | sed "s|^|$tree: |"
         done)
         test -z "$written" || { echo "written outside build/:"; echo "$written"; exit 1; }
 
-  # The archives of a release, without the disk, for there is no c1541 here. They are built and not published: that takes
-  # a secret, which this repository does not have.
+  # The archives of a release. They are built and not published: that takes a secret, which this repository does not have.
   - name: release
     image: *image
     when:
