@@ -1,0 +1,85 @@
+# Builds and tests on every push to main, every pull request and every tag v*, which makes a release too. Each step calls
+# a target of the Makefile, so a failure here can be had again at home with the same words. Colossus and the other
+# opponents are not in the repository: their tests are skipped here.
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+  - event: tag
+    ref: refs/tags/v*
+
+labels:
+  platform: linux/amd64
+
+variables:
+  - &image python:3.13-trixie@sha256:c755b9da2bbf247d2ee0b9ea65436657f28b6e16fe086a8f5a3db99eea1d46de    # has gcc, make and git too
+  # For the programs in docs/, which the tests assemble. A step has what is in the workspace, but not the packages of another
+  # step, so each that runs these tests installs them. KickAssembler is no package, and VICE's petcat and c1541 are not in main.
+  - &assemblers apt-get -qq update && apt-get -qq install -y --no-install-recommends acme cc65 >/dev/null
+
+steps:
+  - name: tools
+    image: *image
+    environment:
+      LLVM_MOS: https://github.com/llvm-mos/llvm-mos-sdk/releases/download/v23.5.0/llvm-mos-linux.tar.xz
+      LLVM_MOS_SHA256: f007595758e421a73fe605c1e7783e9e0597f3e28ef2e722d17c82cef76de0f6
+    commands:
+      - python -m venv build/ci
+      - build/ci/bin/pip install --quiet --require-hashes -r tests/requirements.txt --build-constraint tests/requirements.txt
+      - curl -fsSL --retry 3 -o build/ci/llvm-mos.tar.xz "$LLVM_MOS"
+      - echo "$LLVM_MOS_SHA256  build/ci/llvm-mos.tar.xz" | sha256sum -c
+      - tar -xJf build/ci/llvm-mos.tar.xz -C build/ci
+
+  - name: build
+    image: *image
+    environment:
+      # The delivered image. Who changes the engine on purpose changes this line too.
+      IMAGE_SHA256: 3f2dedbad36d4b3f1bf94cf146b056b4b8df0823a853477feb7d986b5bd80419
+    commands:
+      - make -j4 all sim6502-suites PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+      - echo "$IMAGE_SHA256  build/6502/core.bin" | sha256sum -c
+
+  # What `make test-sim6502` runs, in the same image. sim6502 has no limit of time for a routine that does not come back.
+  - name: sim6502
+    image: ghcr.io/barryw/sim6502:v5.0.1@sha256:08a9a9a97261aff4a75bf3bea719506a8b37887a891ce7fe2e97070b3fef9ea9
+    commands:
+      - for place in usual low apart; do timeout 120 dotnet /app/Sim6502TestRunner.dll -s build/sim6502/$place/caissa.6502 || exit 1; done
+
+  # The usual programs, without the longest tests; the next step runs all of them.
+  - name: test-fast
+    image: *image
+    commands:
+      - *assemblers
+      # The limit of pytest does not end a process that has stopped; this one does, with all that make started.
+      - timeout -k 30 900 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+
+  # `make test` with programs that count. A test that fails ends it; so does a figure below the floor of tests/coverage.json.
+  - name: coverage
+    image: *image
+    commands:
+      - *assemblers
+      - timeout -k 30 2700 make -j4 coverage PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+
+  - name: lint
+    image: *image
+    commands:
+      - git config --global --add safe.directory "$CI_WORKSPACE"
+      - make lint
+      # Everything is built and tested by now, in a fresh clone.
+      - |
+        # The slow tests ran in the copy that `make coverage` made.
+        test -d build/coverage/tree
+        written=$(for tree in . build/coverage/tree; do
+          git --git-dir=.git --work-tree=$tree status --porcelain --ignored | grep -vx '!! build/' | sed "s|^|$tree: |"
+        done)
+        test -z "$written" || { echo "written outside build/:"; echo "$written"; exit 1; }
+
+  # The archives of a release. They are built and not published: that takes a secret, which this repository does not have.
+  - name: release
+    image: *image
+    when:
+      - event: tag
+    commands:
+      - |
+        test "$CI_COMMIT_TAG" = "v$(cat VERSION)" || { echo "the tag is $CI_COMMIT_TAG, VERSION says $(cat VERSION)"; exit 1; }
+      - make release PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin

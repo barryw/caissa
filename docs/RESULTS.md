@@ -1,0 +1,94 @@
+# Results
+
+How strong Caïssa 1.0.0 is, and how long it takes. The programs ran in simulators that count cycles and in VICE, nothing on a real C64.
+
+**The matches and the ratings were played by builds with the same search as 1.0.0**: the same code, tables and evaluation, byte for byte. As a check both searched the 200 positions of `tests/positions.txt` with 14 million cycles, with 14 million spent unevenly, and with 180 million: 600 searches each, and move, score, positions, depth and cycles were the same in all. No match was played again with the finished file. The matches call `search` directly; with the commands for a user interface and a hook that wants ticks, some cycles go to the hook.
+
+## Matches
+
+Caïssa and Colossus Chess 4.0 ran in simulators that count cycles, The Final ChessCard's own processor too, Quirkafleeg, LEO and Chess XL in VICE. The cycles of the screen are counted for LEO alone, which cannot switch it off. The ChessCard does not depend on the screen, so against it this favours Caïssa. Intervals are 95%, by pairs of games: each opening is played with both colours. Against Colossus a side ahead by a rook for ten half-moves wins, without playing on; all other games were played out. In "uneven time" a move may take up to twice the usual time; the rule is in [INTEGRATION.md](INTEGRATION.md#uneven-time).
+
+| Result | To be said beside it |
+|---|---|
+| **62.4%** (57.9% to 66.9%) against Quirkafleeg C64 1.4.0 at 15 s a move, 400 games, +88 Elo | With uneven time, a rule of the host. Caïssa used 3.4% less time a move. No books, no thinking on the other's time. On other openings, with 0.3% more time than Quirkafleeg, it was 60.9% |
+| **67.0%** (61.6% to 72.4%) against Quirkafleeg at its tournament level, **Caïssa without a clock**, about 3 minutes a move, 200 games, +123 Elo | As above, 1.7% less time a move **in the mean only: Quirkafleeg was bound by its clock and Caïssa by none**. In 55 games Caïssa would have overstepped that clock; with all of these lost it would be 59.5% (53.3% to 65.7%), which is no bound: with a clock it would have played other moves |
+| **67.5%** (61.3% to 73.7%) against Quirkafleeg at its tournament level, **both sides on the clock**, 40 moves in 2 hours, then 20 an hour, 200 games, +127 Elo | Caïssa's clock, like uneven time, is a rule of the host. No overstep on either side; Caïssa used 5.9% less time a move. The moves of the opening count among the 40: they cost Caïssa nothing and Quirkafleeg 1 to 6 s. No books, no thinking on the other's time |
+| **67.9%** (63.6% to 72.2%) against LEO VIII.1 (CalcSim Chess C64 2026.9) at 15 s a move, 400 games, +130 Elo | **LEO thinks with its screen on**, which it cannot switch off and which takes about 5.5% of its cycles; ours are counted with the screen off. **Our uneven time is kept by the host**, not by the engine. Caïssa used 6.0% less time a move, about 0.5% less without LEO's 5.5%. No books, no thinking on the other's time |
+| **71.5%** (65.6% to 77.4%) against LEO VIII.1 at its tournament level, **both sides on the clock**, 40 moves in 2 hours, then 20 an hour, 200 games, +160 Elo | **LEO thinks with its screen on**, as above. **Our uneven time and our clock are kept by the host**, not by the engine. No overstep on either side. Caïssa used 5.6% less time a move, 0.1% to 0.2% less without LEO's 5.5%. The moves of the opening count among the 40 and take no time. No books, no thinking on the other's time |
+| **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | **With uneven time, which is a rule of the host, not in the engine**: a program has it only if it codes it. Caïssa used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of Caïssa's 194 wins. Colossus's program hung in one opening, which was replaced |
+| **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | With uneven time, as above; a move may take 26 million cycles. Caïssa used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of Caïssa's 375 wins |
+| **75.1%** (71.3% to 78.9%) against Chess XL 1.1.2, neural network, **its form without an REU**, no tournament clock, about 17 s a move, 400 games, +192 Elo | With uneven time, as above; a move may take 30 million cycles. Caïssa used 5.0% less time. The openings leave Chess XL's book, which cannot be switched off; no thinking on the other's time. Openings in which the match program had cut a search of Chess XL's short were played again, with the same score |
+| **74.25%** (69.3% to 79.2%) against Chess XL 1.1.2, neural network, **its form without an REU, at its level of 3 minutes, no tournament clock on either side**, about 2.5 minutes a move, 200 games, +184 Elo | As above; a move of Caïssa may take 282 million cycles, 286 s, one of Chess XL ends at 180 s. Caïssa used 4.1% less time. Not a result under tournament rules. Openings in which the match program had cut a search of Chess XL's short were played again, with the same score |
+| **76.6%** (73.1% to 80.2%) against Chess XL 1.1.2 **on a C64 with a 16 MB REU, Caïssa on an unexpanded one**, no tournament clock, about 17 s a move, 400 games, +206 Elo | **The hardware is unequal, in Chess XL's favour**: its table has 262,144 entries in place of 256, and it has endgame tables and a big book, but the openings leave that book. With uneven time, as above. Caïssa used 5.3% less time. One opening was void by a fault of the match program and was played again; the score with a spare one in its place is the same |
+| **73.1%** (69.0% to 77.3%) against The Final ChessCard, BROM 1.5, level 15, **at equal time, without the card's time credit**, 400 games, 13.3 million cycles a move | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** Caïssa used 6.5% less time; equal time holds with the screen off, with it on Caïssa would be at the card's mean or over it. The C64's program would have asked the card for about 27 s a move and not 15, see the next row. With uneven time, as above; no clock on either side, no book, no thinking on the other's time |
+| **61.1%** (56.5% to 65.8%) against the same card and level **with its time credit, at UNEQUAL time in the card's favour**: 24.7 s a move for the card, 13.8 s for Caïssa, 400 games | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate**, and 1.78 times Caïssa's time besides. Otherwise as above. The credit is what the C64 sent in MAME, but for 2 s too much, in the card's favour, in the first search of 87 games |
+| **86.75%** (82.6% to 90.9%) against the same card, level 244, about 170 s a move, **at equal time, without the card's time credit**, 200 games, 161 million cycles a move | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** Caïssa used 4.5% less time; equal time holds with the screen off, with it on Caïssa would be over the card's mean. Otherwise as above. **Not the product's level 244**: with the credit the C64 would have asked for about 642 s a move. That was not played |
+
+The mean depth was 4.7 half-moves against Colossus at its default level and 7.3 at its strongest. Against Quirkafleeg Caïssa completed 4.78 half-moves and 3,678 positions a move in the mean at 15 s, 7.43 and 48,705 at about 3 minutes.
+
+The ChessCard ran in a simulator of the card, with its own ROM, which is not in the repository. Ten games were compared with the whole cartridge in MAME: 431 of 432 moves were the same in move, score, depth and state.
+
+### Games and settings
+
+Sides, clocks and levels are explained in `tools/match/engines.py`, the openings are in `tools/match/openings/`. `make match` plays a match, with `--play-on` for games that are played out:
+
+| Opponent | Won | Drawn | Lost | Caïssa | Openings |
+|---|---|---|---|---|---|
+| `quirkafleeg:15` | 233 | 33 | 134 | `asm:build/6502/core:14000000:uneven:0.830` | `openings_quirkafleeg.txt`, 373 to 572 |
+| `quirkafleeg:tournament` | 114 | 40 | 46 | `asm:build/6502/core:177344640:uneven:0.929` | `openings_quirkafleeg.txt`, 215 to 314 |
+| `quirkafleeg:tournament` | 122 | 26 | 52 | `asm:build/6502/core:177344640:uneven:0.910:clock:40/7200+20/3600` | `openings_quirkafleeg.txt`, 588 to 687 |
+| `leo:15` | 248 | 47 | 105 | `asm:build/6502/core:14000000:uneven:0.843` | `openings_leo.txt`, 0 to 199 |
+| `leo:tournament` | 130 | 26 | 44 | `asm:build/6502/core:177344640:uneven:0.893:clock:40/7200+20/3600` | `openings_leo.txt`, 215 to 314 |
+| `colossus:strongest` | 194 | 1 | 5 | `asm:build/6502/core:201000000:uneven:0.977` | `openings_colossus.txt`, 285 to 385 without 350 |
+| `colossus` | 375 | 12 | 13 | `asm:build/6502/core:14000000:uneven:0.934` | `openings_colossus.txt`, 0 to 199 |
+| `chessxl:20` | 279 | 43 | 78 | `asm:build/6502/core:17000000:uneven:0.892` | `openings_chessxl.txt`, 0 to 199 |
+| `chessxl:180` | 131 | 35 | 34 | `asm:build/6502/core:147000000:uneven:0.958` | `openings_chessxl.txt`, 215 to 314 |
+| `chessxl:20:reu` | 279 | 55 | 66 | `asm:build/6502/core:17000000:uneven:0.882` | `openings_chessxl_reu.txt`, 0 to 199 |
+| `chesscard:15:1.5` | 270 | 45 | 85 | `asm:build/6502/core:14000000:uneven:0.861` | `openings_chesscard.txt`, 0 to 199 |
+| `chesscard:15:1.5:credit` | 217 | 55 | 128 | `asm:build/6502/core:14000000:uneven:0.861` | `openings_chesscard.txt`, 215 to 414 |
+| `chesscard:244:1.5` | 166 | 15 | 19 | `asm:build/6502/core:177344640:uneven:0.878` | `openings_chesscard.txt`, 430 to 529 |
+
+## Rating
+
+| Rating | To be said beside it |
+|---|---|
+| **At 3 minutes a move on a C64: between about 2160 and 2300**, 400 games, 174 and 177 s a move in the mean: 80.0% against Stockfish's level 4 (1923), 63.7% against level 5 (2204) | **Always with the time a move, and on the scale of Stockfish's levels as its makers measured them: no FIDE rating, none among people.** Stockfish had the clock of that measurement, 120 s + 1 s a game, so the times are not equal. The two levels disagree (p = 0.0007), so the range is the result; the lower one alone has 2114 to 2225. The scale is good to about 100. With uneven time; a move may take 323 s. Seconds with the screen off; with it on 7 to 9% more |
+| **At 14 million cycles (14 s) a move: between about 1780 and 1890**, 400 games: 55.5% against level 3 (1742), 45.2% against level 4 (1923) | 13.94 million against level 3 and 14.04 million against level 4. The same scale and reservations; the levels disagree here too (p = 0.001) |
+| Colossus at its default level, on the same scale: about 1530 (1479 to 1578), 200 games | 10 s a move, 15 million cycles in the mean, without its book |
+
+Stockfish 19, `Skill Level` as said, 1 thread, 16 MB, no book. All games were played out. `tools/match/rating.py` works out the number. The openings are `openings_levels.txt` and `openings_tournament.txt`, 100 for each level of Caïssa's and 50 for each of Colossus's.
+
+**Do not add these numbers up.** By the ratings Caïssa is 307 Elo (247 to 367) above Colossus at 14 million cycles a move, by the direct match 521 (460 to 610). For who beats whom the direct match is the better evidence.
+
+## Parts of the engine
+
+- **Uneven time**: +24 Elo (+10 to +38) in 2,000 games against the same engine with even time, from `openings_uneven.txt`. The rule is the host's, not in the engine.
+- **The opening book**: no measurable gain or loss, -4 Elo (-11 to +2), 32,000 games, in the C model against itself at 4,100 positions a move. The time that it saves in the first moves is not counted. `tools/train/make_book.py` makes it, from the engine's own play and no other source.
+- **The evaluation** was trained on 20,212,426 positions of the engine's own games, with `tools/train/fit_curve.py`. The command is at the head of `model/curve_weights.h`.
+
+## How soon it answers
+
+Measured in the simulator that counts cycles, without interrupts and screen. These are the most found, not bounds.
+
+**From `move_now` to the event `BESTMOVE`.** An interrupt gives the order at a random cycle of `hint` with `depth` 32, 24 orders for each position and setting:
+
+| Positions | Orders | Cycles |
+|---|---|---|
+| from games | 9,600 | 50,261 |
+| from games, the book in use | 9,600 | 64,383 |
+| rare opening lines, crowded, with and without the book | 13,824 | 108,178 and 94,049 |
+| made so that the first legal move comes late | 4,320 | 340,144 |
+
+**From an order in the first instruction of the bare `search` to its return**, before a legal move is known:
+
+| Position | Cycles |
+|---|---|
+| `2bQrB2/QB3r1P/Pq5P/1Pq2Rk1/3NR3/2nKn2b/pppppp1p/1BBN2N1 b - - 0 1`, valid, double check, one legal move | 272,517 |
+| `Nq1R1N1R/2q1BPK1/1q5B/bn1n1rB1/p3qB1r/1nPkB3/QPp2P2/1n2bbB1 b - - 0 1`, valid | 108,261 |
+| `1n1q1b1b/P1PRP1P1/2NQp3/n1bQrQ2/1Q1b3R/1pQN1pB1/4K1kp/2n1brB1 w - - 0 1`, three checkers, reached by no game | 311,117 |
+
+Once a legal move is known a search ends at most 100,000 cycles after the order; `core_sim` checks this.
+
+**`play`** took at most 122,639, and 69,160 in positions from games. `go` took 53,700 more than the bare `search`, for the move and the state after it.
+
+**The ticks** made a search 5.7% longer with a callback that returns at once and 8.5% longer with such a hook, in 30 positions of 500 nodes; up to 14% in a tiny one.

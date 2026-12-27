@@ -1,0 +1,868 @@
+; A whole game of chess on the Caissa engine, for ACME: people and computer on either side, two clocks, hints, taking
+; back, saving. docs/INTEGRATION.md explains it part by part. It has the plainest screen that will do.
+;
+; Type a move as E2E4, then RETURN. + is another level.
+;   F1 hint       F3 take back      F5 new game    F7 resign
+;   F2 White is a person or the computer    F4 the same for Black    F6 save    F8 load
+; While the computer thinks SPACE makes it move at once, and the function keys work too.
+;
+; Memory: this program from $0801, the engine $2000 to $9FFF, the moves of the game $C000 to $C7D1, and $C800 to $CFD1 for
+; a game that is loaded.
+
+CAISSA_BASE = $2000
+        !source "caissa.a"
+board   = CAISSA_BASE + $3d             ; the address of the 64 squares is here
+
+GETIN   = $ffe4                         ; of the KERNAL
+SETLFS  = $ffba
+SETNAM  = $ffbd
+LOAD    = $ffd5
+SAVE    = $ffd8
+KEYS    = $c6                           ; how many keys wait
+IRQ     = $0314
+
+SCREEN  = $0400
+F1      = $85                           ; F1 F3 F5 F7 F2 F4 F6 F8, in this order
+NONE    = $ff
+
+pointer = $fb                           ; in an event the zero page is ours
+squares = $fd
+
+moves     = $c000                       ; their number, 2 bytes, then 2 bytes for each: this is also the file on disk
+log       = moves + 2
+LOG_MAX   = 1000
+loaded    = $c800                       ; the same for a game from the disk
+
+START   = 36000                         ; of a clock: ten minutes in jiffies, 60 a second
+RESERVE = 60                            ; jiffies that are never planned
+
+        * = $0801
+        !word basic_end, 2026           ; 2026 SYS 2061
+        !byte $9e
+        !text "2061"
+        !byte 0
+basic_end:
+        !word 0
+
+        lda #$c1                        ; RESTORE does nothing: the low byte of the KERNAL's RTI at $FEC1
+        sta $0318
+        jsr clear_screen
+        jsr show_players
+
+; ---- setting up ----
+
+        jsr caissa_reset                ; in case an earlier run was broken off
+        ldx #<(caissa_depth - caissa_flags)
+        lda #0
+-       sta caissa_flags,x              ; no book, no limits
+        dex
+        bpl -
+        lda #<hook
+        sta caissa_hook
+        lda #>hook
+        sta caissa_hook+1
+        lda #<log
+        sta caissa_log
+        lda #>log
+        sta caissa_log+1
+        lda #<LOG_MAX
+        sta caissa_log_max
+        lda #>LOG_MAX
+        sta caissa_log_max+1
+
+        sei
+        lda IRQ
+        sta old_irq
+        lda IRQ+1
+        sta old_irq+1
+        lda #<interrupt
+        sta IRQ
+        lda #>interrupt
+        sta IRQ+1
+        cli
+        jsr new_game
+
+; ---- the loop: one command after the other ----
+
+loop:   sei
+        lda wish                        ; of the interrupt or the tick
+        ldx #0
+        stx wish
+        cli
+        tax
+        beq +
+        jsr obey
+        jmp loop
++       lda caissa_result
+        bne person                      ; the game is over
+        jsr is_computers_turn
+        beq person
+        jsr set_level
+        inc searching
+        jsr caissa_go
+        dec searching
+        jmp loop
+
+person: jsr think_ahead
+-       lda wish
+        bne loop
+        jsr GETIN
+        cmp #0
+        beq -
+        jsr take_key
+        jmp loop
+
+; Out: A = 0 and Z set if a person is to move. Changes X.
+is_computers_turn:
+        lda caissa_side                 ; 0 or 8
+        lsr
+        lsr
+        lsr
+        tax
+        lda computer,x
+        rts
+
+obey:   cmp #CAISSA_FLAG_FELL
+        bne +
+        jmp flag_fell
++       sec
+        sbc #F1
+        asl
+        tax
+        lda keys+1,x
+        pha
+        lda keys,x
+        pha
+        rts
+keys:   !word hint-1, take_back-1, new_game-1, resign-1, white-1, black-1, save-1, load-1
+
+; ---- the hook ----
+
+hook:   cmp #events_end - events        ; a later engine may have more events
+        bcs +
+        tax
+        lda events+1,x
+        pha
+        lda events,x
+        pha
+        txa                             ; A is 0 for the tick
++       rts
+events: !word tick-1, nothing-1, info-1, info-1, hinted-1
+        !word moved-1, unmoved-1, position-1, turn-1, game_over-1, nothing-1
+events_end:
+
+nothing:
+        rts
+
+; In the middle of a search: only A, X and Y, and nothing of $02 to $5A.
+tick:   lda searching                   ; caissa_back has ticks, too: then the keys wait for the loop
+        beq go_on
+        lda KEYS
+        beq go_on
+        lda ahead                       ; on the player's time any key ends it, and stays for the loop
+        bne stop_it
+        jsr GETIN
+        cmp #' '
+        beq answer                      ; not 0: the move is played now
+        cmp #F1
+        bcc go_on                       ; a move that is typed too early does nothing
+        cmp #F1 + 8
+        bcs go_on
+        sta wish
+stop_it:
+        jmp caissa_cancel               ; answers 0
+go_on:  lda #0
+answer: rts
+
+; ---- the interrupt, 60 times a second ----
+
+interrupt:
+        ldx running                     ; 0 White's clock, 2 Black's
+        bmi +
+        lda clock,x
+        bne ++
+        dec clock+1,x
+++      dec clock,x
+        lda clock,x
+        ora clock+1,x
+        bne +
+        stx loser                       ; noted now: when the loop reads it the other side may be to move
+        lda #NONE
+        sta running
+        lda #CAISSA_FLAG_FELL
+        sta wish
+
++       lda time                        ; for this move
+        ora time+1
+        beq +
+        lda time
+        bne ++
+        dec time+1
+++      dec time
+        lda time
+        ora time+1
+        bne +
+        inc now
+
++       lda now
+        beq +
+        jsr caissa_move_now
+        bne +                           ; 9, too early: again in the next interrupt
+        sta now
++       lda wish
+        beq +
+        jsr caissa_cancel
++       jmp (old_irq)
+
+; ---- the time and the level of a move ----
+
+set_level:
+        jsr no_time
+        lda level
+        beq by_clock
+        asl
+        clc
+        adc level                       ; 3 bytes each
+        tax
+        lda levels-3,x
+        sta caissa_depth
+        sei
+        lda levels-2,x
+        sta time
+        lda levels-1,x
+        sta time+1
+        cli
+        rts
+levels: !byte 1                         ; 1 half-move deep, whatever it takes
+        !word 0
+        !byte 32                        ; 5 seconds
+        !word 300
+        !byte 32                        ; 30 seconds
+        !word 1800
+LEVELS  = 4
+
+; A share of the clock: (what is left - RESERVE) / 32, at least 1.
+by_clock:
+        lda #32
+        sta caissa_depth
+        lda caissa_side
+        lsr
+        lsr
+        tax
+        sei                             ; the interrupt counts both
+        lda clock,x
+        sec
+        sbc #RESERVE
+        sta time
+        lda clock+1,x
+        sbc #0
+        bcs +
+        lda #0
+        sta time
++       ldy #5
+-       lsr
+        ror time
+        dey
+        bne -
+        sta time+1
+        ora time
+        bne +
+        inc time
++       cli
+        rts
+
+; An order for the last search is not for the next one.
+no_time:
+        sei
+        lda #0
+        sta time
+        sta time+1
+        sta now
+        cli
+        rts
+
+; ---- hints, and thinking on the player's time ----
+
+hint:   jsr set_level
+        inc searching
+        jsr caissa_hint                 ; the event hinted shows it
+        dec searching
+        rts
+
+; While a person thinks and the computer has the other side. It ends with the first key, or at depth 32.
+think_ahead:
+        lda caissa_result
+        bne +
+        lda computer
+        eor computer+1
+        beq +                           ; nobody to think for
+        lda KEYS
+        bne +
+        jsr no_time
+        lda #32
+        sta caissa_depth
+        sta ahead
+        inc searching
+        jsr caissa_hint
+        dec searching                   ; 0 again
+        lda #0
+        sta ahead
++       rts
+
+; ---- the player's move ----
+
+take_key:
+        cmp #F1
+        bcc +
+        cmp #F1 + 8
+        bcs ignore
+        sta wish
+ignore: rts
++       ldx length
+        cmp #13
+        beq enter
+        cmp #20
+        beq delete
+        cmp #'+'
+        beq next_level
+        cpx #5
+        bcs ignore
+        sta line,x
+        inc length
+        jmp show_line
+delete: txa
+        beq ignore
+        dec length
+        jmp show_line
+next_level:
+        ldx level
+        inx
+        cpx #LEVELS
+        bcc +
+        ldx #0
++       stx level
+        jmp show_players
+
+enter:  lda #0
+        sta line,x
+        sta length
+-       lda line,x
+        sta caissa_text,x
+        dex
+        bpl -
+        jsr show_line
+        jsr caissa_read_text            ; from text to from, to and promotion
+        bne no_move
+        jsr caissa_play
+        beq +
+        cmp #CAISSA_WHICH_PIECE
+        bne no_move
+        ldx #<which_text
+        ldy #>which_text
+        jsr message
+-       lda wish                        ; a clock may fall meanwhile
+        bne +
+        jsr GETIN
+        ldx #CAISSA_Q
+--      cmp pieces-CAISSA_N,x
+        beq ++
+        dex
+        cpx #CAISSA_N
+        bcs --
+        bcc -                           ; always
+++      stx caissa_promotion            ; from and to are still there
+        jsr caissa_play
++       rts
+no_move:
+        ldx #<wrong_text
+        ldy #>wrong_text
+        jmp message
+pieces: !text "NBRQ"
+
+; ---- the other commands ----
+
+new_game:
+        lda #NONE                       ; no clock runs until the event turn, and one that has just fallen, perhaps
+        sta running                     ; during LOAD, was that of the old game
+        lda #0
+        sta wish
+        ldx #3
+-       lda start,x
+        sta clock,x
+        dex
+        bpl -
+        jmp caissa_new_game
+start:  !word START, START
+
+; Against the computer its move and the player's.
+take_back:
+        jsr caissa_back
+        bne +
+        lda caissa_number
+        ora caissa_number+1
+        beq +
+        jsr is_computers_turn
+        beq +
+        jmp caissa_back
++       rts
+
+; A person gives up, also while the computer thinks. Between two computers nobody does.
+resign: jsr is_computers_turn
+        beq +
+        lda computer
+        and computer+1
+        bne ++
+        lda caissa_side
+        eor #CAISSA_BLACK
+        sta caissa_side
++       jmp caissa_resign
+++      rts
+
+flag_fell:
+        lda caissa_result               ; the last move may have been mate
+        bne +
+        lda loser
+        asl
+        asl
+        sta caissa_side
+        jmp caissa_flag
++       rts
+
+white:  ldx #0
+        beq +                           ; always
+black:  ldx #1
++       lda computer,x
+        eor #1
+        sta computer,x
+        jmp show_players
+
+; ---- saving and loading: the moves ----
+
+save:   lda caissa_log_count
+        sta moves
+        asl
+        tax
+        lda caissa_log_count+1
+        sta moves+1
+        rol
+        tay                             ; 2 * the number
+        txa
+        clc
+        adc #<log
+        tax
+        tya
+        adc #>log
+        tay                             ; X, Y = the end
+        txa
+        pha
+        tya
+        pha
+        jsr set_file
+        lda #<moves
+        sta pointer
+        lda #>moves
+        sta pointer+1
+        pla
+        tay
+        pla
+        tax
+        lda #pointer
+        jsr SAVE
+        bcs disk_error
+        rts
+
+load:   jsr set_file
+        lda #0
+        ldx #<loaded
+        ldy #>loaded
+        jsr LOAD
+        bcs disk_error
+        jsr replay
+        beq +
+disk_error:
+        ldx #<disk_text
+        ldy #>disk_text
+        jmp message
++       rts
+
+set_file:
+        lda #name_end - name
+        ldx #<name
+        ldy #>name
+        jsr SETNAM
+        lda #1
+        ldx $ba                         ; the drive that this program came from
+        ldy #0
+        jmp SETLFS
+name:   !text "@0:CAISSA GAME"          ; @0: writes over the old one
+name_end:
+
+; Plays the moves at loaded, from the usual position. Nobody hears of them; then the last position is shown.
+; Out: A = 0 and Z set, or the status of the first move that is refused. The game goes on from there in any case.
+replay: lda #0
+        sta caissa_hook+1               ; the hook is off
+        jsr new_game
+        lda #<(loaded + 2)
+        sta pointer
+        lda #>(loaded + 2)
+        sta pointer+1
+-       lda loaded
+        ora loaded+1
+        beq +                           ; A = 0: all are played
+        jsr get_move
+        lda caissa_promotion
+        bne ++
+        lda #CAISSA_Q                   ; it does no harm in a move that is no promotion
+        sta caissa_promotion
+++      jsr caissa_play
+        bne +
+        lda loaded
+        bne ++
+        dec loaded+1
+++      dec loaded
+        lda pointer
+        clc
+        adc #2
+        sta pointer
+        bcc -
+        inc pointer+1
+        bne -                           ; always
++       pha
+        lda #>hook
+        sta caissa_hook+1
+        jsr position
+        lda caissa_result
+        bne +
+        jsr turn
+        jmp ++
++       jsr game_over
+++      pla
+        rts
+
+; From the 2 bytes at pointer to from, to and promotion, which is 0 for a queen and in a move that is no promotion.
+get_move:
+        ldy #0
+        lda (pointer),y
+        sta caissa_from
+        iny
+        lda (pointer),y
+        and #$77
+        sta caissa_to
+        lda (pointer),y
+        and #$88
+        ldx #CAISSA_R
+-       cmp codes-CAISSA_N,x
+        beq +
+        dex
+        cpx #CAISSA_N
+        bcs -
+        ldx #0
++       stx caissa_promotion
+        rts
+codes:  !byte CAISSA_KNIGHT, CAISSA_BISHOP, CAISSA_ROOK
+
+; ---- what the events show ----
+
+position:
+        lda #NONE
+        sta running
+        ldx #<empty_text
+        ldy #>empty_text
+        jsr message
+        ldx #0
+-       txa
+        pha
+        jsr draw_square
+        pla
+        tax
+--      inx
+        bmi +
+        txa
+        and #$88                        ; not a square
+        bne --
+        beq -                           ; always
++       jmp last_move
+
+moved:  jsr draw_move
+        jsr caissa_write_text           ; one of the four commands that the hook may give
+        lda #11
+        jmp show_move
+
+unmoved:
+        jsr draw_move
+; The last move that is still in the log, or nothing.
+last_move:
+        lda caissa_log_count
+        ora caissa_log_count+1
+        bne +
+        ldx #<empty_text
+        ldy #>empty_text
+        lda #11
+        jmp print
++       lda caissa_log_count            ; pointer = log + 2 * log_count - 2
+        asl
+        sta pointer
+        lda caissa_log_count+1
+        rol
+        sta pointer+1
+        clc
+        lda pointer
+        adc #<(log - 2)
+        sta pointer
+        lda pointer+1
+        adc #>(log - 2)
+        sta pointer+1
+        jsr get_move
+        jsr caissa_write_text
+        lda #11
+        jmp show_move
+
+; A move there or back: draw what has changed. taken_at, rook_from, rook_to, from and to lie one after the other.
+draw_move:
+        ldx #<(caissa_to - caissa_taken_at)
+-       lda caissa_taken_at,x
+        bmi +                           ; $FF: nothing taken, no castling
+        stx count
+        jsr draw_square
+        ldx count
++       dex
+        bpl -
+        rts
+
+turn:   lda caissa_side
+        lsr
+        lsr
+        sta running                     ; this clock runs now
+        ldx #<white_text
+        ldy #>white_text
+        lda caissa_side
+        beq +
+        ldx #<black_text
+        ldy #>black_text
++       lda #13
+        jsr print
+        ldx #<empty_text
+        ldy #>empty_text
+        lda caissa_game_state
+        beq +
+        ldx #<check_text
+        ldy #>check_text
++       jmp message
+
+game_over:
+        lda #NONE
+        sta running
+        ldx caissa_result               ; 1 White has won, 2 Black, 3 a draw
+        lda results_low-1,x
+        ldy results_high-1,x
+        tax
+        lda #13
+        jsr print
+        ldx caissa_game_state           ; 2 to 9: why
+        lda reasons_low-2,x
+        ldy reasons_high-2,x
+        tax
+        jmp message
+
+info:   lda ahead                       ; it would be a hint
+        bne +
+        lda caissa_depth_done
+        ora #$30
+        cmp #$3a
+        bcc ++
+        lda #'+'
+++      sta SCREEN + 40*12 + 10
+        jsr caissa_write_text
+        lda #12
+        jmp show_move
+hinted: lda ahead
+        bne +
+        lda caissa_why
+        cmp #CAISSA_WHY_CANCEL
+        beq +
+        jsr caissa_write_text
+        lda #15
+        jmp show_move
++       rts
+
+; ---- the screen ----
+
+; In: A = the square, 16 * rank + file.
+draw_square:
+        pha
+        tay
+        lda board
+        sta squares
+        lda board+1
+        sta squares+1
+        lda (squares),y                 ; 0 nothing, 1 to 6 White's, 9 to 14 Black's
+        tax
+        lda letters,x
+        tax
+        tya
+        lsr
+        lsr
+        lsr
+        lsr
+        eor #7                          ; rank 8 is on top
+        tay
+        iny
+        lda rows_low,y
+        sta pointer
+        lda rows_high,y
+        sta pointer+1
+        pla
+        and #7
+        tay
+        iny
+        txa
+        sta (pointer),y
+        rts
+letters:
+        !scr ".pnbrqk"
+        !byte 0
+        !byte 0, $90, $8e, $82, $92, $91, $8b   ; the same reversed
+
+; The text of caissa_write_text, in row A.
+show_move:
+        tax
+        lda rows_low,x
+        sta pointer
+        lda rows_high,x
+        sta pointer+1
+        ldy #$ff
+-       iny
+        lda caissa_text,y
+        beq +
+        cmp #$40
+        bcc ++
+        and #$1f
+++      sta (pointer),y
+        jmp -
++       cpy #5
+        bcs +
+        lda #' '
+        sta (pointer),y
++       rts
+
+message:
+        lda #14
+; X, Y = a text that ends with $FF, A = the row.
+print:  stx squares
+        sty squares+1
+        tax
+        lda rows_low,x
+        sta pointer
+        lda rows_high,x
+        sta pointer+1
+        ldy #0
+-       lda (squares),y
+        bmi +
+        sta (pointer),y
+        iny
+        bne -                           ; always
++       lda #' '
+-       sta (pointer),y
+        iny
+        cpy #40
+        bcc -
+        rts
+
+show_line:
+        ldx #0
+-       lda #' '
+        cpx length
+        bcs +
+        lda line,x
+        and #$3f
++       sta SCREEN + 40*16,x
+        inx
+        cpx #6
+        bcc -
+        rts
+
+show_players:
+        ldx #1
+-       lda computer,x
+        beq +
+        lda #'C' - 'P'
++       clc
+        adc #'P' - $40                  ; P a person, C the computer
+        sta SCREEN + 40*18,x
+        dex
+        bpl -
+        lda level
+        ora #$30
+        sta SCREEN + 40*18 + 3
+        rts
+
+clear_screen:
+        ldx #0
+-       lda #' '
+        sta SCREEN,x
+        sta SCREEN + $100,x
+        sta SCREEN + $200,x
+        sta SCREEN + $300 - 24,x
+        lda $0286                       ; the colour of letters
+        sta $d800,x
+        sta $d900,x
+        sta $da00,x
+        sta $dae8,x
+        inx
+        bne -
+        rts
+
+rows_low:
+        !for row, 0, 24 { !byte <(SCREEN + 40 * row) }
+rows_high:
+        !for row, 0, 24 { !byte >(SCREEN + 40 * row) }
+
+results_low:
+        !byte <white_won, <black_won, <drawn
+results_high:
+        !byte >white_won, >black_won, >drawn
+reasons_low:
+        !byte <mate, <stalemate, <three_times, <fifty, <nobody, <resigned, <agreed, <on_time
+reasons_high:
+        !byte >mate, >stalemate, >three_times, >fifty, >nobody, >resigned, >agreed, >on_time
+
+; Small letters: with !scr they are the capitals that the C64 shows at first.
+white_text:     !scr "white to move", $ff
+black_text:     !scr "black to move", $ff
+check_text:     !scr "check", $ff
+which_text:     !scr "which piece: q, r, b or n?", $ff
+wrong_text:     !scr "not a move", $ff
+disk_text:      !scr "the disk has no good game", $ff
+empty_text:     !byte $ff
+white_won:      !scr "white wins", $ff
+black_won:      !scr "black wins", $ff
+drawn:          !scr "a draw", $ff
+mate:           !scr "checkmate", $ff
+stalemate:      !scr "stalemate", $ff
+three_times:    !scr "the same position three times", $ff
+fifty:          !scr "fifty moves without progress", $ff
+nobody:         !scr "nobody can mate", $ff
+resigned:       !scr "resigned", $ff
+agreed:         !scr "agreed", $ff
+on_time:        !scr "on time", $ff
+
+; ---- variables, none in the zero page: the interrupt and the tick use them while the engine thinks ----
+
+computer:       !byte 0, 1              ; White, Black: 1 is the computer
+level:          !byte 2                 ; 0 by the clock, 1 to 3 as in levels
+wish:           !byte 0                 ; what the loop has to do: a function key, or CAISSA_FLAG_FELL
+now:            !byte 0                 ; the search has to move
+searching:      !byte 0                 ; go or hint runs
+ahead:          !byte 0                 ; and it thinks on the player's time
+running:        !byte NONE              ; whose clock: 0 White's, 2 Black's
+loser:          !byte 0
+clock:          !word 0, 0              ; jiffies that are left
+time:           !word 0                 ; jiffies for this move, 0 if nobody counts
+old_irq:        !word 0
+count:          !byte 0
+length:         !byte 0
+line:           !fill 6
+
+        !if * > CAISSA_BASE { !error "the program reaches the engine" }
+        * = CAISSA_BASE
+        !binary "core.bin"

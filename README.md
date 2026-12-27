@@ -1,122 +1,198 @@
+<p align="center">
+  <img src="docs/header.svg" width="1056" alt="Caïssa, a chess engine for the C64: the name in striped pixel letters, beside it a white knight, a white queen and a red king">
+</p>
+
+<p align="center">
+  <a href="CHANGELOG.md"><img src="docs/badge-version.svg" alt="version 1.0.0"></a>
+  <a href="LICENSE"><img src="docs/badge-license.svg" alt="license BSD 2-Clause"></a>
+  <a href="docs/TESTING.md#coverage"><img src="docs/badge-coverage.svg" alt="engine coverage 99.7%"></a>
+  <a href="#in-memory"><img src="docs/badge-size.svg" alt="engine 24 KB of 6502 code and data"></a>
+</p>
+
 # Caïssa
 
-A chess engine for the Commodore 64 and Nova/NovaChess. It is **one engine**:
-portable C that runs on the host (development, eval oracle, measuring stick) and
-compiles down to the 6502 with **llvm-mos**, with hand-written 6502 assembly for
-the hot paths. The same C ships in both products.
+**A chess engine for the Commodore 64, written in 6502 assembly.** It needs no cartridge and no more memory than a stock C64 has. Play against it, or put it into a program of your own.
 
-> Historical note: this repo used to carry **two** engines (a hand-written ca65
-> asm engine in `src/` and a C engine in `native/`). They were converged in 2026:
-> the C engine is now the sole `src/`; the old ca65 engine was removed. If you see
-> stale references to `native/` or `engine_harness`, they predate the merge.
+<p align="center">
+  <img src="docs/chess.png" width="384" alt="The game on the C64: the board on the left, players, level and best move on the right, and a hint for White, G1E2">
+</p>
 
-## Layout
-| Path | What |
-|---|---|
-| `src/` | **THE engine** — `board/movegen/eval/search` (C) + 6502 hand-asm hot-path overrides (`*_6502.s`, incl. the monolithic `eval_full_6502.s`), gated by `-DCREF_ASM_*` |
-| `apps/cli/` | `cref` host CLI — `bestmove`, `selfplay` (reference-vs-reference A/B) |
-| `apps/c64/` | the playable C64 game (`c64chess.c` → `chess.prg`) + `caissa_abi.c` (ABI blob for embedding) |
-| `apps/nova/` | NovaChess adapter + fixed assembly ABI, XRAM TT access, and low/banked linker layout |
-| `test/` | host unit tests (`test_perft`, `test_eval`) + the python eval oracle (`texel_eval.py`) + bit-exact checkers |
-| `tools/` | build scripts, the cycle-exact 6502 sim (`fast6502_bridge/cpu6502.c`), the speed gate, and the Colossus/Stockfish measurement harnesses |
-| `data/` | static assets: opening repertoire, opening suites, texel/strength corpora |
-| `docs/` | architecture (`ARCHITECTURE.md`) + campaign notes |
-| `build/` | build outputs **and irreplaceable assets** (`build/colossus_extract`) — never `rm -rf build/` |
+- **It plays by all the rules**: castling, en passant, every promotion, and draws by repetition, by fifty moves and by too few pieces.
+- **It is small**: 24 KB of code and data, 4 KB of working memory, and a table of 4 KB, 2 KB or none.
+- **It is easy to plug in**: your program gives commands such as play, hint, take back and move now, and is told of all that happens.
+- **It is only about chess**: it draws nothing, reads no keys and leaves the KERNAL alone. Screen, sound and clocks are yours.
+- **It is tested**: the tests run 99.7% of its instructions, and compare it with a model in C, search by search.
 
-## Build & test
+## How strong it is
+
+Caïssa played long matches against other chess programs for the C64. The score counts a win as one point and a draw as half. Below it is the 95% interval: the smaller the match, the wider it is.
+
+| Opponent | Caïssa's score | Time a move | Games |
+|---|---|---|---|
+| The Final ChessCard, level 15, with its time credit | **61.1%**<br>56.5–65.8% | card 24.7 s, Caïssa 13.8 s | 400 |
+| The Final ChessCard, level 15 | **73.1%**<br>69.0–77.3% | equal, 13.3 million cycles | 400 |
+| The Final ChessCard, level 244 | **86.75%**<br>82.6–90.9% | equal, about 170 s | 200 |
+| Quirkafleeg C64 1.4.0 | **62.4%**<br>57.9–66.9% | 15 s | 400 |
+| Quirkafleeg, tournament level | **67.5%**<br>61.3–73.7% | 40 moves in 2 hours, then 20 an hour | 200 |
+| LEO VIII.1 | **67.9%**<br>63.6–72.2% | 15 s | 400 |
+| LEO VIII.1, tournament level | **71.5%**<br>65.6–77.4% | 40 moves in 2 hours, then 20 an hour | 200 |
+| Chess XL 1.1.2 | **75.1%**<br>71.3–78.9% | about 17 s | 400 |
+| Chess XL 1.1.2, level of 3 minutes | **74.25%**<br>69.3–79.2% | about 2.5 minutes | 200 |
+| Chess XL 1.1.2 with a 16 MB REU, Caïssa without | **76.6%**<br>73.1–80.2% | about 17 s | 400 |
+| Colossus Chess 4.0, default level | **95.25%**<br>93.4–97.1% | 14 million cycles | 400 |
+| Colossus Chess 4.0, at its strongest | **97.25%**<br>95.1–99.4% | 180 s | 200 |
+
+**The rating is between about 2160 and 2300 at 3 minutes a move**: around 2200, give or take 100, on the scale of Stockfish's levels. At 14 seconds a move it is between about 1780 and 1890. **This is not a FIDE rating.** Caïssa has played programs, not rated people.
+
+Please read the scores with this beside them:
+
+- **Nothing was played on a real C64.** The programs ran in simulators that count cycles and in the emulator [VICE](https://vice-emu.sourceforge.io). Seconds are for Caïssa with the screen off; with it on it needs 7 to 9% more. LEO cannot switch its screen off, which takes about 5.5% of its cycles, and they count.
+- **The hardware is not always the same.** The Final ChessCard has a 65SC02 of its own, at about five times the C64's clock rate. Its time credit gives it more time still, and with it the match is at its closest. The two equal matches are without that credit. With it, as the card is sold, the C64 would have asked the card for about 642 s a move at level 244, so 86.75% is no result against that level as sold. And the times are equal with Caïssa's screen off; with it on, Caïssa would need as much as the card or more.
+- **The clock was kept outside the engine.** The match program spent Caïssa's time unevenly, more on hard moves. The engine does not do that by itself, and the game below does not do it either.
+- **Caïssa had no opening book and did not think on the opponent's time.** Nor did the opponents, but for Colossus at its strongest, which did both. All the opponents can, but we switched it off, so these are not always the settings they start with. Only Chess XL's book cannot be switched off, but the openings leave it.
+- **Colossus's games were not all played out.** There a side that was ahead by a rook for ten half-moves won.
+
+[docs/RESULTS.md](docs/RESULTS.md) has every match with its conditions, and one more against Quirkafleeg, in which Caïssa had no clock.
+
+## Play it
+
+The archive of a [release](https://github.com/barryw/caissa/releases) has everything built, or make it yourself with `make release`. `caissa.d64` is a disk for the C64: type `LOAD"CHESS",8`, and then `RUN`. It was tried in the emulator VICE, not yet on a real C64.
+
+To start the game in [VICE](https://vice-emu.sourceforge.io), in the directory of the archive:
+
+<!-- archive x64sc -->
 ```sh
-make            # build/cref  (host engine CLI)
-make verify     # perft vs python-chess + eval bit-exact vs texel_eval (22157/22157)
-make c64        # the playable chess.prg (llvm-mos + 6502 hand-asm); run: x64sc chess.prg
-make nova       # NovaChess full/rules images, each split into .LOW + .BANK payloads
-make gate       # full 6502 gate: fidelity (6502 moves == host) + speed (cyc/move)
+x64sc -autostartprgmode 1 -autostart build/6502/chess.prg
 ```
-Quick play: `build/cref bestmove "FEN" [depth]`.
+
+Type a move as `E2E4` and press RETURN; `E7E8Q` also says what the pawn becomes. While the computer thinks, SPACE makes it move at once. The function keys do what the screen says: hint, take back, resign, new game, the level, and who plays each side, you or the computer. It is a plain game, there to try the engine.
+
+## Use it in your program
+
+This is the heart of a program that makes the engine play a move, for the assembler ACME:
+
+<!-- examples/first.a -->
+```asm
+start:  jsr caissa_new_game             ; the usual position, White to move
+        lda #3
+        sta caissa_depth                ; how far to think: 3 half-moves
+        jsr caissa_go                   ; the engine thinks for White, and plays
+        bne wrong                       ; A = 0: done
+        jsr caissa_write_text           ; the move as e2e4, in ASCII, with a 0 at the end
+```
+
+The whole program is `examples/first.a`. There is one like it for KickAssembler, ca65 and C. In the archive of a release this makes and starts it:
+
+<!-- archive acme x64sc -->
+```sh
+acme -I build/6502 -f cbm -o first.prg examples/first.a
+x64sc -autostartprgmode 1 -autostart first.prg
+```
+
+**Start with [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).** It goes from the archive to the first move.
+
+## Build it from source
+
+You need git, make, a C compiler, Python 3 and the [llvm-mos SDK](https://github.com/llvm-mos/llvm-mos-sdk), which has the assembler. VICE is for playing, ACME and cc65 are for the tests of the examples.
+
+| System | What to install |
+|---|---|
+| macOS, with [Homebrew](https://brew.sh) | `xcode-select --install` and `brew install vice acme cc65` |
+| Debian and Ubuntu | `sudo apt install build-essential git curl python3-venv acme cc65`. VICE is in Debian's `contrib` and Ubuntu's `multiverse`, without the ROMs of the C64, which it needs |
+
+Then, on macOS; on Linux put `linux` for `macos`:
+
+<!-- setup -->
+```sh
+git clone https://github.com/barryw/caissa.git
+cd caissa
+mkdir -p build
+curl -Lo build/llvm-mos.tar.xz \
+  https://github.com/llvm-mos/llvm-mos-sdk/releases/download/v23.5.0/llvm-mos-macos.tar.xz
+tar -xf build/llvm-mos.tar.xz -C build
+export MOS="$PWD/build/llvm-mos/bin"
+python3 -m venv .venv
+. .venv/bin/activate
+pip install chess numpy pytest
+```
+
+<!-- repository mos-c64-clang -->
+```sh
+make image          # the engine, build/6502/core.bin
+make game           # the game with the engine in it, build/6502/chess.prg
+make version        # version, commit and SHA-256 of the engine
+```
+
+| Command | What it does |
+|---|---|
+| `make run` | plays the game in VICE |
+| `make -j4 test` | every test. Those of programs that you do not have are skipped |
+| `make -j4 test-fast` | the same without the longest |
+| `make release` | the archives of a release |
+| `make` | lists all there is to make |
+
+The engine of version 1.0.0 comes out the same byte for byte. Its SHA-256 is `3f2dedbad36d4b3f1bf94cf146b056b4b8df0823a853477feb7d986b5bd80419`.
+
+## In memory
+
+| Address | Bytes | What it holds |
+|---|---|---|
+| `$0002`-`$005A` | 89 | zero page, only while a call runs; then your bytes are back |
+| `$2000`-`$7FFF` | 24,576 | the engine |
+| `$8000`-`$8FFF` | 4,096 | its working memory |
+| `$9000`-`$9FFF` | 4,096 | table of positions already searched; 2 KB or none is possible |
+
+That leaves `$0801` to `$1FFF` and `$C000` to `$CFFF` to your program, with the KERNAL and BASIC where they are. These are the usual addresses. The engine can lie [elsewhere](docs/INTEGRATION.md#at-other-addresses): `place.py` moves it on your computer, `place.bin` in the C64. It needs RAM, and an NMOS 6502, 6510 or 8500, for it uses undocumented opcodes.
 
 ## How it works
-- **One C engine** (`src/`): 0x88 board, alpha-beta + quiescence search (transposition
-  table, killers, null-move, LMR), and a Texel-tuned evaluation that is **bit-exact**
-  to the python oracle (`test/texel_eval.py`), verified over a 22,157-position corpus.
-- **6502 / C64**: compiled via llvm-mos; the hottest functions have hand-written 6502
-  asm replacements (`src/*_6502.s`), gated by `-DCREF_ASM_*` and proven **bit-identical**
-  to the C by the gate (move-for-move == the host engine).
 
-## C64 and Nova targets
+- **Evaluation**: a small neural network with 768 inputs and 8 hidden units for each side, trained on games of the engine against itself. Each move changes only the sums that it touches.
+- **Search**: iterative deepening and alpha-beta, with a hash table, null move, killers and history, late move reductions, and a search of captures at the end of each line.
+- **Speed**: in the matches against Quirkafleeg it searched 3,678 positions a move at 15 seconds, 4.78 half-moves deep in the mean, and 48,705 at about 3 minutes, 7.43 deep.
+- **Opening book**: 409 positions in 2 KB, if you want it. In a test of 32,000 games it showed neither a gain nor a loss.
+- **Interface**: 16 commands and one hook that hears of 11 kinds of events. Nine more calls are for a program that wants to do the rest itself.
 
-Both products compile the same `src/` engine. Target profiles change only the
-adapter, link layout, and memory-backed search limits:
+## How it is tested
 
-| Target | Build | Engine layout | Search storage |
-|---|---|---|---|
-| C64 | `make c64` | normal flat C64 PRG (`chess.prg`) | selective root-full search, compact verified book + tactical floor, no TT; iterative depth up to 6 |
-| Nova / NovaChess | `make nova` | 27,024-byte low payload at `$3670-$9FFF` (ABI at `$4000`) plus 16 KiB bank at `$C000-$FFFF` | full-width search; 4096-entry/40 KiB exact TT in Nova XRAM; mandatory depth-2 floor |
+The engine exists twice: in assembly, and as a [model in C](https://github.com/barryw/caissa/tree/main/model). A simulator runs the 6502 code cycle by cycle beside the model, and any difference in move, score, positions or depth is a failure. python-chess is the referee for the rules.
 
-`make nova` emits combined layout-audit images plus transport slices:
-`build/CHESSENG.{BIN,LOW,BANK}` for full search and
-`build/CHESSRUL.{BIN,LOW,BANK}` for rules-only/network play. NovaChess's build
-copies the slices into its NDI, derives all shared addresses from the llvm-mos
-map, and checks that the full and rules-only ABIs are identical. Arty hosts
-stream the bank directly into extension ROM; NovaVM and ULX3S retain the
-XRAM-plus-page-DMA fallback. The loader validates a bank signature before
-dispatch, so an incompatible host fails visibly instead of starting with a
-zeroed board. To build the consumer from a sibling checkout:
+The build fails if the tests run less than 99.7% of the engine's instructions, or take less than 96.3% of the ways of its branches. Each instruction that never runs has its reason [written down](https://github.com/barryw/caissa/blob/main/tests/coverage.json). [docs/TESTING.md](docs/TESTING.md) says more.
 
-```sh
-make -C ../NovaVM/software/examples/novachess ndi CAISSA_ROOT="$PWD"
-```
+## Documents
 
-The fixed Nova contract is in `apps/nova/`; NovaChess never links or maintains a
-second chess implementation. Engine improvements in `src/` therefore ship to
-both C64 and Nova, subject to both target gates.
+| Document | What is in it |
+|---|---|
+| [GETTING-STARTED.md](docs/GETTING-STARTED.md) | the engine in a program of your own, up to its first move |
+| [INTEGRATION.md](docs/INTEGRATION.md) | a whole game, step by step |
+| [API.md](docs/API.md) | every call, field and event |
+| [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | what goes wrong, by what you see |
+| [TESTING.md](docs/TESTING.md) | the tests, and how much of the engine they run |
+| [RESULTS.md](docs/RESULTS.md) | every match and measurement |
+| [CHANGELOG.md](CHANGELOG.md) | what is new in each version |
 
-Both targets expose the same effort model: Easy 5 s, Medium 15 s, Hard 45 s,
-and Expert 120 s (the C64 UI also accepts a custom deadline). Levels never add
-randomness or choose a known inferior move. Iterative deepening returns only the
-last completed iteration. A 219-position verified source repertoire generates a
-103-position ply-8 target book, making the first four moves per side immediate;
-every C64 move also passes a mate-in-one/major-piece root guard, while Nova
-always completes a full depth-2 search before honoring its deadline.
+## The repository
 
-## Engine ↔ UI API
-A chess UI drives the engine through one header, **`src/caissa.h`** — set up a
-position, query state + legal moves, ask for a move, commit real moves (with
-50-move / threefold / insufficient-material rules tracked), take back, and ponder.
-Full reference + examples in **`docs/API.md`**; working example in `test/test_api.c`
-(`make verify` runs it). A cross-toolchain / non-C UI can embed the fixed-address
-blob in `apps/c64/caissa_abi.c`.
+| Directory | What is in it |
+|---|---|
+| [`src`](https://github.com/barryw/caissa/tree/main/src) | the engine |
+| [`model`](https://github.com/barryw/caissa/tree/main/model) | its model in C |
+| [`examples`](https://github.com/barryw/caissa/tree/main/examples) | the game, and small programs that use the engine |
+| [`tests`](https://github.com/barryw/caissa/tree/main/tests) | the tests |
+| [`tools`](https://github.com/barryw/caissa/tree/main/tools) | simulators, matches, training, release |
+| [`docs`](https://github.com/barryw/caissa/tree/main/docs) | the documents |
 
-## Strength and speed — measured
+## Contributing
 
-The shipping C64 profile is deliberately selective, so old full-width depth/Elo
-claims do not apply to it. The current cycle-exact 50-position average is:
+Bug reports and changes are welcome, in the [issues](https://github.com/barryw/caissa/issues) and as pull requests. A game that went wrong is best sent as its position or its moves, with the output of `make version`.
 
-| Completed depth | cycles/move | stock 1 MHz |
-|---:|---:|---:|
-| 1 | 4.33M | 4.3 s |
-| 2 | 10.81M | 10.8 s |
-| 3 | 29.99M | 30.0 s |
-| 4 | 62.61M | 62.6 s |
-| 5 | 153.89M | 154 s |
+- **The engine is only about chess.** Screen, keys, sound, clocks and network belong to the program that uses it.
+- A change of the engine is made in `src` and in `model`, and `make test` and `make lint` have to pass.
+- A claim about strength needs a match, with its rules written down first and its interval beside the score.
 
-That is a 62% reduction at depth 4 from the prior 164.5M full-width baseline;
-depth 3—the useful stock-C64 iteration—is now 30.0M, close to Colossus's roughly
-20M-cycle default move. The deadline may spend the remaining budget attempting
-the next iteration, which is discarded if incomplete.
+## License and thanks
 
-A 100-game-per-depth calibration against Stockfish 18 measured approximately
-1140 at depth 1, 1330 at depth 2, 1340 at depth 3, and 1350 at depth 4. Those short runs have wide
-confidence intervals; they establish the current floor, not a marketing ceiling.
-The stronger historic ~1800 result was a different full-width depth-6 profile.
-Current release claims must use the shipping selective binary (`cref_mos`).
+Caïssa is under the [BSD 2-Clause license](LICENSE). `chess.prg` also has runtime code of the llvm-mos SDK in it, under Apache 2.0 with LLVM Exceptions.
 
-See `docs/performance.md` for the full speed/clock benchmark and
-`docs/eval-rewrite-conclusion-and-goal-reframe.md` for why eval is tapped and speed
-is the lever.
+Thanks to the people behind [llvm-mos](https://github.com/llvm-mos/llvm-mos), [VICE](https://vice-emu.sourceforge.io), [python-chess](https://github.com/niklasf/python-chess), [sim6502](https://github.com/barryw/sim6502) and [Stockfish](https://stockfishchess.org). And to the authors of Colossus Chess, The Final ChessCard, Quirkafleeg, LEO and Chess XL: a chess engine needs good opponents, and these are.
 
-## Measurement harness
-The 6502 build + cycle-exact fidelity/speed gate live in `tools/llvmmos_bench/`
-(`build_caissa.sh`, `speed_gate.sh`, the `validate` FEN→move runner, the `caissa_prof`
-profiler). Strength + clock benchmarks: `tools/onchip_strength_vs_tc.py`. A headless-VICE
-Colossus 4.0 match harness (`docs/colossus.md`) plays the real Colossus against the engine.
-
-See `docs/ARCHITECTURE.md` for the full picture and `docs/performance.md` for the speed campaign.
+Caïssa is the goddess of chess.

@@ -1,0 +1,102 @@
+; The engine at $4000, with its working memory and its table in the RAM under BASIC, for ACME. The KERNAL, its interrupt
+; and a clock of this program go on while it thinks. docs/INTEGRATION.md explains it. It plays one move in two seconds.
+;
+; Memory: this program from $0801, up to $3FFF; the engine $4000 to $9FFF, its working memory $A000, its table $B000 to
+; $BFFF. $C000 to $CFFF stays free. In the file caissa.rel lies at $4000 and is longer than the engine: it reaches to $AE55.
+
+CAISSA_BASE = $4000
+WORK        = $a000
+TT          = $b000
+ZP          = $02                       ; $02 to $5A
+        !source "caissa.a"
+
+CHROUT  = $ffd2
+IRQ     = $0314
+
+        * = $0801
+        !word basic_end, 2026           ; 2026 SYS 2061
+        !byte $9e
+        !text "2061"
+        !byte 0
+basic_end:
+        !word 0
+
+        lda #$36                        ; BASIC out, KERNAL and I/O in
+        sta $01
+
+; ---- placing ----
+
+        ldx #where_end - where - 1
+-       lda where,x
+        sta $57,x                       ; $57 to $66: 16 bytes that nothing else uses now, an interrupt neither
+        dex
+        bpl -
+        ldx #$57
+        jsr place
+        cmp #0
+        bne failed                      ; these addresses are not possible
+
+; ---- a move in two seconds ----
+
+        jsr caissa_new_game
+        lda #32                         ; no limit but the clock
+        sta caissa_depth
+        lda #120                        ; jiffies
+        sta time
+        sei
+        lda IRQ
+        sta old_irq
+        lda IRQ+1
+        sta old_irq+1
+        lda #<interrupt
+        sta IRQ
+        lda #>interrupt
+        sta IRQ+1
+        cli
+        jsr caissa_go
+        sei
+        lda old_irq
+        sta IRQ
+        lda old_irq+1
+        sta IRQ+1
+        cli
+
+        jsr caissa_write_text
+        ldx #0
+-       lda caissa_text,x
+        beq ready
+        cmp #$40
+        bcc +
+        and #$5f
++       jsr CHROUT
+        inx
+        bne -                           ; always
+failed: lda #'?'
+        jsr CHROUT
+ready:  lda #$37                        ; for BASIC again
+        sta $01
+        rts
+
+; 60 times a second. When the time is up it repeats the order until the search has ended.
+interrupt:
+        lda time
+        beq +
+        dec time
+        bne ++
++       jsr caissa_move_now             ; does nothing if no search runs
+++      jmp (old_irq)
+
+time:   !byte 0
+old_irq:
+        !word 0
+
+place:  !binary "place.bin"             ; of no use any more when it has returned
+
+where:  !word CAISSA_BASE               ; the file lies there
+        !word CAISSA_BASE, WORK, TT
+        !byte ZP
+where_end:
+
+        !if * > CAISSA_BASE { !error "the program reaches the engine" }
+        * = CAISSA_BASE
+        !binary "caissa.rel"
