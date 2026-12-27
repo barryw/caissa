@@ -180,6 +180,8 @@ class SettledWithoutEntering:
     """Colossus that stops searching but never lists its move (not reproducible
     on demand with the real program)."""
 
+    line = "Best line(Score:Mtrl 0 Psnl 0)\ne2e4 e7e5 g1f3"
+
     def __init__(self):
         self.cycles = 0
 
@@ -188,10 +190,7 @@ class SettledWithoutEntering:
 
     def read_screen(self):
         positions = min(self.cycles // 1_000_000, 3)
-        return f"Positions=00000000{positions}"
-
-    def pondered_move(self, screen):
-        return "e2e4"
+        return f"Positions=00000000{positions}\n{self.line}"
 
     def poke(self, addr, values):
         pass
@@ -430,7 +429,7 @@ def test_the_stall_limits_grow_with_the_level(monkeypatch):
     assert long.budget > 2_000_000_000      # 680M were seen
     assert strongest.budget >= 4_000_000_000
     assert strongest.static == 18 * colossus.STATIC_CYCLES
-    monkeypatch.setattr(SettledWithoutEntering, "pondered_move", lambda *_: None)
+    monkeypatch.setattr(SettledWithoutEntering, "line", "")
     with pytest.raises(colossus.ColossusStall, match="no reply"):
         normal.reply()
     assert normal._col.cycles < colossus.BUDGET_CYCLES + 20_000_000

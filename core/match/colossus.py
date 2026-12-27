@@ -89,6 +89,13 @@ def parse_moves(screen: str) -> dict[int, str]:
     return moves
 
 
+def best_line_move(screen: str) -> str | None:
+    """The first move of the best line. A search that has settled without entering its move
+    still shows it there."""
+    found = re.search(r"Best line[^)]*\)\s*([a-h][1-8][a-h][1-8])", screen)
+    return found and found[1]
+
+
 class KeyedColossus(FastColossus):
     """Colossus with a keyboard. inject_move() types as a person does who watches the cursor:
     each key is held until it has been taken. While Colossus thinks it looks at the keyboard
@@ -292,7 +299,7 @@ class ColossusGame:
             if shown and shown[1] != positions:
                 positions, changed_at = shown[1], spent
             elif shown and int(positions) and spent - changed_at >= self.static:
-                best = self._col.pondered_move(screen)
+                best = best_line_move(screen)
                 if best and self.keys:
                     # Not a reply here: it is not on Colossus's board, so that cannot be compared,
                     # and Colossus may never make it (seen where it hangs, RESULTS.md).
