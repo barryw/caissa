@@ -24,6 +24,8 @@
 
 **The chess game.** `tests/test_chess.py` plays `examples/chess` as a person does: it types keys and reads the screen, and python-chess says after every move what has to be there. It runs in the simulator, with a clock and GETIN for a KERNAL, and is skipped without the SDK of llvm-mos; `tests/vice_chess.py` runs the same tests in VICE.
 
+**The release.** `tests/test_release.py` makes the archive in two directories, which must give the same bytes, and lets a small program play that is made from the unpacked archive alone.
+
 **The simulator.** `tests/test_nmos6502.py` tests the instructions and their cycles, `tests/vice_opcodes.py` compares them with VICE.
 
 **Matches.** `tests/test_match.py` and the tests of the opponents are about the tools that play the matches of [RESULTS.md](RESULTS.md), not about strength.

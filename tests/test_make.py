@@ -32,7 +32,8 @@ def test_make_alone_lists_the_targets():
 def test_a_missing_tool_is_named(target, variable, asked, tmp_path):
     for folder in ("src", "examples", "model"):
         shutil.copytree(ROOT / folder, tmp_path / folder)
-    shutil.copy2(ROOT / "Makefile", tmp_path)
+    for name in ("Makefile", "VERSION"):
+        shutil.copy2(ROOT / name, tmp_path)
     present = [f"{name}=true" for name in ("CC64", "PETCAT", "C1541", "X64SC") if name != variable]
     code, said = run("make", "-s", f"{variable}=/nowhere/tool", *present, target, cwd=tmp_path)
     assert code != 0 and "/nowhere/tool" in said and asked in said
@@ -42,7 +43,8 @@ def test_a_missing_tool_is_named(target, variable, asked, tmp_path):
 def test_a_target_alone_makes_its_directory(target, tmp_path):
     for folder in ("examples", "model", "tools"):
         shutil.copytree(ROOT / folder, tmp_path / folder)
-    shutil.copy2(ROOT / "Makefile", tmp_path)
+    for name in ("Makefile", "VERSION"):
+        shutil.copy2(ROOT / name, tmp_path)
     petcat = tmp_path / "petcat"                # makes its output, and so needs the directory
     petcat.write_text('#!/bin/sh\ncp "$6" "$4"\n')
     petcat.chmod(0o755)
@@ -55,7 +57,8 @@ def test_the_suites_of_sim6502_run_at_three_places_and_a_failure_is_one(tmp_path
     tree = tmp_path / "a tree"
     for folder in ("src", "model", "tools", "tests/sim6502"):
         shutil.copytree(ROOT / folder, tree / folder)
-    shutil.copy2(ROOT / "Makefile", tree)
+    for name in ("Makefile", "VERSION"):
+        shutil.copy2(ROOT / name, tree)
     runner = tmp_path / "runner"
     runner.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/given"\ngrep -q "label caissa_go=" "${{2%/*}}/host.sym" && test ! -e "{tmp_path}/fail"\n')
     runner.chmod(0o755)
@@ -87,7 +90,7 @@ def test_a_match_without_its_sides_says_how():
 @pytest.fixture
 def tree(tmp_path):
     """A small repository with the layout, clean."""
-    for name in ("Makefile", ".gitignore", "tools/lint.sh", "src/api.s", "tools/match/openings/openings_long.txt"):
+    for name in ("Makefile", "VERSION", ".gitignore", "tools/lint.sh", "src/api.s", "tools/match/openings/openings_long.txt"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, tmp_path / name)
     assert run("git", "init", "-q", cwd=tmp_path)[0] == 0
@@ -146,7 +149,8 @@ def test_a_test_that_hangs_ends_the_run_and_is_named(tmp_path):
     """In a directory with a space in its name, which every path in a recipe has to stand."""
     tree = tmp_path / "with a space"
     (tree / "tests").mkdir(parents=True)
-    shutil.copy2(ROOT / "Makefile", tree)
+    for name in ("Makefile", "VERSION"):
+        shutil.copy2(ROOT / name, tree)
     (tree / "tests/test_sleeps.py").write_text("import time\n\n\ndef test_that_sleeps():\n    time.sleep(60)\n")
     code, said = run("make", "-s", "-o", "all", "-o", "c-test", "TEST_LIMIT=2", "test-fast", cwd=tree)
     assert code != 0 and "Timeout (0:00:02)!" in said and "in test_that_sleeps" in said

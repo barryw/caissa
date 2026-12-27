@@ -12,7 +12,8 @@ def test_clean_removes_what_the_build_made_and_nothing_else(tmp_path):
     tree = tmp_path / "a tree"
     for folder in ("src", "examples", "model", "tests", "tools"):
         shutil.copytree(ROOT / folder, tree / folder, ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy2(ROOT / "Makefile", tree)
+    for name in ("Makefile", "VERSION", "LICENSE", "CHANGELOG.md"):
+        shutil.copy2(ROOT / name, tree)
 
     def files():
         return {str(p.relative_to(tree)) for p in tree.rglob("*") if p.is_file()}

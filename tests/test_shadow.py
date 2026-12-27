@@ -710,7 +710,7 @@ def test_a_region_over_its_limit_does_not_link(image, tmp_path):
     cases = [
         ("attack.s", ".space 14336", "code and fixed tables exceed 14336 bytes"),
         ("attack.s", '.section .eval,"a"\n.space 8193', "evaluation data exceeds 8192 bytes"),
-        ("game.s", ".space 1024", "the interface for a game exceeds 2048 bytes"),
+        ("game.s", ".space 1024", "the interface for a game exceeds 2045 bytes"),
         ("book.s", '.section .book,"a"\n.space 8', "the book exceeds 2048 bytes"),
         ("fen.s", "beq move_legal", "R_MOS_PCREL_8 out of range"),
         ("layout.inc", "zp one_more, 33", "zero page exceeds 96 bytes"),

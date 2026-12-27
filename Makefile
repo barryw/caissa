@@ -79,7 +79,9 @@ ROMS := 1
 STORAGE_MOVES := 448
 ASM := src
 IMAGE := build/6502
-CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK ROMS STORAGE_MOVES,--defsym=$(v)=$($(v)))
+VERSION := $(shell cat VERSION)
+CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK ROMS STORAGE_MOVES,--defsym=$(v)=$($(v))) \
+    $(join --defsym=VERSION_MAJOR= --defsym=VERSION_MINOR= --defsym=VERSION_PATCH=,$(subst ., ,$(VERSION)))
 CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen game book tables)
 
 .PHONY: image FORCE
@@ -120,8 +122,9 @@ $(IMAGE)/core.elf: $(CORE_OBJECTS) $(ASM)/link.ld
 	$(MOS)/ld.lld $(CORE_VARIABLES) -T $(ASM)/link.ld $(CORE_OBJECTS) -o $@
 
 # The symbols without -g: layout.inc defines its names in every object.
+# By address, then by name, the same in every language: the simulators say the first of the names of an address.
 $(IMAGE)/core.bin: $(IMAGE)/core.elf
-	$(MOS)/llvm-nm $< | sort -u > $(IMAGE)/core.sym
+	$(MOS)/llvm-nm $< | LC_ALL=C sort -u -k1,1 -k3,3 -k2,2 > $(IMAGE)/core.sym
 	$(MOS)/llvm-objcopy -O binary $< $@
 
 # The image as a file that can be placed at load time, by tools/place.py or in the C64 by place.bin: see tools/relocatable.py.
@@ -240,6 +243,20 @@ $(IMAGE)/chess-alone.prg: examples/chess/chess.c $(ASM)/include/caissa_core.h Ma
 $(IMAGE)/chess.prg: $(IMAGE)/chess-alone.prg $(IMAGE)/core.bin
 	{ cat $<; head -c $$(($(BASE) - 0x0801 + 2 - $$(wc -c < $<))) /dev/zero; cat $(IMAGE)/core.bin; } > $@.tmp && mv $@.tmp $@
 
+# What a release has, in build/release, as .tar.gz and .zip: see tools/release.py. The same bytes wherever the same tools make it.
+# The engine with the book is built beside; with it the table has no room under the BASIC ROM and lies at $$C000.
+RELEASE := build/release
+.PHONY: version release
+version: image  ## the version, the commit and the hash of the engine's image
+	@echo "Caissa $(VERSION)"
+	@echo "commit $$(git describe --always --dirty --exclude='*' --abbrev=40 2>/dev/null || echo unknown)"
+	@$(PY) -c 'import hashlib, sys; print("image ", hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' $(IMAGE)/core.bin
+release:        ## the archives for a release, build/release/caissa-VERSION.tar.gz and .zip; with a disk if c1541 is there
+	$(MAKE) image relocatable headers game BOOK=0
+	$(MAKE) image relocatable BOOK=1 TT=0xC000 IMAGE=$(RELEASE)/book
+	$(PY) tools/release.py $(IMAGE) $(RELEASE)/book $(RELEASE) "$(C1541)"
+	rm -rf "$(RELEASE)/book"
+
 # shadow is for an image with TT_KB=4; its table is the model's, so the other sizes have their own.
 SHADOWS := build/6502/shadow build/6502/shadow-tt0 build/6502/shadow-tt2
 build/6502/shadow-tt0: TABLE := $(SIZE_tt0)
@@ -354,7 +371,7 @@ core-speed: has-python all      ## how many positions the engine searches in the
 # built to count, and nothing of the usual build is touched. EXACT=1 counts test-exact as well. The floor and the reasons for
 # what never runs are in tests/coverage.json.
 COVERAGE := build/coverage
-COVERED := src model tests tools examples docs Makefile README.md .gitignore .woodpecker.yml
+COVERED := src model tests tools examples docs Makefile VERSION LICENSE CHANGELOG.md README.md .gitignore .woodpecker.yml
 .PHONY: coverage
 coverage: has-python            ## how much of the engine, the model and the tools the tests run; as long as `test` and more
 	@$(PY) -c 'import coverage' && test -x "$(MOS)/llvm-dwarfdump" || { echo "needs coverage in $(PY), and llvm-dwarfdump in MOS=" >&2; exit 1; }
@@ -410,10 +427,11 @@ match: has-python all   ## a match, ARGS="SIDE SIDE --openings FILE --count N --
 	@test -n '$(ARGS)' || { echo 'make match $(HOW_TO_MATCH)' >&2; exit 1; }
 	$(PY) tools/match/run_match.py $(ARGS)
 
-# By name, never a pattern, and no directory but the caches of Python and the links of caissa.rel: matches, training data and images made with IMAGE= are in build/ too.
+# By name, never a pattern, and no directory but the caches of Python, the links of caissa.rel and the engine with the book of a release: matches, training data and images made with IMAGE= are in build/ too.
 .PHONY: clean
 clean:          ## removes what the build made, by name: matches and data in build/ stay
-	rm -rf build/pycache build/pytest $(COVERAGE) "$(IMAGE)/links"
+	rm -rf build/pycache build/pytest $(COVERAGE) "$(IMAGE)/links" "$(RELEASE)/book"
+	rm -f $(RELEASE)/caissa-$(VERSION).tar.gz $(RELEASE)/caissa-$(VERSION).zip
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/curve.dylib
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i

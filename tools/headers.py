@@ -20,7 +20,7 @@ def names(header):
     entries = False
     for line in header.splitlines():
         if line.startswith("/*"):
-            entries = line.startswith("/* Entries")
+            entries = line.startswith(("/* Entries", "/* Places"))
         if found := re.match(rf"#define (CAISSA_\w+) +{NUMBER}\b", line) or re.match(rf"    (CAISSA_\w+) = {NUMBER}\b", line):
             name, value = found[1], int(found[2], 0)
             if name != "CAISSA_BASE":
