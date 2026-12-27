@@ -39,6 +39,17 @@ def test_a_missing_tool_is_named(target, variable, asked, tmp_path):
     assert code != 0 and "/nowhere/tool" in said and asked in said
 
 
+@pytest.mark.parametrize("program", ["chess-alone.prg", "example.prg"])
+@pytest.mark.parametrize("place, fits", [
+    (("TT=0xC000",), False), (("WORK=0xC000", "TT=0x8000"), False), (("TT=0xC000", "TT_KB=2"), False),
+    (("TT=0xC000", "TT_KB=0"), True), (("WORK=0x9000", "TT=0x8000"), True)])
+def test_a_program_in_c_whose_stack_the_engine_would_use_is_not_built(tmp_path, program, place, fits):
+    code, said = run("make", "-s", f"{tmp_path}/{program}", f"IMAGE={tmp_path}", *place)
+    if "is part of the llvm-mos SDK" in said:
+        pytest.skip(said.strip())
+    assert (code == 0) == fits and ("has its stack there" in said) != fits, said
+
+
 @pytest.mark.parametrize("target", ["build/6502/basic.prg", "build/6502/core_sim"])
 def test_a_target_alone_makes_its_directory(target, tmp_path):
     for folder in ("examples", "model", "tools"):
