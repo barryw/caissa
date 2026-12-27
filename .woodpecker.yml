@@ -31,8 +31,14 @@ steps:
       # The delivered image. Who changes the engine on purpose changes this line too.
       IMAGE_SHA256: 9e8d888f75317dd26f3d53a7571e8d6b64bc7cc1bd07efd53f7a8f9aebb9b3a8
     commands:
-      - make -j4 all PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+      - make -j4 all sim6502-suites PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
       - echo "$IMAGE_SHA256  build/6502/core.bin" | sha256sum -c
+
+  # What `make test-sim6502` runs, in the same image. sim6502 has no limit of time for a routine that does not come back.
+  - name: sim6502
+    image: ghcr.io/barryw/sim6502:v5.0.1@sha256:08a9a9a97261aff4a75bf3bea719506a8b37887a891ce7fe2e97070b3fef9ea9
+    commands:
+      - for place in usual low apart; do timeout 120 dotnet /app/Sim6502TestRunner.dll -s build/sim6502/$place/caissa.6502 || exit 1; done
 
   - name: test
     image: *image

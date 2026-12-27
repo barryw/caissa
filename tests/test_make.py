@@ -50,6 +50,35 @@ def test_a_target_alone_makes_its_directory(target, tmp_path):
     assert code == 0 and (tmp_path / target).exists(), said
 
 
+def test_the_suites_of_sim6502_run_at_three_places_and_a_failure_is_one(tmp_path):
+    """With a program in its place that writes down what it is given. The real one is not needed for make test."""
+    tree = tmp_path / "a tree"
+    for folder in ("src", "model", "tools", "tests/sim6502"):
+        shutil.copytree(ROOT / folder, tree / folder)
+    shutil.copy2(ROOT / "Makefile", tree)
+    runner = tmp_path / "runner"
+    runner.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/given"\ngrep -q "label caissa_go=" "${{2%/*}}/host.sym" && test ! -e "{tmp_path}/fail"\n')
+    runner.chmod(0o755)
+    code, said = run("make", f"SIM6502={runner}", "test-sim6502", cwd=tree)
+    given = (tmp_path / "given").read_text().splitlines()
+    assert code == 0, said
+    assert given == [f"-s build/sim6502/{place}/caissa.6502" for place in ("usual", "low", "apart")]
+    images = {(tree / f"build/sim6502/{place}/core.bin").read_bytes()[0x27:0x2D] for place in ("usual", "low", "apart")}
+    assert images == {bytes([0, 0x80, 0, 0x90, 16, 0x02]), bytes([0, 0x70, 0, 0x80, 16, 0x02]), bytes([0, 0xC0, 0, 0x10, 16, 0x78])}
+    write(tmp_path / "fail")
+    assert run("make", f"SIM6502={runner}", "test-sim6502", cwd=tree)[0] != 0
+    # Neither it nor docker: a make that finds nothing but what stands in /usr/bin and /bin.
+    code, said = run("make", "SIM6502=", "PATH=/nowhere", "SHELL=/bin/sh", "-o", "sim6502-suites", "run-suite-usual", cwd=tree)
+    assert code != 0 and "sim6502 is missing" in said and "docker" in said
+
+
+def test_the_pipeline_runs_what_make_runs():
+    """The step has no make, so it says the image and the places again."""
+    makefile, pipeline = (ROOT / "Makefile").read_text(), (ROOT / ".woodpecker.yml").read_text()
+    assert re.search(r"^SIM6502_IMAGE := (\S+)", makefile, re.M)[1] in pipeline
+    assert f"for place in {re.search('^SUITE_PLACES := (.*)', makefile, re.M)[1]};" in pipeline
+
+
 def test_a_match_without_its_sides_says_how():
     code, said = run("make", "-s", "match")
     assert code != 0 and "ARGS=" in said and "--openings" in said

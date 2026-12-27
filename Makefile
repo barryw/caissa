@@ -14,6 +14,7 @@
 #   their SHA-1, see tools/match/chesscard.py). Without it the tests that play it are skipped.
 # - acme, ca65 and KickAssembler (KICKASS=/path/to/KickAss.jar, and java): without one of them its include file is only
 #   compared, not assembled.
+# - sim6502, the test tool of tests/sim6502, or docker for it: only `make test-sim6502` asks for it.
 # - Stockfish, to make openings (tools/match/make_openings.py) and for matches against `stockfish:ELO`;
 #   without it one test is skipped.
 PY ?= python3
@@ -35,7 +36,7 @@ NEED = @command -v $(1) >/dev/null || { echo "$(1) is missing: $(2)" >&2; exit 1
 .PHONY: help
 help:           ## this list
 	@echo "make TARGET, more in the Makefile and docs/EMBEDDING.md:"
-	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  %-11s %s\n", $$1, $$2 }' Makefile
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  %-14s %s\n", $$1, $$2 }' Makefile
 
 FC := build/fastcolossus
 # _DEFAULT_SOURCE: with c99 alone the C library of Linux hides getline and strdup.
@@ -155,6 +156,38 @@ headers: $(IMAGE)/caissa.a      ## the interface for ACME, KickAssembler and ca6
 $(IMAGE)/caissa.a: $(ASM)/include/caissa_core.h tools/headers.py
 	@mkdir -p $(@D)
 	$(PY) tools/headers.py $< $(@D)
+
+# The suites of tests/sim6502, for sim6502 (https://github.com/barryw/sim6502), the engine placed by tools/place.py where
+# PLACE_... says: BASE WORK TT ZP. build/sim6502/PLACE has all that a run needs.
+SUITE_PLACES := usual low apart
+PLACE_usual := 0x2000 0x8000 0x9000 0x02
+PLACE_low := 0x1000 0x7000 0x8000 0x02
+PLACE_apart := 0x3000 0xC000 0x1000 0x78
+SUITE_FILES := core.bin host.bin host.sym caissa.6502
+SUITES := $(foreach place,$(SUITE_PLACES),$(SUITE_FILES:%=build/sim6502/$(place)/%))
+HOST_VARIABLES = $(join --defsym=CAISSA_BASE= --defsym=WORK= --defsym=TT= --defsym=ZP=,$(PLACE_$*))
+
+build/sim6502/%/core.bin: $(IMAGE)/caissa.rel tools/place.py Makefile
+	@mkdir -p $(@D)
+	$(PY) tools/place.py $< $@ $(PLACE_$*)
+build/sim6502/caissa.i: $(IMAGE)/caissa.a
+	@mkdir -p $(@D)
+	sed 's/\$$/0x/g' $(IMAGE)/caissa.inc > $@
+build/sim6502/%/host.o: ASM := build/sim6502
+build/sim6502/%/host.o: CORE_VARIABLES = $(HOST_VARIABLES)
+build/sim6502/%/host.o: tests/sim6502/host.s build/sim6502/caissa.i Makefile
+	@mkdir -p $(@D)
+	$(ASSEMBLE)
+build/sim6502/%/host.elf: build/sim6502/%/host.o
+	$(MOS)/ld.lld --image-base=0 -Ttext=0x0800 -e 0 $< -o $@
+build/sim6502/%/host.bin: build/sim6502/%/host.elf
+	$(MOS)/llvm-objcopy -O binary $< $@
+# The symbols as KickAssembler writes them, which is how sim6502 reads them.
+build/sim6502/%/host.sym: build/sim6502/%/host.elf
+	$(MOS)/llvm-nm $< | awk '{ print ".label " $$3 "=$$" $$1 }' > $@
+build/sim6502/%/caissa.6502: tests/sim6502/caissa.6502
+	@mkdir -p $(@D)
+	cp $< $@
 
 # The example hosts of examples/ and a disk with them and the core, for the default addresses. Needed: mos-c64-clang
 # of the llvm-mos SDK (CC64=), and petcat and c1541 of VICE. LOAD"EXAMPLE",8 or LOAD"BASIC",8, then RUN.
@@ -310,6 +343,19 @@ test-san: $(C_TESTS:$(B)/%=run-san_%)   ## the tests in C with the sanitizers of
 run-%: $(B)/%
 	@$<
 
+# With sim6502 of SIM6502= (a command, with its arguments if it needs some) or the PATH, else in docker. It has no limit of
+# time: a core that does not come back runs on.
+SIM6502 ?= $(shell command -v sim6502 2>/dev/null)
+SIM6502_IMAGE := ghcr.io/barryw/sim6502:v5.0.1@sha256:08a9a9a97261aff4a75bf3bea719506a8b37887a891ce7fe2e97070b3fef9ea9
+IN_DOCKER = docker run --rm -v "$(CURDIR)/build/sim6502:/suites:ro" $(SIM6502_IMAGE) -s /suites/$*/caissa.6502
+.PHONY: sim6502-suites test-sim6502
+sim6502-suites: $(SUITES)       ## what test-sim6502 runs, in build/sim6502
+test-sim6502: $(SUITE_PLACES:%=run-suite-%)     ## what a host sees, run by sim6502, the engine at three places in memory
+$(SUITE_PLACES:%=run-suite-%): run-suite-%: sim6502-suites
+	@test -n '$(SIM6502)' || command -v docker >/dev/null || { echo "sim6502 is missing: SIM6502= is its command, or have" \
+	    "it in the PATH, from https://github.com/barryw/sim6502/releases; or docker, which gets its image" >&2; exit 1; }
+	$(if $(SIM6502),$(SIM6502) -s build/sim6502/$*/caissa.6502,$(IN_DOCKER))
+
 .PHONY: lint match
 lint:           ## is every tracked file in its place, and none of them an output?
 	@MAKE=$(MAKE) tools/lint.sh
@@ -325,6 +371,7 @@ clean:          ## removes what the build made, by name: matches and data in bui
 	rm -rf build/pycache build/pytest "$(IMAGE)/links"
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/curve.dylib
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
+	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i
 	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) build/6502/search_for_shadow.c $(addprefix $(IMAGE)/,variables \
 	    gen_tables tables.s constants.inc core.elf core.bin core.sym core.prg caissa.rel place.o place.bin fits.ld example.prg example.prg.elf \
 	    basic.prg hosts.d64 caissa.a caissa.asm caissa.inc)
