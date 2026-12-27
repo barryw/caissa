@@ -18,6 +18,16 @@ variables:
   - &assemblers apt-get -qq update && apt-get -qq install -y --no-install-recommends acme cc65 >/dev/null
 
 steps:
+  # The title becomes the commit on main, and from these cog.toml makes the next version.
+  - name: title
+    image: *image
+    when:
+      - event: pull_request
+    commands:
+      - |
+        printf '%s\n' "$CI_COMMIT_MESSAGE" | head -n 1 | grep -E '^(feat|fix|perf|docs|test|ci|build|chore|refactor|style|revert)(\([^()]+\))?!?: .' ||
+          { echo "the title has to be like 'fix: what it mends', see docs/TESTING.md"; exit 1; }
+
   - name: tools
     image: *image
     environment:
@@ -95,6 +105,6 @@ steps:
         from_secret: github_token
     commands:
       - apt-get -qq update && apt-get -qq install -y --no-install-recommends gh >/dev/null
-      - awk -v head="## [$(cat VERSION)]" 'index($0, "## [") == 1 { on = index($0, head) == 1; next } on' CHANGELOG.md > build/release-notes.md
+      - awk -v version="$(cat VERSION)" '/^## / { name = $2; gsub(/[][v]/, "", name); on = name == version; next } /^- - -$/ { next } on' CHANGELOG.md > build/release-notes.md
       - test -s build/release-notes.md
       - gh release create "$CI_COMMIT_TAG" build/release/caissa-*.tar.gz build/release/caissa-*.zip --verify-tag --title "Caïssa $(cat VERSION)" --notes-file build/release-notes.md

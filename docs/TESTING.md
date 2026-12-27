@@ -69,3 +69,15 @@ sim6502 has no interrupts, so these stay with our own simulator, in `tests/test_
 - a reason there is for one that does run, or goes both ways.
 
 The simulator of all other targets is compiled without any of this, so it is not slowed.
+
+## A release
+
+The version comes from the titles of the pull requests since the last tag, by [Conventional Commits](https://www.conventionalcommits.org); the pipeline refuses another title. `fix:` and `perf:` make a patch, `feat:` a minor version, and `!` before the colon, or `BREAKING CHANGE:` in the text, a major one. `docs:`, `test:`, `ci:`, `build:`, `chore:`, `refactor:` and `style:` make none.
+
+```sh
+cog bump --auto --dry-run
+make bump
+git push --follow-tags
+```
+
+`make bump` needs [cog](https://docs.cocogitto.io) and runs on main only. `tools/set_version.py` writes the version, which is in the engine too, and the new hash of the engine; then the tests of the documents and the release run, and cog writes CHANGELOG.md, commits and tags. The tag makes the pipeline publish.

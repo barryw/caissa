@@ -5,14 +5,14 @@ cd "$(dirname "$0")/.." || exit 2
 git rev-parse --git-dir >/dev/null || exit 2
 failed=0
 
-LAYOUT='^(README\.md|LICENSE|CHANGELOG\.md|VERSION|Makefile|\.woodpecker\.yml|\.gitignore)$
+LAYOUT='^(README\.md|LICENSE|CHANGELOG\.md|VERSION|Makefile|cog\.toml|\.woodpecker\.yml|\.gitignore)$
 ^src/[^/]+\.(s|inc|ld|c|bin)$
 ^src/include/[^/]+\.h$
 ^(model|tools/sim)/[^/]+\.[ch]$
 ^examples/([^/]+\.(c|bas|a|asm|s)|chess/[^/]+\.c)$
 ^tests/[^/]+\.(py|c|h|txt|json)$
 ^tests/sim6502/[^/]+$
-^tools/(lint\.sh|place\.(py|s)|headers\.py|coverage_report\.py|release\.py|relocatable\.py|(match|train)/[^/]+\.(py|c|h))$
+^tools/(lint\.sh|place\.(py|s)|headers\.py|coverage_report\.py|release\.py|set_version\.py|relocatable\.py|(match|train)/[^/]+\.(py|c|h))$
 ^tools/match/openings/[^/]+\.txt$
 ^docs/([^/]+\.md|chess\.png|(header|strength|badge-[a-z]+)\.svg)$'
 

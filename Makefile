@@ -251,12 +251,15 @@ $(IMAGE)/chess.prg: $(IMAGE)/chess-alone.prg $(IMAGE)/core.bin
 # What a release has, in build/release, as .tar.gz and .zip: see tools/release.py. The same bytes wherever the same tools make it.
 # The engine with the book is built beside; with it the table has no room under the BASIC ROM and lies at $$C000.
 RELEASE := build/release
-.PHONY: version release
+.PHONY: version release bump
 version:        ## the version, the commit and the hash of the engine's image
 	@$(MAKE) -s image
 	@echo "Caissa $(VERSION)"
 	@echo "commit $$(git describe --always --dirty --exclude='*' --abbrev=40 2>/dev/null || echo unknown)"
 	@$(PY) -c 'import hashlib, sys; print("image ", hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' $(IMAGE)/core.bin
+bump:           ## the next version from the commits, committed and tagged, on main; `git push --follow-tags` publishes it
+	@command -v cog >/dev/null || { echo "cog is not here: https://docs.cocogitto.io" >&2; exit 1; }
+	cog bump --auto --annotated "Caïssa {{version}}"
 release:        ## the archives for a release, build/release/caissa-VERSION.tar.gz and .zip
 	$(MAKE) image relocatable headers game $(IMAGE)/core.prg BOOK=0
 	$(MAKE) image relocatable $(RELEASE)/book/core.prg BOOK=1 TT=0xC000 IMAGE=$(RELEASE)/book

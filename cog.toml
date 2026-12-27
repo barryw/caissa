@@ -1,0 +1,15 @@
+# The next version from the commits since the last tag: `make bump`, on main. See "A release" in docs/TESTING.md.
+from_latest_tag = true
+tag_prefix = "v"
+branch_whitelist = ["main"]
+pre_bump_hooks = [
+    "python3 tools/set_version.py {{version}}",
+    # cog writes CHANGELOG.md after this, so the test that looks into it has to wait for the pipeline.
+    "python3 -m pytest -q -o cache_dir=build/pytest tests/test_docs.py tests/test_release.py --deselect tests/test_release.py::test_the_version_is_the_same_everywhere",
+]
+
+[changelog]
+path = "CHANGELOG.md"
+
+[commit_types]
+perf = { changelog_title = "Performance", bump_patch = true }
