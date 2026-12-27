@@ -479,6 +479,17 @@ def test_move_now_in_the_first_moments_of_go(library, program):
     assert searches
 
 
+def test_an_old_order_is_not_for_the_next_search(play):
+    play.type(F4)                                       # two people: no search runs
+    play.quiet()
+    play["now"] = 1
+    play.library.run(0, 100_000)
+    assert play["now"]                                  # nobody has taken it
+    play.type(F2)
+    play.library.run(0, 3_000_000)
+    assert play.word("caissa_number") == 0 and play["caissa_depth_done"] and not play["now"]
+
+
 def test_a_clock_falls_at_any_moment(library, program):
     """Also between the end of the search and the event turn. The side that thought has lost."""
     numbers = []

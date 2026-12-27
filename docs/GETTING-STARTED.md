@@ -18,7 +18,7 @@ Unpack `caissa-VERSION.tar.gz` or `.zip`, and open a shell in the directory that
 | `build/6502/core.prg` | the same with a load address, for `LOAD"CORE",8,1` |
 | `build/6502/caissa.a`, `caissa.asm`, `caissa.inc` | the names of its interface for ACME, KickAssembler and ca65 |
 | `src/include/caissa_core.h` | the same for C. The other three are made from it |
-| `build/6502/caissa.d64` | a disk with `CHESS`, a game to play, `CORE`, and `CAISSA.REL` and `PLACE` for [another place in memory](INTEGRATION.md#at-other-addresses). `CORE BOOK` and `CAISSA.REL BOOK` have the opening book |
+| `caissa.d64` | a disk with `CHESS`, a game to play, `CORE`, and `CAISSA.REL` and `PLACE` for [another place in memory](INTEGRATION.md#at-other-addresses). `CORE BOOK` and `CAISSA.REL BOOK` have the opening book |
 | `build/6502-with-book/` | the engine with the opening book. The table of its `core.bin` is at `$C000` |
 | `build/6502/caissa.rel`, `place.bin`, `tools/place.py` | the engine for other addresses, and the two tools that put it there |
 | `examples/` | the programs that these pages take their code from |
@@ -125,7 +125,7 @@ which is the move of a pawn from e2 to e4, and BASIC is back. (The option with `
 <!-- archive mos-c64-clang c1541 x64sc -->
 ```sh
 mos-c64-clang -Os -mlto-zp=0 -Isrc/include examples/first.c -l:save-basic.o -lexit-custom -o first.prg
-cp build/6502/caissa.d64 first.d64
+cp caissa.d64 first.d64
 c1541 first.d64 -write first.prg first
 x64sc -autostart first.d64:first
 ```
@@ -173,7 +173,7 @@ Your program has to end below `CAISSA_BASE`. The compiler does not look at that:
 <!-- archive petcat c1541 x64sc -->
 ```sh
 petcat -w2 -o basic.prg -- examples/example.bas
-cp build/6502/caissa.d64 basic.d64
+cp caissa.d64 basic.d64
 c1541 basic.d64 -write basic.prg basic
 x64sc -autostart basic.d64:basic
 ```
