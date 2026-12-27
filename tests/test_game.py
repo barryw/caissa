@@ -1375,7 +1375,7 @@ import headers  # noqa: E402
 
 HEADER = ROOT / "src/include/caissa_core.h"
 # Where the header has another name than layout.inc, or than the table in game.s.
-LAYOUT = {"USE_BOOK": None, "ROOK": None, "BISHOP": None, "KNIGHT": None, "CHECK": "CHECKED", "P": "PAWN", "N": "KNIGHT",
+LAYOUT = {"USE_BOOK": None, "MATE": None, "ROOK": None, "BISHOP": None, "KNIGHT": None, "CHECK": "CHECKED", "P": "PAWN", "N": "KNIGHT",
           "B": "BISHOP", "R": "ROOK", "Q": "QUEEN", "K": "KING", "WHY_DEPTH": "DEPTH_REACHED", "WHY_NODES": "NODES_SEARCHED",
           "WHY_TIME": "TIME_UP", "WHY_MOVE_NOW": "MOVE_NOW", "WHY_BOOK": "FROM_BOOK", "WHY_CANCEL": "CANCELLED",
           "EVENT_MOVE": "MOVED", "EVENT_UNMOVE": "UNMOVED", "EVENT_POSITION": "POSITION_SET", "init": "init", "make": "make_move",

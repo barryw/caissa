@@ -46,6 +46,11 @@
 #define CAISSA_SEARCH    0x15
 #define CAISSA_STOP      0x18
 
+/* The address of an entry as text, for assembly in C: __asm__("jsr " CAISSA_ASM(CAISSA_CANCEL)). */
+#define CAISSA_ASM(entry) CAISSA_TEXT(CAISSA_BASE) "+" CAISSA_TEXT(entry)
+#define CAISSA_TEXT(name) CAISSA_TEXT_OF(name)
+#define CAISSA_TEXT_OF(text) #text
+
 /* The answer of a call: status. */
 enum {
     CAISSA_DONE = 0,
@@ -98,7 +103,12 @@ enum {
     CAISSA_DRAWN = 3
 };
 
-/* why the search ended. */
+/* score: CAISSA_MATE - n if the side to move mates in n half-moves, n - CAISSA_MATE if it is mated. Everything over 20000
+ * or under -20000 is a mate: no evaluation goes beyond 10000. */
+#define CAISSA_MATE 30000
+
+/* why the search ended. After CAISSA_WHY_CANCEL best, score and the rest are what it had found by then, as after any
+ * other end. */
 enum {
     CAISSA_WHY_DEPTH = 1,
     CAISSA_WHY_NODES = 2,
@@ -118,7 +128,7 @@ enum {
     CAISSA_K = 6,
     CAISSA_BLACK = 8                /* side, too */
 };
-#define CAISSA_NONE 0xFF            /* taken_at, rook_from */
+#define CAISSA_NONE 0xFF            /* taken_at, rook_from, rook_to */
 
 #define CAISSA_USE_BOOK 1           /* flags */
 #define CAISSA_NO_TICK  2           /*   no TICK and no INFO; callback is the host's */
@@ -164,12 +174,13 @@ struct caissa_params {
     uint8_t piece;                  /* the move of an event: what moves, */
     uint8_t taken;                  /*   what it captures, */
     uint8_t taken_at;               /*   where, */
-    uint8_t rook_from;              /*   and the rook's way in castling */
+    uint8_t rook_from;              /*   and the rook's way in castling, else CAISSA_NONE twice */
     uint8_t rook_to;
     uint8_t from;                   /* the host writes these three for play, and from alone for targets */
     uint8_t to;
     uint8_t promotion;
-    uint16_t number;                /* of half-moves played since the position was set up */
+    uint16_t number;                /* of half-moves played since the position was set up; in
+                                     *   UNMOVE without the one taken back */
     uint32_t check;                 /* another one for another position */
     char text[8];                   /* ASCII, ends with a 0 */
 };
@@ -298,7 +309,10 @@ static inline uint8_t caissa_read_text(void) { return caissa_command(CAISSA_READ
 /* Only when no command runs any more, though one has not returned: the program was broken off. See EMBEDDING.md. */
 static inline uint8_t caissa_reset(void) { return caissa_command(CAISSA_RESET); }
 
-/* CAISSA_MOVE_NOW and CAISSA_CANCEL are for the hook and interrupts, in assembly. */
+/* They end the search that runs: for C in the events of the hook but the tick. That and an interrupt are in assembly, and
+ * have the address from CAISSA_ASM. */
+static inline uint8_t caissa_move_now(void) { return caissa_command(CAISSA_MOVE_NOW); }
+static inline uint8_t caissa_cancel(void) { return caissa_command(CAISSA_CANCEL); }
 
 /* ---- the bare core ---- */
 
