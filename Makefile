@@ -380,7 +380,7 @@ core-speed: has-python all      ## how many positions the engine searches in the
 # built to count, and nothing of the usual build is touched. EXACT=1 counts test-exact as well. The floor and the reasons for
 # what never runs are in tests/coverage.json.
 COVERAGE := build/coverage
-COVERED := src model tests tools examples docs Makefile VERSION LICENSE CHANGELOG.md README.md .gitignore .woodpecker.yml
+COVERED := src model tests tools examples docs Makefile VERSION LICENSE CHANGELOG.md README.md .gitignore .woodpecker.yml cog.toml
 .PHONY: coverage
 coverage: has-python            ## how much of the engine, the model and the tools the tests run; as long as `test` and more
 	@$(PY) -c 'import coverage' && test -x "$(MOS)/llvm-dwarfdump" || { echo "needs coverage in $(PY), and llvm-dwarfdump in MOS=" >&2; exit 1; }
