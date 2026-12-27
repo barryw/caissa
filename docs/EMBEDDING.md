@@ -77,7 +77,7 @@ Your program calls **commands**, and the core calls one routine of yours, the **
 | 2 | thinking | a search begins |
 | 4 | info | the best move or the depth is another one: `from`, `to`, `promotion`, `score`, `depth_done`, `nodes_done` |
 | 6 | bestmove | the search of `go` has ended: the same, and `why` |
-| 8 | hint | that of `hint` has ended: the same |
+| 8 | hint | that of `hint` has ended: the same. After `cancel` both say the best found by then |
 | 10 | move | a move has been played, by whomever: `from`, `to`, `promotion`, `piece`, `taken`, `taken_at`, `rook_from`, `rook_to`, and `text`, the move as in `Nbxd2+` or `O-O` |
 | 12 | unmove | a move has been taken back: the same without `text` |
 | 14 | position | another position: draw all 64 squares |
@@ -164,6 +164,9 @@ def main():
 - **`move_now` and `cancel`** may come from an interrupt at any moment, and change A and flags only. When no search runs they answer 9 and nothing is kept, so nobody has to clean up. In the first 150 cycles of `go` they are too early for that search and answer 9, too. So keep the wish yourself and repeat the call in each interrupt, as `now` and `wish` above, until it answers 0; and drop an old `now` before the next `go`.
 - **How soon `move_now` is obeyed**: from the order to bestmove at most 50,261 cycles in 9,600 tries at any moment in positions from games, 64,383 with the opening book in use. Before a first legal move is known it depends on the position: 340,144 cycles is the most found, a third of a second, in positions made to be slow. The move is always a legal one.
 - **`hint`** leaves the game, its log, the repetition and the limits as they were. What it has thought stays in the table and helps the next search.
+- **During `back`** the answer of a tick means nothing: taking back always goes to its end. `move_now` and `cancel` answer 9 then.
+- **To undo a resignation**, and also `draw` or `flag`: `back` takes the last move back as well, and leaves it in `from`, `to` and `promotion`, so call `play` with them as they are. If no move has been played, `back` answers 3, and only a new game goes on.
+- **`text`** needs small letters on the screen: `bxc3` is a move of a pawn, `Bxc3` one of a bishop. With capitals only, as the C64 begins, show what `write_text` makes, `E2E4`; it is right in capitals too.
 - **`promotion`** is 2 knight, 3 bishop, 4 rook, 5 queen. With 0 `play` answers 7 if the move needs one. It is ignored in a move that is no promotion.
 - **After gameover** only a new game or `back` goes on; the rest answers 6. The draws by repetition, by fifty moves and for want of material end the game here at once, without a claim.
 - An illegal move answers 2. After a bad position, 1, there is none until the next new game.
@@ -176,19 +179,50 @@ def main():
 
 **Two machines**: `from`, `to`, `promotion`, `number` and `check`, 9 bytes in one piece from place 47 on, tell another machine of a move; send them in the event move. Put the first three into the other core's block and call `play`: it judges them like any move, and nothing changes if it refuses. Then `number`, the half-moves played, and `check` have to be the same on both sides. `check` depends on the position alone, that is pieces, side to move, castling and a possible en passant capture, and is the same at every address and in every build of this version. It is no protection against somebody who wants to cheat. If the line was lost, `log` has the whole game: `new_game`, and then `play` each of its [moves](#the-parameter-block); `promotion` = 5 does no harm where it is none.
 
-**In C** the hook is two instructions of assembly, for the tick, and a function for all else:
+**In C** all events but the tick can go to a function, for the zero page is yours in them. The tick is in assembly. This one, of `examples/chess/chess.c`, looks at the keys and at the clock of the KERNAL, 60 a second:
 
 ```c
+__attribute__((used)) volatile uint8_t wish;            /* the key that ended the search */
+__attribute__((used)) volatile uint16_t began, limit;   /* of this search */
+
 __attribute__((used)) void heard(uint8_t event)
 {
     if (event == CAISSA_EVENT_MOVE) show_move(CAISSA->from, CAISSA->to);
 }
 void hook(void);
-__asm__(".text\nhook:\n        tax\n        bne heard_it\n        rts\nheard_it:\n        jmp heard\n");
-...
-CAISSA->hook = hook;
-caissa_new_game();
+__asm__(
+    "        .text\n"
+    "hook:   tax\n"
+    "        beq tick\n"
+    "        jmp heard\n"
+    "tick:   lda 0xC6\n"                       /* how many keys wait */
+    "        beq 1f\n"
+    "        jsr 0xFFE4\n"                     /* GETIN: the first of them. For it the KERNAL needs nothing from $02 to $8F */
+    "        cmp #0x20\n"
+    "        beq 2f\n"
+    "        cmp #0x86\n"
+    "        bcc 1f\n"
+    "        cmp #0x8C\n"
+    "        bcs 1f\n"
+    "        sta wish\n"
+    "        jmp " CAISSA_ASM(CAISSA_CANCEL) "\n"      /* answers 0 */
+    "1:      ldy 0xA1\n"                       /* the KERNAL's clock, which may go on between two reads */
+    "        lda 0xA2\n"
+    "        cpy 0xA1\n"
+    "        bne 1b\n"
+    "        sec\n"
+    "        sbc began\n"
+    "        tax\n"
+    "        tya\n"
+    "        sbc began+1\n"
+    "        cpx limit\n"
+    "        sbc limit+1\n"
+    "        lda #0\n"
+    "        rol\n"                            /* 1 if the limit is reached */
+    "2:      rts\n");
 ```
+
+SPACE and the end of the time answer something else than 0, so the move is played. One of the function keys F2 to F7, for the KERNAL `$86` to `$8B`, is noted and `cancel` called, whose answer, 0, is also that of the tick; the loop of the program obeys the key when `go` has returned. All other keys are dropped: a person types the next move too early, and its letters and digits must not be commands. `CAISSA->hook = hook` and `caissa_new_game()` begin; before each `go` the program sets `began` and `limit`. Build it so that the variables stay out of the zero page, with llvm-mos `-mlto-zp=0`.
 
 What it costs: `play` at most 122,639 cycles, 69,160 in positions from games. `go` takes 53,700 more than the bare `search`, for the move and the state after it. The ticks make a search 8.5% slower.
 
@@ -265,11 +299,11 @@ A game is: `init`; then for each half-move `make` with the move of the player, o
 | 43 | `taken` | 1 | core | the piece that it captures, or 0 |
 | 44 | `taken_at` | 1 | core | and its square, which is not `to` in an en passant capture; or `$FF` |
 | 45 | `rook_from` | 1 | core | the way of the rook in castling; or `$FF` |
-| 46 | `rook_to` | 1 | core | |
+| 46 | `rook_to` | 1 | core | the same; or `$FF` |
 | 47 | `from` | 1 | both | the move of a command or an event |
 | 48 | `to` | 1 | both | |
 | 49 | `promotion` | 1 | both | 2 to 5, a piece without its colour; or 0 |
-| 50 | `number` | 2 | core | half-moves played since the position was set up |
+| 50 | `number` | 2 | core | half-moves played since the position was set up; in the event unmove without the one taken back |
 | 52 | `check` | 4 | core | a number for the position |
 | 56 | `text` | 8 | both | a move in ASCII; ends with a 0 |
 
@@ -279,7 +313,7 @@ A limit of 0 is none. A search with several ends at the first that is reached. `
 
 A **square** is 16 * rank + file, both from 0: a1 is `$00`, h1 `$07`, a8 `$70`. A **move** is the square it leaves, then the square it reaches, with the piece that a pawn becomes in the two spare bits: 0 queen, `$08` rook, `$80` bishop, `$88` knight. Mask the second byte with `$77` to get the square. Castling is the move of the king by two files.
 
-A **score** of 30000 - n means that the side to move mates in n half-moves, n - 30000 that it is mated.
+A **score** of 30000 - n means that the side to move mates in n half-moves, n - 30000 that it is mated. From 20000 on, and below -20000, it is always a mate: no evaluation goes beyond 10000.
 
 | `status` | |
 |---|---|
@@ -564,6 +598,8 @@ There is room for only one of WORK and a table of 4 KB at `$C000`. These work:
     make image IMAGE=build/mine BASE=0x3800 WORK=0x2800 TT=0xC000 BOOK=1
 
 The second is image `$3800` to `$9FFE`, working memory `$2800` to `$37FF`, table `$C000` to `$CFFF`, so `$0801` to `$27FF` is your program's.
+
+A program in C that gets too long for the 6 KB below `$2000` puts its larger data at `$C000`, as `chess.c` does with the moves of the game, or takes a higher BASE.
 
 In C define `CAISSA_BASE` as your BASE before you include the header. The example hosts are for the default addresses.
 

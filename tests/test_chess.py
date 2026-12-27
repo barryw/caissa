@@ -12,11 +12,14 @@ import pytest
 from test_shadow import BUILD, ROOT, make
 
 PROGRAM = BUILD / "chess.prg"
+BLOCK = 0x2040                          # the parameter block of the engine
 SCREEN, COLOURS, CLOCK, QUEUE = 0x0400, 0xD800, 0xA0, 0xC6
 STATE, MESSAGE, PROMPT = 19, 20, 21     # rows
 PANEL = 27                              # column
 PLAYER, LEVEL, LAST, BEST = {chess.WHITE: 4, chess.BLACK: 6}, 8, 11, 14
-WHITE, BLACK, COMPUTER_LEVEL, HINT, BACK, RESIGN, NEW = "1234569"
+HINT, WHITE, BLACK, COMPUTER_LEVEL, BACK, RESIGN, NEW = map(chr, range(0x85, 0x8C))      # F1 F3 F5 F7 F2 F4 F6
+READY = "MOVE (LIKE E2E4, THEN RETURN):"
+SURE = "SURE? F6 AGAIN FOR A NEW GAME"
 DELETE = "\x14"
 LEVELS = 1, 5, 15, 30, 60, 120          # seconds
 SECOND = 985_248                        # cycles
@@ -165,6 +168,25 @@ class Game:
             self.machine.until_drawn()
             self.taken_back, self.resigned = self.board.pop(), None
             self.agree()
+            assert not self.best()
+
+    def resign(self, loser):
+        self.machine.type(RESIGN)
+        self.machine.until_drawn()
+        self.resigned = loser
+        self.agree()
+
+    def not_resigned(self):
+        """Take back, after resigning: only that. The engine takes the last move back with it, and the game plays it again."""
+        self.machine.type(BACK)
+        self.machine.until_drawn()
+        self.machine.until_drawn()
+        self.resigned = None
+        self.agree()
+
+    def best(self):
+        """What the panel says of the best move: nothing, or a title, the move, its score and the depth."""
+        return [line for row in range(BEST - 1, BEST + 3) if (line := self.panel(row))]
 
     def change(self, side):
         """Human or computer. A computer that is to move begins at once, and then nobody looks before it has moved."""
@@ -183,9 +205,21 @@ class Game:
             self.wait(lambda: self.panel(LEVEL) != shown, "another level")
 
     def new(self):
+        """It asks if a game is under way."""
         self.machine.type(NEW)
+        if self.board.move_stack and not self.over():
+            self.message(SURE)
+            self.agree()
+            self.machine.type(NEW)
         self.machine.until_drawn()
         self.board, self.taken_back, self.resigned = chess.Board(), None, None
+        self.agree()
+        assert not self.best()
+
+    def new_is_sure(self):
+        self.machine.type(NEW)
+        self.machine.until_drawn()
+        self.board = chess.Board()
         self.agree()
 
     def jiffies(self):
@@ -305,11 +339,13 @@ def test_the_other_draws(game, moves, end):
         game.move(move)
     assert game.state() == f"DRAW: {end}"
     shown = game.panel(LEVEL)
-    game.machine.type(BACK + COMPUTER_LEVEL)            # the second one comes while the engine plays the game again
+    game.machine.type(BACK + COMPUTER_LEVEL + "G1F3\r") # all but the first come while the engine plays the game again
     game.machine.until_drawn()
     game.taken_back = game.board.pop()
     game.agree()
     game.wait(lambda: game.panel(LEVEL) != shown, "another level")
+    game.prompt(READY)                                  # and the move was not for this position
+    game.agree()
 
 
 def test_what_is_refused(game):
@@ -320,37 +356,80 @@ def test_what_is_refused(game):
         game.message(said)
         game.agree()
     game.machine.type(BACK)
-    game.message("NOTHING TO TAKE BACK")
+    game.message("CANNOT TAKE BACK")
     game.machine.type("\r " + DELETE)                      # nothing to enter or to rub out
     game.machine.type("E2E5" + DELETE + "4\r")             # the last one was wrong
     game.machine.until_drawn()
     game.moved(chess.Move.from_uci("e2e4"))
+    game.machine.type("\xc5\xb7" + "E5\r")             # with SHIFT
+    game.machine.until_drawn()
+    game.moved(chess.Move.from_uci("e7e5"))
+
+
+def test_a_command_on_a_half_typed_line(game):
+    game.two_people()
+    game.moves(PROMOTES)
+    game.machine.type("A7B8\r")
+    game.message("WHICH PIECE? ADD Q, R, B OR N")
+    game.back()
+    game.prompt(READY)
+    game.machine.type("E2")
+    game.prompt(READY + " E2")
+    game.new()
+    game.prompt(READY)
+
+
+def test_a_new_game_only_if_one_is_sure(game):
+    game.two_people()
+    game.move("e4")
+    game.machine.type(NEW)
+    game.message(SURE)
+    game.machine.type("E7")                             # so not
+    game.message("")
+    game.machine.type("E5\r" + NEW)
+    game.machine.until_drawn()
+    game.moved(chess.Move.from_uci("e7e5"))
+    game.message(SURE)                                  # it asks again
+    game.agree()
+    game.machine.type(COMPUTER_LEVEL + NEW)
+    game.message(SURE)
+    game.agree()
+    game.new_is_sure()
 
 
 def test_resigning(game):
     game.level(1)
     game.move("e4")
     game.computer_moves()
-    game.machine.type(RESIGN)
-    game.machine.until_drawn()
-    game.resigned = chess.WHITE
-    game.agree()
-    game.back(2)
+    game.resign(chess.WHITE)
+    game.prompt("F6: NEW GAME. F2: TAKE BACK")
+    game.not_resigned()
+    game.resign(chess.WHITE)
     game.new()
     game.level(120)
     game.move("e4")
     thinks(game)
-    game.machine.type(RESIGN)                           # the human, though the computer is to move
-    game.machine.until_drawn()
-    game.resigned = chess.WHITE
-    game.agree()
+    game.resign(chess.WHITE)                            # the human, though the computer is to move
+    game.not_resigned()
+    thinks(game)
     game.new()
     game.two_people()
-    game.move("d4")
-    game.machine.type(RESIGN)
-    game.machine.until_drawn()
-    game.resigned = chess.BLACK
+    game.moves(PROMOTES + " axb8=N")
+    game.resign(chess.BLACK)
+    game.not_resigned()
+    game.move("hxg1=R")
+    game.back()
+    game.back()
+
+
+def test_resigning_before_the_first_move(game):
+    game.two_people()
+    game.resign(chess.WHITE)
+    game.prompt("F6: NEW GAME")
+    game.machine.type(BACK)
+    game.message("CANNOT TAKE BACK")
     game.agree()
+    game.new()
 
 
 def thinks(game):
@@ -376,10 +455,33 @@ def test_move_now(game):
     game.move("e4")
     thinks(game)
     game.picture("thinking")
-    game.machine.type("X4 ")                            # the first two are for nothing now
+    game.machine.type("X" + HINT + " ")                 # the first two are for nothing now
     began = game.jiffies()
     game.computer_moves()
     assert game.jiffies() - began <= 60
+
+
+@pytest.mark.parametrize("human", [chess.WHITE, chess.BLACK])
+def test_a_move_typed_too_early_is_for_nothing(game, human):
+    """Nor does it cost time. All digits are in it, and the search goes on."""
+    game.level(60)
+    if human:
+        game.move("e4")
+    else:
+        game.change(chess.BLACK)
+        game.players[chess.WHITE] = "COMPUTER"
+        game.machine.type(WHITE)
+    began = game.jiffies()
+    for move in "G1F3", "E7E5", "B8C6", "D2D4", "A7A8Q", "A9":
+        thinks(game)
+        game.machine.type(move + "\r")
+        for _ in range(3):
+            game.machine.go_on()
+        assert not game.look()[MESSAGE].strip()
+        game.agree()
+    game.computer_moves(70)
+    assert 3600 <= game.jiffies() - began <= 3630
+    game.prompt(READY)
 
 
 def test_a_new_game_and_take_back_while_it_thinks(game):
@@ -387,15 +489,27 @@ def test_a_new_game_and_take_back_while_it_thinks(game):
     game.move("e4")
     thinks(game)
     game.new()
-    game.prompt("MOVE (LIKE E2E4, THEN RETURN):")
+    game.prompt(READY)
     game.move("d4")
     thinks(game)
     game.back()
-    game.prompt("MOVE (LIKE E2E4, THEN RETURN):")
+    game.prompt(READY)
     game.level(1)
     game.move("c4")
     game.computer_moves()
     game.back(2)                                        # its move and that of the player
+    game.change(chess.WHITE)
+    game.computer_moves()
+    game.change(chess.BLACK)
+    game.machine.type(BACK)                             # the first move is its own: it comes back, and it begins again
+    game.machine.until_drawn()
+    game.taken_back = game.board.pop()
+    game.agree()
+    game.computer_moves()
+    assert not game.look()[MESSAGE].strip()             # nothing was refused
+    game.change(chess.WHITE)
+    game.change(chess.BLACK)
+    game.new()
     game.move("e4")
     game.computer_moves()
 
@@ -405,7 +519,7 @@ def hint(game):
     game.wait(lambda: re.fullmatch("HINT: ([A-H][1-8]){2}", game.look()[MESSAGE].strip()), "a hint")
     move = chess.Move.from_uci(game.look()[MESSAGE][6:].strip().lower())
     assert move in game.board.legal_moves
-    game.prompt("MOVE (LIKE E2E4, THEN RETURN):")
+    game.prompt(READY)
     game.agree()
     return move
 
@@ -413,6 +527,10 @@ def hint(game):
 def test_a_hint(game):
     game.level(1)
     game.two_people()
+    game.machine.type(HINT)
+    game.move(hint(game))
+    game.wait(lambda: not game.best(), "a clear panel")  # that was for the position before
+    game.new()
     game.moves("e4 e5 Bc4 Nc6 Qh5 Nf6")
     game.machine.type(HINT)
     assert game.board.san(hint(game)) == "Qxf7#" and game.panel(BEST + 1) == "MATE IN 1"
@@ -470,6 +588,35 @@ def test_the_computer_against_itself(game):
         game.computer_moves()
     game.new()                                          # and it begins another one
     game.computer_moves()
+    if isinstance(game.machine, Sim):                   # VICE shows no moment as short as this
+        assert game.best()
+        game.wait(lambda: not game.best(), "a clear panel for the other side")
+
+
+def test_the_panel_says_what_the_engine_does(game):
+    game.level(1)
+    signs = set()
+    for move in "a3", "h3", "Nc3":
+        game.move(move)
+        game.computer_moves()
+        score = int.from_bytes(game.machine.read(BLOCK + 21, 2), "little", signed=True)
+        assert abs(score) < 10000
+        signs.add(score < 0)
+        assert game.best() == ["BEST MOVE", game.board.peek().uci().upper(), f"{score / 100:+.2f}",
+                               f"DEPTH {game.machine.read(BLOCK + 27, 1)[0]}"]
+        if len(signs) == 1:
+            game.machine.type(HINT)                     # seen from the other side the sign is the other one
+            hint(game)
+            score = int.from_bytes(game.machine.read(BLOCK + 21, 2), "little", signed=True)
+            assert game.best()[2] == f"{score / 100:+.2f}"
+            signs.add(score < 0)
+    assert signs == {True, False}
+
+
+def test_the_tick_in_the_document_is_this_one():
+    text = (ROOT / "docs/EMBEDDING.md").read_text()
+    tick = text[text.index('    "tick:'):]
+    assert tick[:tick.index("```")].strip() in (ROOT / "examples/chess/chess.c").read_text()
 
 
 @pytest.fixture(scope="module")

@@ -12,7 +12,7 @@ make clean      # removes what the build made
 
 ![The game after some moves, with a hint](docs/chess.png)
 
-The game is plain, and there to try the engine: `examples/chess`, one file in C. `make game` makes `build/6502/chess.prg`, one file to LOAD and RUN on a C64; it was tried in VICE, not yet on a real one. Type a move as `E2E4` and press RETURN; `E7E8Q` also says what the pawn becomes. While the computer thinks, SPACE makes it move at once. The number keys do what the screen says beside them: each side is a human or the computer, and that may change in the middle of a game.
+The game is plain, and there to try the engine: `examples/chess`, one file in C. `make game` makes `build/6502/chess.prg`, one file to LOAD and RUN on a C64; it was tried in VICE, not yet on a real one. Type a move as `E2E4` and press RETURN; `E7E8Q` also says what the pawn becomes. While the computer thinks, SPACE makes it move at once. The function keys do what the screen says beside them: each side is a human or the computer, and that may change in the middle of a game.
 
 The build needs a C compiler and [llvm-mos](https://github.com/llvm-mos/llvm-mos) (`MOS=` is its bin directory), the game [the llvm-mos SDK](https://github.com/llvm-mos/llvm-mos-sdk) and VICE, the tests also Python 3 with python-chess, numpy and pytest. The `Makefile` says what else the matches need.
 

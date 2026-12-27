@@ -12,7 +12,7 @@ import chess
 import pytest
 
 from test_chess import *  # noqa: F403
-from test_chess import BLACK, DELETE, LAST, NEW, PLAYER, PROGRAM, SCREEN, STATE, WHITE, Game
+from test_chess import BLACK, DELETE, LAST, MESSAGE, NEW, PLAYER, PROGRAM, PROMPT, READY, SCREEN, STATE, SURE, WHITE, Game
 from test_shadow import ROOT, make
 from vice_check import Vice
 
@@ -48,7 +48,7 @@ class Machine(Vice):
         return bytes(int(h, 16) for line in re.findall(r">C:[0-9a-f]{4}((?: +[0-9a-f]{2}\b)+)", text) for h in line.split()[:16])[:count]
 
     def type(self, keys):
-        self.ask("keybuf " + "".join(k if k.isalnum() else f"\\x{ord(k):02x}" for k in keys))
+        self.ask("keybuf " + "".join(k if k.isascii() and k.isalnum() else f"\\x{ord(k):02x}" for k in keys))
 
     def go_on(self):
         self.monitor.sock.sendall(b"x\n")
@@ -88,8 +88,18 @@ class ViceGame(Game):
             if self.panel(PLAYER[side]) != player:
                 machine.type(key)
                 self.wait(lambda: self.panel(PLAYER[side]) == player, player)
+        def begun():
+            return not self.panel(LAST) and self.look()[PROMPT].strip() == READY
+
         machine.type(NEW)
-        self.wait(lambda: not self.panel(LAST), "a new game")
+        self.wait(lambda: begun() or self.look()[MESSAGE].strip() == SURE, "a new game")
+        if not begun():
+            machine.type(NEW)
+            self.wait(begun, "a new game")
+        machine.type("A")                               # a letter shows that the key before it is done with
+        self.prompt(READY + " A")
+        machine.type(DELETE)
+        self.prompt(READY)
         super().__init__(machine)
 
     def picture(self, name):

@@ -8,7 +8,7 @@
 | `make coverage` | the tests again, counted | 7 minutes |
 | `make test-exact` | 1,200 positions searched by engine and model, four times | 3 to 4 minutes on 18 cores |
 | `make test-place` | the engine placed at every address there is | 1 to 2 minutes on 20 cores |
-| `make test-game` | the chess game in VICE, PAL and NTSC, played by its keys and its screen | 8 minutes; needs VICE, the ROMs of the C64 and the SDK of llvm-mos |
+| `make test-game` | the chess game in VICE, PAL and NTSC, played by its keys and its screen | 10 minutes; needs VICE, the ROMs of the C64 and the SDK of llvm-mos |
 | `make test-vice` | the example hosts and the simulator beside VICE | needs VICE and the ROMs of the C64 |
 | `make test-san` | the tests in C with the sanitizers of the compiler | 1 minute |
 

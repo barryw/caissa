@@ -3,8 +3,8 @@
  * It shows how little a program needs to play chess with the engine: a hook that draws what the engine tells, and a loop
  * that gives it commands. The game itself knows no rule of chess. docs/EMBEDDING.md describes the interface.
  *
- * Memory: this program and its variables from $0801 to $1FFF, the engine from $2000 to $9FFF, the stack of the compiler
- * from $CFFF down. build/6502/chess.prg has program and engine in one piece.
+ * Memory: this program and its variables from $0801 to $1FFF, the engine from $2000 to $9FFF, the moves of the game from
+ * $C000 to $C7CF, the stack of the compiler from $CFFF down. build/6502/chess.prg has program and engine in one piece.
  *
  * It has to be built with -mlto-zp=0: the engine works in the zero page, and what `tick` uses may not lie there. */
 #include <c64.h>
@@ -16,11 +16,18 @@
 #define SCREEN   ((uint8_t *)0x0400)
 #define COLOURS  ((uint8_t *)0xD800)
 #define JIFFIES  (*(volatile uint16_t *)0xA1)       /* of the KERNAL's clock, 60 a second; high byte first */
-/* The low byte of the vector of RESTORE. The KERNAL (901227-03) has it at $FE47, and at $FEC1 an RTI. */
+/* The low byte of the vector of RESTORE. The KERNAL (901227-03) has it at $FE47, and at $FEC1 an RTI. That is right only
+ * while the vector is the KERNAL's own: see EMBEDDING.md. */
 #define NMI_LOW  (*(volatile uint8_t *)0x0318)
 #define RTI_LOW  0xC1
 
-enum { RETURN = 13, DELETE = 20 };
+#define LOG      ((uint16_t *)0xC000)               /* the moves of the game, for taking back */
+#define LOG_MAX  1000
+
+/* What the KERNAL says of the keys. The commands are function keys, for these are in no move. F2 to F7,
+ * $86 to $8B, are also taken while the engine thinks: see `tick`. */
+enum { RETURN = 13, DELETE = 20, F1 = 0x85, F3, F5, F7, F2, F4, F6 };
+enum { KEY_HINT = F1, KEY_WHITE = F3, KEY_BLACK = F5, KEY_LEVEL = F7, KEY_BACK = F2, KEY_RESIGN = F4, KEY_NEW = F6 };
 enum { HUMAN, COMPUTER };
 /* Where things are on the screen. */
 enum { PANEL = 27, PLAYERS = 3, LEVEL = 7, LAST = 10, BEST = 13, STATE = 19, MESSAGE, PROMPT, HELP = 23 };
@@ -32,33 +39,30 @@ __attribute__((used)) volatile uint8_t wish;        /* a key that ended the sear
 __attribute__((used)) volatile uint16_t began, limit;       /* of this search, in jiffies */
 
 /* The engine calls it with the number of an event in A. The tick is like an interrupt: it may not touch the engine's zero
- * page, and so not be in C. It ends the search with an answer that is not 0, when the time is up or SPACE has been
- * pressed, and the move is played. After one of the keys for something else, 1 to 9 without the hint, it cancels it. */
+ * page, and so not be in C. Its answer is 0 to go on. Anything else ends the search, and the move is played: when the time
+ * is up, or for SPACE. One of the function keys F2 to F7 cancels the search, and any other key is for nothing: a
+ * move that is typed too early must not do anything. */
 void hook(void);
-#define TEXT_OF(x) #x
-#define TEXT(x) TEXT_OF(x)
 __asm__(
     "        .text\n"
     "hook:   tax\n"
     "        beq tick\n"
-    "        jmp heard\n"                       /* all else is in C */
-    "tick:   lda 0xC6\n"                        /* how many keys wait */
-    "        beq 2f\n"
-    "        jsr 0xFFE4\n"                      /* GETIN: the first of them. The KERNAL needs nothing from $02 to $8F for it */
+    "        jmp heard\n"                      /* all else is in C */
+    "tick:   lda 0xC6\n"                       /* how many keys wait */
+    "        beq 1f\n"
+    "        jsr 0xFFE4\n"                     /* GETIN: the first of them. For it the KERNAL needs nothing from $02 to $8F */
     "        cmp #0x20\n"
-    "        beq 3f\n"
-    "        cmp #0x31\n"
-    "        bcc 2f\n"
-    "        cmp #0x3A\n"
-    "        bcs 2f\n"
-    "        cmp #0x34\n"
     "        beq 2f\n"
+    "        cmp #0x86\n"
+    "        bcc 1f\n"
+    "        cmp #0x8C\n"
+    "        bcs 1f\n"
     "        sta wish\n"
-    "        jmp " TEXT(CAISSA_BASE) "+" TEXT(CAISSA_CANCEL) "\n"       /* answers 0 */
-    "2:      ldy 0xA1\n"
+    "        jmp " CAISSA_ASM(CAISSA_CANCEL) "\n"      /* answers 0 */
+    "1:      ldy 0xA1\n"                       /* the KERNAL's clock, which may go on between two reads */
     "        lda 0xA2\n"
     "        cpy 0xA1\n"
-    "        bne 2b\n"
+    "        bne 1b\n"
     "        sec\n"
     "        sbc began\n"
     "        tax\n"
@@ -67,9 +71,8 @@ __asm__(
     "        cpx limit\n"
     "        sbc limit+1\n"
     "        lda #0\n"
-    "        rol\n"                             /* 1 if the limit is reached */
-    "        rts\n"
-    "3:      rts\n");
+    "        rol\n"                            /* 1 if the limit is reached */
+    "2:      rts\n");
 
 /* ---- the screen ---- */
 
@@ -134,6 +137,11 @@ static const char *const SIDES[] = { "WHITE", "BLACK" };
 
 /* ---- what the engine tells ---- */
 
+static void clear_best(void)
+{
+    for (uint8_t row = BEST; row <= BEST + 3; row++) print_at(row, PANEL, "");
+}
+
 static void show_move(uint8_t taken_back)
 {
     uint16_t number = CAISSA->number;
@@ -145,6 +153,7 @@ static void show_move(uint8_t taken_back)
         draw_square(CAISSA->rook_from);
         draw_square(CAISSA->rook_to);
     }
+    if (taken_back) clear_best();
     print_at(LAST, PANEL, taken_back ? "TAKEN BACK" : "LAST MOVE");
     at(LAST + 1, PANEL + 1);
     if (!taken_back) {
@@ -161,14 +170,14 @@ static void show_best(void)
     int16_t score = CAISSA->score;
     uint16_t size = score < 0 ? -score : score;
 
-    print_at(BEST, PANEL, "ITS BEST MOVE");
+    print_at(BEST, PANEL, "BEST MOVE");
     at(BEST + 1, PANEL + 1);
     print_move();
     clear_line();
     at(BEST + 2, PANEL + 1);
-    if (size > 29000) {
+    if (size > 20000) {
         print(score < 0 ? "MATED IN " : "MATE IN ");
-        print_number((30000 - size + 1) / 2);
+        print_number((CAISSA_MATE - size + 1) / 2);
     } else {
         put(score < 0 ? '-' : '+');
         print_number(size / 100);
@@ -212,7 +221,11 @@ __attribute__((used)) void heard(uint8_t event)
         for (uint8_t square = 0; square < 0x80; square++)
             if (!(square & 0x88)) draw_square(square);
         print_at(LAST, PANEL, "LAST MOVE");
-        for (uint8_t row = LAST + 1; row <= BEST + 3; row++) print_at(row, PANEL, "");
+        print_at(LAST + 1, PANEL, "");
+        clear_best();
+        break;
+    case CAISSA_EVENT_THINKING:
+        clear_best();
         break;
     case CAISSA_EVENT_MOVE:
     case CAISSA_EVENT_UNMOVE:
@@ -242,7 +255,7 @@ __attribute__((used)) void heard(uint8_t event)
         break;
     case CAISSA_EVENT_REFUSED:
         if (CAISSA->status == CAISSA_GAME_IS_OVER) print_at(MESSAGE, 0, "THE GAME IS OVER");
-        if (CAISSA->status == CAISSA_NO_TAKE_BACK) print_at(MESSAGE, 0, "NOTHING TO TAKE BACK");
+        if (CAISSA->status == CAISSA_NO_TAKE_BACK) print_at(MESSAGE, 0, "CANNOT TAKE BACK");
         if (CAISSA->status == CAISSA_WHICH_PIECE) print_at(MESSAGE, 0, "WHICH PIECE? ADD Q, R, B OR N");
         break;
     }
@@ -256,7 +269,7 @@ static uint8_t player[2] = { HUMAN, COMPUTER };     /* White, Black: the engine 
 static uint8_t level = 1;
 static char line[6];                                /* what is typed, and a 0 */
 static uint8_t length;
-static uint16_t game[600];                          /* the moves, for taking back */
+static uint8_t sure;                                /* a new game has been asked for once */
 
 static uint8_t plays(uint8_t side)
 {
@@ -276,7 +289,7 @@ static void show_prompt(void)
 {
     at(PROMPT, 0);
     if (CAISSA->result) {
-        print("9: NEW GAME. 5: TAKE THE LAST MOVE BACK");
+        print(CAISSA->number ? "F6: NEW GAME. F2: TAKE BACK" : "F6: NEW GAME");
     } else {
         print("MOVE (LIKE E2E4, THEN RETURN): ");
         print(line);
@@ -320,53 +333,73 @@ static void enter_move(void)
             at(MESSAGE, 0);
             print(line);
             print(" IS NOT A LEGAL MOVE");
+        } else if (status == CAISSA_DONE) {
+            clear_best();                               /* that was for the position before */
         }
     }
     set_line(0);
 }
 
-/* Letters are moves, and digits on an empty line are for all the rest. */
+static void take_back(void)
+{
+    if (CAISSA->game_state == CAISSA_RESIGNED) {        /* only that: the move goes back with it, and is played again */
+        if (!caissa_back()) caissa_play(CAISSA->from, CAISSA->to, CAISSA->promotion);
+    } else {                                            /* against the computer its move, too */
+        while (!caissa_back() && CAISSA->number && plays(CAISSA->side) == COMPUTER
+               && plays(CAISSA->side ^ CAISSA_BLACK) == HUMAN) ;
+    }
+}
+
 static void obey(uint8_t key)
 {
-    uint8_t loser;
+    uint8_t letter = key & 0x7F, again = sure, loser;   /* the same with SHIFT */
 
-    key &= 0x7F;                                        /* the same with SHIFT */
-    if (key > ' ' && key <= 'Z' && (length || key >= 'A')) {
-        if (length < sizeof line - 1) {
-            line[length] = key;
+    sure = 0;
+    if (letter == DELETE || (letter > ' ' && letter <= 'Z')) {
+        if (again) print_at(MESSAGE, 0, "");
+        if (letter == DELETE) {
+            if (length) set_line(length - 1);
+        } else if (length < sizeof line - 1) {
+            line[length] = letter;
             set_line(length + 1);
         }
         return;
     }
-    if (key == DELETE && length) set_line(length - 1);
-    if (length && key != RETURN) return;
+    if (letter != RETURN && key < F1) return;
     print_at(MESSAGE, 0, "");
-    switch (key) {
-    case RETURN:
+    if (letter == RETURN) {
         enter_move();
+        return;
+    }
+    set_line(0);
+    switch (key) {
+    case KEY_HINT:
+        if (!CAISSA->result) think(caissa_hint, "LOOKING FOR A HINT. SPACE: AT ONCE");
         break;
-    case '1':
-    case '2':
-        player[key - '1'] ^= HUMAN ^ COMPUTER;
+    case KEY_WHITE:
+    case KEY_BLACK:
+        player[key - KEY_WHITE] ^= HUMAN ^ COMPUTER;
         show_settings();
         break;
-    case '3':
+    case KEY_LEVEL:
         level = (level + 1) % sizeof SECONDS;
         show_settings();
         break;
-    case '4':
-        if (!CAISSA->result) think(caissa_hint, "LOOKING FOR A HINT. SPACE: AT ONCE");
+    case KEY_BACK:
+        take_back();
         break;
-    case '5':                                           /* against the computer its move, too */
-        while (!caissa_back() && plays(CAISSA->side) == COMPUTER && plays(CAISSA->side ^ CAISSA_BLACK) == HUMAN) ;
-        break;
-    case '6':                                           /* a human does, also while the computer thinks */
+    case KEY_RESIGN:                                    /* a human does, also while the computer thinks */
         loser = CAISSA->side;
         if (plays(loser) == COMPUTER) loser ^= CAISSA_BLACK;
         if (plays(loser) == HUMAN) caissa_resign(loser);
         break;
-    case '9':
-        caissa_new_game();
+    case KEY_NEW:
+        if (CAISSA->number && !CAISSA->result && !again) {
+            sure = 1;
+            print_at(MESSAGE, 0, "SURE? F6 AGAIN FOR A NEW GAME");
+        } else {
+            caissa_new_game();
+        }
         break;
     }
 }
@@ -388,11 +421,11 @@ static void draw_frame(void)
         SCREEN[40 * 17 + 3 + 3 * i] = 1 + i;            /* A to H */
     }
     print_at(1, PANEL, "CAISSA");
-    print_at(PLAYERS, PANEL, "1 WHITE");
-    print_at(PLAYERS + 2, PANEL, "2 BLACK");
-    print_at(LEVEL, PANEL, "3 LEVEL");
-    print_at(HELP, 0, "KEYS 1 2 3 CHANGE PLAYERS AND LEVEL");
-    print_at(HELP + 1, 0, "4 HINT 5 TAKE BACK 6 RESIGN 9 NEW GAME");
+    print_at(PLAYERS, PANEL, "F3 WHITE");
+    print_at(PLAYERS + 2, PANEL, "F5 BLACK");
+    print_at(LEVEL, PANEL, "F7 LEVEL");
+    print_at(HELP, 0, "F3 F5 F7 CHANGE PLAYERS AND LEVEL");
+    print_at(HELP + 1, 0, "F1 HINT F2 TAKE BACK F4 RESIGN F6 NEW");
 }
 
 int main(void)
@@ -403,8 +436,8 @@ int main(void)
     draw_frame();
     show_settings();
     CAISSA->hook = hook;
-    CAISSA->log = game;
-    CAISSA->log_max = sizeof game / sizeof *game;
+    CAISSA->log = LOG;
+    CAISSA->log_max = LOG_MAX;
     CAISSA->flags = CAISSA->jiffies = CAISSA->nodes = CAISSA->depth = 0;     /* `tick` ends every search */
     caissa_new_game();
     for (;;) {
