@@ -28,7 +28,7 @@ def test_make_alone_lists_the_targets():
 
 @pytest.mark.parametrize("target, variable, asked", [
     ("test", "PY", "chess, numpy and pytest"), ("test-fast", "PY", "chess, numpy and pytest"),
-    ("hosts", "CC64", "llvm-mos SDK"), ("hosts", "PETCAT", "VICE"), ("hosts", "C1541", "VICE"), ("run", "X64SC", "VICE")])
+    ("hosts", "CC64", "llvm-mos SDK"), ("game", "CC64", "llvm-mos SDK"), ("hosts", "PETCAT", "VICE"), ("hosts", "C1541", "VICE"), ("run", "X64SC", "VICE"), ("test-game", "X64SC", "VICE")])
 def test_a_missing_tool_is_named(target, variable, asked, tmp_path):
     for folder in ("src", "examples", "model"):
         shutil.copytree(ROOT / folder, tmp_path / folder)

@@ -5,7 +5,8 @@
 # - A C compiler, gcc or clang (CC=); the tests in Python call it as cc.
 # - llvm-mos, for the engine (MOS= is its bin directory).
 # - Python 3 with chess, numpy and pytest, for the tests, the matches and training (PY=).
-# - mos-c64-clang of the llvm-mos SDK (CC64=), and VICE: petcat, c1541 and x64sc, for the example hosts.
+# - mos-c64-clang of the llvm-mos SDK (CC64=, or in the PATH, or beside llvm-mos), for the chess game and the example hosts,
+#   and VICE: petcat, c1541 and x64sc.
 # - To run Colossus, in matches and in the tests that play it: two memory snapshots of it, which are not in the
 #   repository. docs/colossus.md says how to make them. Without them its tests are skipped.
 #   Optional: the C64 character ROM, chargen-901225-01.bin of VICE, looked for in ~/Git/vice-macos/vice/data/C64/ or at
@@ -21,7 +22,7 @@ PY ?= python3
 PETCAT ?= petcat
 C1541 ?= c1541
 X64SC ?= x64sc
-CC64 ?= mos-c64-clang
+CC64 ?= $(or $(shell command -v mos-c64-clang),$(MOS)/mos-c64-clang)
 # What Python keeps for itself would else lie beside the sources.
 export PYTHONPYCACHEPREFIX := $(CURDIR)/build/pycache
 # A test that runs for TEST_LIMIT seconds hangs: the run ends there and prints where it stood. The longest takes one minute.
@@ -193,11 +194,8 @@ build/sim6502/%/caissa.6502: tests/sim6502/caissa.6502
 # The example hosts of examples/ and a disk with them and the core, for the default addresses. Needed: mos-c64-clang
 # of the llvm-mos SDK (CC64=), and petcat and c1541 of VICE. LOAD"EXAMPLE",8 or LOAD"BASIC",8, then RUN.
 # tests/vice_check.py runs both.
-.PHONY: hosts run
+.PHONY: hosts
 hosts: $(IMAGE)/hosts.d64       ## the example hosts in C and BASIC with the engine on a disk, build/6502/hosts.d64
-run: hosts      ## the example host in C in VICE
-	$(call NEED,$(X64SC),VICE)
-	$(X64SC) -autostart $(IMAGE)/hosts.d64
 
 # As the KERNAL loads it: the address first, low byte 0.
 $(IMAGE)/core.prg: $(IMAGE)/core.bin
@@ -220,6 +218,27 @@ $(IMAGE)/hosts.d64: $(IMAGE)/example.prg $(IMAGE)/basic.prg $(IMAGE)/core.prg
 	$(call NEED,$(C1541),it is part of VICE)
 	$(C1541) -format "caissa core,64" d64 $@ -write $< example -write $(IMAGE)/basic.prg basic \
 	    -write $(IMAGE)/core.prg core
+
+# The chess game, one file with the engine in it. Program and engine are put together here: the address in the file is $0801,
+# and zeros fill the room between them.
+.PHONY: game run test-game
+game: $(IMAGE)/chess.prg        ## a plain game of chess on the engine, build/6502/chess.prg
+run:            ## play it in VICE
+	$(call NEED,$(X64SC),VICE)
+	$(MAKE) game
+	$(X64SC) -autostartprgmode 1 -autostart $(IMAGE)/chess.prg
+PICTURES := start middle thinking promotion mate
+test-game: has-python            ## the game in VICE, PAL and NTSC, played by keys and screen; pictures in build/chess
+	$(call NEED,$(X64SC),VICE)
+	$(PYTEST) tests/vice_chess.py
+
+$(IMAGE)/chess-alone.prg: examples/chess/chess.c $(ASM)/include/caissa_core.h Makefile $(IMAGE)/variables
+	$(call NEED,$(CC64),it is part of the llvm-mos SDK)
+	@mkdir -p $(@D)
+	echo 'ASSERT(__heap_start <= $(BASE), "chess.c is too long: it reaches the engine")' > $(IMAGE)/fits-chess.ld
+	$(CC64) -Oz -Wall -Wextra -mlto-zp=0 -DCAISSA_BASE=$(BASE) -I$(ASM)/include $< $(IMAGE)/fits-chess.ld -o $@
+$(IMAGE)/chess.prg: $(IMAGE)/chess-alone.prg $(IMAGE)/core.bin
+	{ cat $<; head -c $$(($(BASE) - 0x0801 + 2 - $$(wc -c < $<))) /dev/zero; cat $(IMAGE)/core.bin; } > $@.tmp && mv $@.tmp $@
 
 # shadow is for an image with TT_KB=4; its table is the model's, so the other sizes have their own.
 SHADOWS := build/6502/shadow build/6502/shadow-tt0 build/6502/shadow-tt2
@@ -396,6 +415,8 @@ clean:          ## removes what the build made, by name: matches and data in bui
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/curve.dylib
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i
+	rm -f $(foreach model,pal ntsc,$(PICTURES:%=build/chess/%-$(model).png))
 	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) build/6502/search_for_shadow.c $(addprefix $(IMAGE)/,variables \
 	    gen_tables tables.s constants.inc core.elf core.bin core.sym core.prg caissa.rel place.o place.bin fits.ld example.prg example.prg.elf \
+	    fits-chess.ld chess-alone.prg chess-alone.prg.elf chess.prg \
 	    basic.prg hosts.d64 caissa.a caissa.asm caissa.inc)

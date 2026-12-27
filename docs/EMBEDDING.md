@@ -5,7 +5,8 @@ The core is a block of 6502 code and data that plays chess. Your program, the ho
 **The core is only about chess**: position, rules, moves, search, result. It draws nothing, reads no keys and no clock, knows no disk and no network, calls neither KERNAL nor BASIC, and does not ask who plays a side. All of that is the host's.
 
 - [A game with a user interface](#a-game-with-a-user-interface) is all that most programs need. The nine calls of [the bare core](#the-bare-core) are for a host that wants to do the rest itself.
-- `examples/example.c` and `examples/example.bas` are complete hosts. `make hosts` builds both and puts them on a disk with the core, `build/6502/hosts.d64`.
+- `examples/chess/chess.c` is a plain game with everything of that section: hook, commands, levels, hints, taking back. `make run` starts it in VICE.
+- `examples/example.c` and `examples/example.bas` are complete hosts for the bare core. `make hosts` builds both and puts them on a disk with the core, `build/6502/hosts.d64`.
 - `src/include/caissa_core.h` is the interface for C. `make headers` makes the same for assemblers out of it: `build/6502/caissa.a` for ACME, `caissa.asm` for KickAssembler, `caissa.inc` for ca65. Define `CAISSA_BASE` before you include one; then `jsr caissa_go` and `lda caissa_from` work.
 - `src/game.s` and `src/api.s` are the exact contract; this text explains it.
 

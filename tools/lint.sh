@@ -9,12 +9,12 @@ LAYOUT='^(README\.md|LICENSE|CHANGELOG\.md|VERSION|Makefile|\.woodpecker\.yml|\.
 ^src/[^/]+\.(s|inc|ld|c|bin)$
 ^src/include/[^/]+\.h$
 ^(model|tools/sim)/[^/]+\.[ch]$
-^examples/[^/]+\.(c|bas)$
+^examples/([^/]+\.(c|bas)|chess/[^/]+\.c)$
 ^tests/[^/]+\.(py|c|h|txt|json)$
 ^tests/sim6502/[^/]+$
 ^tools/(lint\.sh|place\.(py|s)|headers\.py|coverage_report\.py|relocatable\.py|(match|train)/[^/]+\.(py|c|h))$
 ^tools/match/openings/[^/]+\.txt$
-^docs/([^/]+\.md|superpowers/.+)$'
+^docs/([^/]+\.md|chess\.png|superpowers/.+)$'
 
 report() {                      # WHAT FILES
     [ -z "$2" ] && return
