@@ -22,7 +22,7 @@
 
 ; What host and core tell each other: see api.s. Words have their low byte first. Written by the host:
         .set PARAMETERS, BASE+0x40
-        .set FLAGS, PARAMETERS+1        ; bit 0: use the book, if there is one; the others mean nothing
+        .set FLAGS, PARAMETERS+1        ; bit 0: use the book, if there is one; NO_TICK; the others mean nothing
         .set IN, PARAMETERS+2           ; address of what set_fen or set_board reads
         .set MOVE, PARAMETERS+4         ; for make: from, then to with the promotion bits
         .set JIFFIES, PARAMETERS+6      ; the limits of a search, 0 = none: time,
@@ -99,6 +99,9 @@
         .set RESIGNED, 7
         .set AGREED, 8                  ; a draw
         .set FLAG_FELL, 9               ; the time is lost
+
+; In FLAGS, for game.s alone: TICK and INFO do not come, and a search has the host's CALLBACK as if there were no HOOK.
+        .set NO_TICK, 2
 
 ; RESULT.
         .set WHITE_WON, 1

@@ -27,6 +27,7 @@ WHITE_WON, BLACK_WON, DRAWN = 1, 2, 3
 CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIENT, RESIGNED, AGREED, FLAG_FELL = range(2, 10)
 BY_DEPTH, BY_NODES, BY_TIME, BY_MOVE_NOW, BY_BOOK, BY_CANCEL = range(1, 7)
 NONE = 0xFF
+USE_BOOK, NO_TICK = 1, 2        # flags
 ASK, QUIT = 0xFFFF, -1
 
 FIELDS = {"status": (0, 1), "flags": (1, 1), "move": (4, 2), "jiffies": (6, 2), "nodes": (8, 4), "depth": (12, 1),
@@ -511,6 +512,12 @@ def test_what_is_refused(image):
         for command in (GO, HINT):
             ui.refused(command, NO_LIMIT, depth=0, nodes=0, jiffies=0)
             ui.refused(command, NO_LIMIT, depth=1, jiffies=9)       # who would tell the time?
+    with Table(image) as ui:                    # nor does anyone tell it without a tick
+        ui.set_up()
+        for command in (GO, HINT):
+            ui.refused(command, NO_LIMIT, depth=0, nodes=0, jiffies=0, flags=NO_TICK)
+            ui.refused(command, NO_LIMIT, depth=1, jiffies=9)
+            ui.refused(command, NO_LIMIT, nodes=1)
     with Table(image, log=2) as ui:             # a game that is longer than its log goes on, but not back
         ui.set_up()
         for move in shuffles(1)[:3]:
@@ -778,6 +785,96 @@ def test_reset_at_every_step_where_callback_is_lent(image):
         before = ui.memory(), ui.given()
         assert ui.call(RESET)[:2] == (DONE, []) and (ui.memory(), ui.given()) == before
         ui.back()
+
+
+# ---- without ticks ----
+
+def test_a_search_without_ticks_costs_nothing(image):
+    """With the flag, and a hook, it is to the cycle the search without a hook. The events come, but for INFO."""
+    more = set()
+    with Table(image) as ui, Table(image, hook=False) as silent:
+        for table in (ui, silent):
+            table.write(flags=NO_TICK)
+        for start in map(fen, POSITIONS[:90:15]):
+            for limits in ({"nodes": 1}, {"nodes": 700}, {"depth": 3}):
+                spent = []
+                for table in (ui, silent):
+                    table.set_up(start)
+                    spent.append(table.think(HINT, **limits))
+                assert [kind for kind, *_ in spent[0].said] == [THINKING, HINTED] and spent[0].ticks == 0
+                assert vars(spent[0].seen).items() - {("hook", spent[0].seen.hook)} <= vars(spent[1].seen).items()
+                more.add(spent[0].cycles - spent[1].cycles)
+        assert len(more) == 1 and more.pop() < 100      # the two events
+        ui.set_up()
+        ui.play("e2e4")
+        assert ui.think(nodes=50).ticks == 0
+        assert ui.call(BACK)[2].ticks == 0
+        ui.board.pop()
+        begins = ui.think(HINT, ("e", 1, MOVE_NOW), depth=32, why=BY_MOVE_NOW).said[0][1]
+        for order, why in ((MOVE_NOW, BY_MOVE_NOW), (CANCEL, BY_CANCEL)):
+            for moment in (begins + 1, 3000, 77777, 400000):
+                ui.set_up()
+                assert ui.think(when=("c", moment, order), depth=32, why=why).answer[0] == DONE
+
+
+def test_the_callback_of_the_host_without_ticks(image):
+    """It is called as by the bare search, with all that is said of it there."""
+    with Table(image) as ui:
+        ui.set_up()
+        free = ui.think(HINT, nodes=300, flags=NO_TICK).cycles
+        for code, why in (("a90060", BY_NODES), ("a90160", BY_TIME)):   # lda #0 and rts, lda #1 and rts
+            ui.say(f"bytes {code}")
+            ui.write(callback=0x07FD)
+            ui.set_up()
+            assert ui.think(HINT, nodes=300, flags=0, why=BY_NODES).ticks > 300
+            spent = ui.think(HINT, nodes=300, flags=NO_TICK, why=why)
+            assert spent.ticks == 0 and (why == BY_TIME or spent.cycles > free + 10 * 300)
+        ui.say("bytes a900a200a00060")                                      # a clock that stands still
+        ui.write(callback=0x07F9)
+        ui.think(HINT, nodes=300, jiffies=5, why=BY_NODES)
+
+
+def test_an_interrupt_reads_a_report_whole(image):
+    """Without ticks a UI looks for itself. If depth_done is not 0 in one interrupt, then best, score and nodes_done are
+    of that iteration, at every instruction where they change; and from the event THINKING on it is of this search."""
+    start = fen(POSITIONS[7])
+    torn = 0
+    with Table(image) as ui:
+        reports = {}
+        for depth in range(1, 5):
+            ui.set_up(start)
+            seen = ui.think(HINT, depth=depth, flags=NO_TICK).seen
+            reports[depth] = seen.best, seen.score, seen.nodes_done
+
+        def report():
+            seen = ui.look()
+            return seen.depth_done, (seen.best, seen.score, seen.nodes_done)
+
+        reads = []
+
+        def acts():
+            reads.append((ui.now, *report()))
+            if ui.moments:
+                ui.ask(*ui.moments.pop(0), acts)
+
+        ui.moments = [("c", at) for at in range(1000, 40000000, 5000)]          # where is the end of each iteration?
+        ui.set_up(start)
+        ui.think(HINT, ("e", 1, acts), depth=4)
+        assert reads[0][1] == reads[1][1] == 0  # that of the search before is gone
+        ends = [a[0] for a, b in zip(reads, reads[1:]) if a[1] != b[1]]
+        assert len(ends) >= 3
+        for _, depth, seen in reads:
+            assert not depth or seen == reports[depth]
+        for end in ends:                        # each instruction there
+            reads.clear()
+            ui.moments = [("c", at) for at in range(end + 1, end + 5400)]
+            ui.set_up(start)
+            ui.think(HINT, ("c", end, acts), depth=4)
+            assert len({depth for _, depth, _ in reads}) >= 2
+            for _, depth, seen in reads:
+                assert not depth or seen == reports[depth]
+                torn += not depth and seen not in reports.values()
+        assert torn > 0                         # so the rule is needed
 
 
 # ---- move now, cancel, and time ----
@@ -1245,7 +1342,7 @@ def test_the_header_has_the_numbers_of_the_core(image):
                 continue
             assert value == names[layout] - address * names["image_start"], name
         count += 1
-    assert count == 109
+    assert count == 110
 
 
 SOURCE = """

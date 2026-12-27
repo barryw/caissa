@@ -22,6 +22,9 @@
 ;   go on, X and Y the time, if JIFFIES is set. TICK is 0, so a hook that does nothing but RTS goes on.
 ; - INFO comes between two moves of the root, when the best move or the depth is another than was said last. No event
 ;   comes of a move that the search only tries.
+; - With NO_TICK in FLAGS neither TICK nor INFO comes. CALLBACK is left alone then, and a search is that of api.s to the
+;   cycle: without a CALLBACK it costs nothing to have a hook, and needs NODES or DEPTH, and no JIFFIES. What it reports
+;   can be read as api.s says, and DEPTH_DONE is 0 from THINKING on until there is something.
 ; - While a command runs only move_now, cancel, write_text and read_text may be called; any other answers BUSY and does
 ;   nothing. The hook may call all four, an interrupt the first two.
 ; - move_now and cancel are for a search of go or hint. When none runs they answer NOT_THINKING, and nothing is
@@ -105,13 +108,21 @@ inform: lda best_from
         jsr exchange
         jmp only_tick
 
-; Puts tick or only_tick, X = its low byte, in CALLBACK, if there is a hook. Changes A.
+; Does the hook hear TICK? Out: Z clear = yes. Changes A.
+ticks:  lda HOOK+1
+        beq 1f
+        lda FLAGS
+        and #NO_TICK
+        eor #NO_TICK
+1:      rts
+
+; Puts tick or only_tick, X = its low byte, in CALLBACK, if the hook hears it. Changes A.
 hook_in:
         lda CALLBACK
         sta callback_kept
         lda CALLBACK+1
         sta callback_kept+1
-        lda HOOK+1
+        jsr ticks
         beq 1f
         lda #>tick                      ; link.ld checks that both are in this page
         sta CALLBACK+1                  ; first: reset goes by it
@@ -406,8 +417,19 @@ go:     ldy #BESTMOVE
 hint:   ldy #HINT
 1:      ldx #2
         jsr begin
-        sty goal
+        jsr ticks
+        bne 1f
+        lda CALLBACK+1
+        bne 1f
+        jsr any_nodes                   ; as search has it, but before THINKING is said
+        ora DEPTH
+        beq no_limit
+        lda JIFFIES
+        ora JIFFIES+1
+        bne no_limit
+1:      sty goal
         lda #0
+        sta DEPTH_DONE                  ; that of the search before
         ldx #2
 2:      sta told,x
         dex
@@ -448,6 +470,9 @@ hint:   ldy #HINT
         jmp play_it
 to_done:
         jmp done
+no_limit:
+        lda #NO_LIMIT
+        jmp refuse
 
 ; Out: WHY. The first of these that is so.
 find_why:

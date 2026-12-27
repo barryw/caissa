@@ -94,7 +94,7 @@ enum { INIT = 0x00, SET_FEN = 0x03, SET_BOARD = 0x06, MAKE_MOVE = 0x09, TAKE_BAC
        LOG_COUNT = 0x60, STOPPED = 0x62, VALID = 0x63, TROUBLE = 0x64, HOOK = 0x65, SIDE = 0x67, PARAMETERS_END = 0x80 };
 /* The commands of game.s, and the events that this host has to tell from others. */
 enum { GAME = 0x5800, UI_PLAY = GAME + 9, UI_BACK = GAME + 12, UI_GO = GAME + 15, TICK_EVENT = 0, THINKING_EVENT = 2,
-       BESTMOVE_EVENT = 6, HINT_EVENT = 8, BUSY = 8 };
+       BESTMOVE_EVENT = 6, HINT_EVENT = 8, NO_TICK_FLAG = 2, BUSY = 8 };
 enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT };
 enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIENT };
 
@@ -2397,7 +2397,7 @@ static bool ui_lines(bool asked);
 
 static void ui_time_since_tick(void)
 {
-    if (!cpu.mem[image_start + HOOK + 1]) return;
+    if (!cpu.mem[image_start + HOOK + 1] || cpu.mem[image_start + FLAGS_AT] & NO_TICK_FLAG) return;
     if (ui.counts && cpu.cycles - ui.last_tick > ui.gap) ui.gap = cpu.cycles - ui.last_tick;
 }
 

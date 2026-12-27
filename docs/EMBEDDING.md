@@ -159,7 +159,7 @@ def main():
             if what == "back":  back();  back()
 ```
 
-- **The limits** are those of [a search](#levels): the core never changes them, so what you write before `go` or `hint` is the level of that one. With a hook a search needs none: it then thinks until `move_now`, or depth 32.
+- **The limits** are those of [a search](#levels): the core never changes them, so what you write before `go` or `hint` is the level of that one. With a hook a search needs none, unless you [switch the ticks off](#without-ticks): it then thinks until `move_now`, or depth 32.
 - **`move_now` and `cancel`** may come from an interrupt at any moment, and change A and flags only. When no search runs they answer 9 and nothing is kept, so nobody has to clean up. In the first 150 cycles of `go` they are too early for that search and answer 9, too. So keep the wish yourself and repeat the call in each interrupt, as `now` and `wish` above, until it answers 0; and drop an old `now` before the next `go`.
 - **How soon `move_now` is obeyed**: from the order to bestmove at most 50,261 cycles in 9,600 tries at any moment in positions from games, 64,383 with the opening book in use. Before a first legal move is known it depends on the position: 340,144 cycles is the most found, a third of a second, in positions made to be slow. The move is always a legal one.
 - **`hint`** leaves the game, its log, the repetition and the limits as they were. What it has thought stays in the table and helps the next search.
@@ -190,6 +190,14 @@ caissa_new_game();
 ```
 
 What it costs: `play` at most 122,639 cycles, 69,160 in positions from games. `go` takes 53,700 more than the bare `search`, for the move and the state after it. The ticks make a search 8.5% slower.
+
+### Without ticks
+
+With bit 1 of `flags` set, `CAISSA_NO_TICK`, a search takes as many cycles as without a hook. All events come but tick and info, for `back` too, and three things are different:
+
+- **The search needs `nodes` or `depth`**; 32 will do if `move_now` ends it. `jiffies` has no clock: with it the answer is 5. Count the time in your interrupt, and call `move_now`, which works as ever.
+- **Your interrupt looks for itself** at `best`, `score`, `nodes_done` and `depth_done`, which the core writes at the end of each iteration. From the event thinking to bestmove or hint they are of this search. Read `depth_done` in the same interrupt as the others, and if it is 0 leave them alone: there is none yet, or it is being written. If it is not 0, all of them are of one iteration. `best` is a move [as in the log](#the-parameter-block), and the interrupt must not use the core's zero page to show it. A better move within an iteration is not seen.
+- **`callback` is yours alone.** 0 in its high byte costs nothing. If you have one, `go`, `hint` and `back` call it as [the bare core](#ending-a-search-of-the-bare-core) does: at least every 50,000 cycles, with nothing in A; not 0 in A ends the search, X and Y are the time if `jiffies` is set, and the search is about 7% slower.
 
 ### If your program is broken off
 
@@ -228,7 +236,7 @@ A game is: `init`; then for each half-move `make` with the move of the player, o
 | Place | Name | Bytes | Written by | |
 |---|---|---|---|---|
 | 0 | `status` | 1 | core | how the call went; means nothing while it runs |
-| 1 | `flags` | 1 | host | bit 0: use the opening book, if the image has one |
+| 1 | `flags` | 1 | host | bit 0: use the opening book, if the image has one; bit 1: [no ticks](#without-ticks) |
 | 2 | `in` | 2 | host | address of the text or bytes for a new position |
 | 4 | `move` | 2 | host | for `make` |
 | 6 | `jiffies` | 2 | host | limit of a search: time; needs a callback |
@@ -455,7 +463,7 @@ Both make, byte for byte, the image that the linker makes for the same addresses
 
 **In the C64.** `place.bin` is 376 bytes, works at any address, and is of no use any more when it has returned.
 
-1. Load `caissa.rel` at BASE, but no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out: the file is longer than the image, 28,236 bytes, with the book 30,313, and must end before the ROM or the I/O. For a higher BASE load it lower, and the routine moves the image: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9E68`. All that it covers must be free until the routine has returned. Like `core.bin` it has no load address, so for `LOAD` put two bytes before it.
+1. Load `caissa.rel` at BASE, but no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out: the file is longer than the image, 28,246 bytes, with the book 30,323, and must end before the ROM or the I/O. For a higher BASE load it lower, and the routine moves the image: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9E72`. All that it covers must be free until the routine has returned. Like `core.bin` it has no load address, so for `LOAD` put two bytes before it.
 2. See that it is there: no error from `LOAD`, and `CAISSA` at `$20` from where the file begins. The routine does not look, and with a file that is damaged, cut short or two bytes off it writes anywhere and still says 0.
 3. Fill in 16 bytes of zero page, anywhere from `$02` to `$FF`: where the file lies, BASE, WORK, TT, 2 bytes each, low byte first, and `ZP`, 1 byte. The other 7 are the routine's.
 4. `JSR` to `place.bin` with the address of these bytes in X. A is 0 if the addresses are possible, and then the image is there.

@@ -29,7 +29,7 @@ steps:
     image: *image
     environment:
       # The delivered image. Who changes the engine on purpose changes this line too.
-      IMAGE_SHA256: 1a99c8222b72ac64157230389e487363898a61f2beab8c47d626d9825b74f765
+      IMAGE_SHA256: 9e8d888f75317dd26f3d53a7571e8d6b64bc7cc1bd07efd53f7a8f9aebb9b3a8
     commands:
       - make -j4 all PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
       - echo "$IMAGE_SHA256  build/6502/core.bin" | sha256sum -c

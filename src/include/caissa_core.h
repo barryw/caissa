@@ -121,6 +121,7 @@ enum {
 #define CAISSA_NONE 0xFF            /* taken_at, rook_from */
 
 #define CAISSA_USE_BOOK 1           /* flags */
+#define CAISSA_NO_TICK  2           /*   no TICK and no INFO; callback is the host's */
 
 /* A move: the square it leaves in the low byte, the square it reaches in the high one. A square is 16 * rank + file,
  * both from 0. The two spare bits of the high byte are the piece a pawn becomes; 0 is a queen, or no promotion. */
