@@ -22,6 +22,7 @@ PY ?= python3
 PETCAT ?= petcat
 C1541 ?= c1541
 X64SC ?= x64sc
+XPLUS4 ?= xplus4
 CC64 ?= $(or $(shell command -v mos-c64-clang),$(MOS)/mos-c64-clang)
 # What Python keeps for itself would else lie beside the sources.
 export PYTHONPYCACHEPREFIX := $(CURDIR)/build/pycache
@@ -60,7 +61,7 @@ C_TESTS := $(B)/test_position $(B)/test_moves $(B)/test_eval \
            $(B)/test_search $(SIZES:%=$(B)/test_search-%)
 
 MOS ?= $(HOME)/Git/llvm-mos/build/bin
-export MOS X64SC
+export MOS X64SC XPLUS4
 
 # The 6502 core: core.bin and core.sym in IMAGE, build/6502. BASE, WORK, TT and ZP place it (numbers as
 # 0x2000; the first three begin a page), TT_KB is 0, 2 or 4, and BOOK=1 adds the opening book, src/book.bin,
@@ -240,6 +241,25 @@ test-game: has-python            ## the game in VICE, PAL and NTSC, played by ke
 	$(call NEED,$(X64SC),VICE)
 	$(PYTEST) tests/vice_chess.py
 
+# The same image on a Plus/4: the game of examples/game.a, and a program that lets the engine think, for test-plus4.
+.PHONY: game-plus4 smoke-plus4 test-plus4
+game-plus4: build/plus4/caissa.d64      ## a game of chess on a Plus/4 with 64 KB, build/plus4/chess.prg, and a disk with it
+smoke-plus4: build/plus4/smoke.prg      ## the engine alone on a Plus/4, without a game, build/plus4/smoke.prg
+build/plus4/chess.prg: platforms/plus4/game.a examples/game.a $(IMAGE)/core.bin $(IMAGE)/caissa.a
+	$(call NEED,acme,the assembler ACME)
+	@mkdir -p $(@D)
+	acme -I $(IMAGE) -I examples -f cbm -l $(@D)/chess.labels -o $@ $<
+build/plus4/caissa.d64: build/plus4/chess.prg
+	$(call NEED,$(C1541),it is part of VICE)
+	$(C1541) -format "caissa plus4,64" d64 $@ -write $< chess
+build/plus4/smoke.prg: platforms/plus4/smoke.a $(IMAGE)/core.bin $(IMAGE)/caissa.a
+	$(call NEED,acme,the assembler ACME)
+	@mkdir -p $(@D)
+	acme -I $(IMAGE) -f cbm -o $@ $<
+test-plus4: has-python smoke-plus4 game-plus4 $(CORE_SIMS)       ## it runs in VICE, PAL and NTSC, and has to answer as the simulator does
+	$(call NEED,$(XPLUS4),VICE)
+	$(PYTEST) tests/vice_plus4.py
+
 $(IMAGE)/chess-alone.prg: examples/chess/chess.c $(ASM)/include/caissa_core.h Makefile $(IMAGE)/variables
 	$(call NEED,$(CC64),it is part of the llvm-mos SDK)
 	@mkdir -p $(@D)
@@ -380,7 +400,7 @@ core-speed: has-python all      ## how many positions the engine searches in the
 # built to count, and nothing of the usual build is touched. EXACT=1 counts test-exact as well. The floor and the reasons for
 # what never runs are in tests/coverage.json.
 COVERAGE := build/coverage
-COVERED := src model tests tools examples docs Makefile VERSION LICENSE CHANGELOG.md README.md .gitignore .woodpecker.yml cog.toml
+COVERED := src model tests tools examples platforms docs Makefile VERSION LICENSE CHANGELOG.md README.md .gitignore .woodpecker.yml cog.toml
 .PHONY: coverage
 coverage: has-python            ## how much of the engine, the model and the tools the tests run; as long as `test` and more
 	@$(PY) -c 'import coverage' && test -x "$(MOS)/llvm-dwarfdump" || { echo "needs coverage in $(PY), and llvm-dwarfdump in MOS=" >&2; exit 1; }
@@ -440,7 +460,7 @@ match: has-python all   ## a match, ARGS="SIDE SIDE --openings FILE --count N --
 .PHONY: clean
 clean:          ## removes what the build made, by name: matches and data in build/ stay
 	rm -rf build/pycache build/pytest $(COVERAGE) "$(IMAGE)/links" "$(RELEASE)/book"
-	rm -f $(RELEASE)/caissa-$(VERSION).tar.gz $(RELEASE)/caissa-$(VERSION).zip
+	rm -f $(addprefix build/plus4/,smoke.prg chess.prg chess.labels caissa.d64) $(RELEASE)/caissa-$(VERSION).tar.gz $(RELEASE)/caissa-$(VERSION).zip
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/curve.dylib
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i

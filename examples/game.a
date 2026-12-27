@@ -8,11 +8,14 @@
 ;
 ; Memory: this program from $0801, the engine $2000 to $9FFF, the moves of the game $C000 to $C7D1, and $C800 to $CFD1 for
 ; a game that is loaded.
+;
+; On a Plus/4 it is the same game: platforms/plus4/game.a defines MACHINE and what stands here in the blocks for the C64.
 
 CAISSA_BASE = $2000
         !source "caissa.a"
 board   = CAISSA_BASE + $3d             ; the address of the 64 squares is here
 
+!ifndef MACHINE {
 GETIN   = $ffe4                         ; of the KERNAL
 SETLFS  = $ffba
 SETNAM  = $ffbd
@@ -22,11 +25,15 @@ KEYS    = $c6                           ; how many keys wait
 IRQ     = $0314
 
 SCREEN  = $0400
+COLOURS = $d800
+COLOUR  = $0286                         ; that of letters
+DRIVE   = $ba                           ; the drive that this program came from
 F1      = $85                           ; F1 F3 F5 F7 F2 F4 F6 F8, in this order
-NONE    = $ff
 
 pointer = $fb                           ; in an event the zero page is ours
 squares = $fd
+}
+NONE    = $ff
 
 moves     = $c000                       ; their number, 2 bytes, then 2 bytes for each: this is also the file on disk
 log       = moves + 2
@@ -36,6 +43,7 @@ loaded    = $c800                       ; the same for a game from the disk
 START   = 36000                         ; of a clock: ten minutes in jiffies, 60 a second
 RESERVE = 60                            ; jiffies that are never planned
 
+!ifndef MACHINE {
         * = $0801
         !word basic_end, 2026           ; 2026 SYS 2061
         !byte $9e
@@ -46,6 +54,7 @@ basic_end:
 
         lda #$c1                        ; RESTORE does nothing: the low byte of the KERNAL's RTI at $FEC1
         sta $0318
+}
         jsr clear_screen
         jsr show_players
 
@@ -491,7 +500,7 @@ set_file:
         ldy #>name
         jsr SETNAM
         lda #1
-        ldx $ba                         ; the drive that this program came from
+        ldx DRIVE
         ldy #0
         jmp SETLFS
 name:   !text "@0:CAISSA GAME"          ; @0: writes over the old one
@@ -803,11 +812,11 @@ clear_screen:
         sta SCREEN + $100,x
         sta SCREEN + $200,x
         sta SCREEN + $300 - 24,x
-        lda $0286                       ; the colour of letters
-        sta $d800,x
-        sta $d900,x
-        sta $da00,x
-        sta $dae8,x
+        lda COLOUR
+        sta COLOURS,x
+        sta COLOURS + $100,x
+        sta COLOURS + $200,x
+        sta COLOURS + $300 - 24,x
         inx
         bne -
         rts

@@ -36,11 +36,13 @@ KEYS    = $c6                           ; how many keys wait
 IRQ     = $0314
 
 SCREEN  = $0400
+COLOURS = $d800
+COLOUR  = $0286                         ; that of letters
+DRIVE   = $ba                           ; the drive that this program came from
 F1      = $85                           ; F1 F3 F5 F7 F2 F4 F6 F8, in this order
-NONE    = $ff
 ```
 
-Its variables are at its end. `obey`, `set_level`, `take_key`, `message`, which prints a text, and `show_move`, which prints `caissa_text`, are routines.
+`NONE` is `$FF`. On a Plus/4 the same source has other constants, from `platforms/plus4/game.a`. Its variables are at its end. `obey`, `set_level`, `take_key`, `message`, which prints a text, and `show_move`, which prints `caissa_text`, are routines.
 
 For another assembler the code differs in this:
 

@@ -1,0 +1,138 @@
+; The game of examples/game.a on a Plus/4 with 64 KB, for ACME: `make game-plus4`. Here is only what the machine does
+; differently; engine and game are those of the C64. The keys are the same, too: F1 to F7, and HELP for F8.
+;
+; The ROMs lie over WORK, the table and the moves of the game, so they are switched out but for calls of the KERNAL and in
+; the interrupt, which is that of the KERNAL and scans the keys. All of this file must lie below $8000.
+
+MACHINE = 1
+
+ROM_IN  = $ff3e                         ; of the TED: a write of anything switches the ROMs in,
+ROM_OUT = $ff3f                         ; or out
+FRAME   = $0312                         ; the KERNAL's interrupt goes through it once a frame
+BUFFERED = $ef                          ; of the KERNAL: how many keys wait,
+PENDING = $055d                         ; and how many characters of a function key
+
+SCREEN  = $0c00
+COLOURS = $0800
+COLOUR  = $053b
+DRIVE   = $ae
+F1      = $85                           ; F1 F3 F5 F7 F2 F4 F6 F8, in this order, as on the C64
+pointer = $d8                           ; $D8 to $E8 are for programs
+squares = $da
+
+        * = $1001
+        !word basic_end, 2026           ; 2026 SYS 4109
+        !byte $9e
+        !text "4109"
+        !byte 0
+basic_end:
+        !word 0
+
+        sei
+        ldx #7                          ; a function key gives one character, not the text of a command
+-       lda function_keys,x
+        sta $0567,x
+        lda #1
+        sta $055f,x
+        dex
+        bpl -
+        stx $ff0c                       ; $FF: the cursor is nowhere
+        stx $ff0d
+        lda $ff07
+        and #$40
+        sta ntsc
+        lda FRAME
+        sta old_frame
+        lda FRAME+1
+        sta old_frame+1
+        lda #<frame
+        sta FRAME
+        lda #>frame
+        sta FRAME+1
+        lda $fffe                       ; read from the ROM, but written to the RAM below
+        sta rom_interrupt
+        lda $ffff
+        sta rom_interrupt+1
+        lda #<interrupt_without_rom
+        sta $fffe
+        lda #>interrupt_without_rom
+        sta $ffff
+        sta ROM_OUT
+        cli
+        jmp game
+
+; The processor takes this vector from the RAM. The interrupt of the KERNAL ends with an RTI, which leads back here.
+interrupt_without_rom:
+        pha
+        lda #>rom_is_done
+        pha
+        lda #<rom_is_done
+        pha
+        lda #$24                        ; flags, for the RTI only. B is clear, which PHP would set: this is no BRK
+        pha
+        sta ROM_IN
+        jmp (rom_interrupt)
+rom_is_done:
+        sta ROM_OUT
+        pla
+        rti
+
+; Once a frame, in the interrupt of the KERNAL. The game counts 60 a second: with PAL each fifth frame counts twice.
+frame:  sta ROM_OUT
+        jsr jiffy
+        lda ntsc
+        bne +
+        dec fifth
+        bne +
+        lda #5
+        sta fifth
+        jsr jiffy
++       sta ROM_IN
+        jsr count_keys
+        jmp (old_frame)
+jiffy:  jmp (IRQ)
+
+count_keys:
+        lda BUFFERED
+        ora PENDING
+        sta KEYS
+nobody_yet:
+        rts
+
+GETIN:  sta ROM_IN
+        jsr $ffe4
+        pha
+        jsr count_keys
+        pla
+        sta ROM_OUT                     ; keeps A and the flags
+        rts
+SETLFS: sta ROM_IN
+        jsr $ffba
+        sta ROM_OUT
+        rts
+SETNAM: sta ROM_IN
+        jsr $ffbd
+        sta ROM_OUT
+        rts
+LOAD:   sta ROM_IN                      ; it writes to the RAM under the ROM,
+        jsr $ffd5
+        sta ROM_OUT
+        rts
+SAVE:   sta ROM_IN                      ; and reads from there
+        jsr $ffd8
+        sta ROM_OUT
+        rts
+
+function_keys:
+        !byte F1, F1+4, F1+1, F1+5, F1+2, F1+6, F1+3, F1+7      ; F1 to F8
+IRQ:    !word nobody_yet                ; the game puts its own here, and goes on to what was here
+KEYS:   !byte 0                         ; not 0: a key waits
+ntsc:   !byte 0
+fifth:  !byte 5
+old_frame:
+        !word 0
+rom_interrupt:
+        !word 0
+
+game:
+        !source "game.a"
