@@ -1,0 +1,238 @@
+; Does the engine of the C64 run on a Plus/4 with 64 KB? For ACME: `make smoke-plus4`, and `make test-plus4` runs it.
+; The image is the same, byte for byte. This program lets it think about a few positions with the ROMs switched out, and
+; leaves the answers at RESULTS, for tests/vice_plus4.py to compare. It is no game yet.
+;
+; Memory: this program from $1001, the engine $2000 to $7FFF, WORK and the table $8000 to $9FFF under the BASIC ROM.
+
+CAISSA_BASE = $2000
+        !source "caissa.a"
+WORK_END = $a000                        ; behind the table
+TABLE    = $9000
+
+CHROUT  = $ffd2                         ; of the KERNAL
+ROM_IN  = $ff3e                         ; of the TED: a write of anything switches the ROMs in,
+ROM_OUT = $ff3f                         ; or out. $FD00 to $FF3F are the chips either way
+
+RESULTS = $1e00                         ; 16 bytes a position: status, best 2, score 2, nodes 4, depth, why, game kept
+SUMMARY = $1df0                         ; finished ($A5), what went wrong, stack used, positions
+zeropage = $1c00                        ; a copy of it
+
+WRONG_IMAGE = 1                         ; what may go wrong, a bit each
+WRONG_ZEROPAGE = 2
+WRONG_GUARD = 4
+
+        * = $1001
+        !word basic_end, 2026           ; 2026 SYS 4109
+        !byte $9e
+        !text "4109"
+        !byte 0
+basic_end:
+        !word 0
+
+start:  php
+        sei                             ; no interrupt: with the ROMs out its vector would be whatever the RAM has
+        sta ROM_OUT
+        lda #0
+        sta SUMMARY
+        sta SUMMARY+1
+        sta SUMMARY+3
+
+; ---- marks, to see afterwards what the engine wrote to ----
+
+        ldx #2
+-       lda $00,x
+        sta zeropage,x
+        inx
+        bne -
+        tsx
+        stx stack
+        lda #$aa
+-       sta $0100,x                     ; the free part of the stack, down to $0120
+        dex
+        cpx #$1f
+        bne -
+        ldy #>WORK_END                  ; and all RAM from the table to the chips: each page with its number
+mark:   sty at+2
+        tya
+        ldx #0
+at:     sta $ff00,x
+        inx
+        bne at
+        iny
+        cpy #$fd
+        bne mark
+
+; ---- the engine ----
+
+        ldx #6
+-       lda CAISSA_BASE+$20,x
+        cmp signature,x
+        beq +
+        jmp wrong_image
++       dex
+        bpl -
+        lda #0
+        ldx #<(caissa_log_max+1 - caissa_flags)
+-       sta caissa_flags,x              ; no book, no limits, no callback, no log
+        dex
+        bpl -
+        sta caissa_hook
+        sta caissa_hook+1
+        jsr caissa_reset
+
+next:   lda SUMMARY+3
+        asl
+        tax
+        lda positions,x
+        sta caissa_in
+        lda positions+1,x
+        beq finished
+        sta caissa_in+1
+        ldx SUMMARY+3
+        lda depths,x
+        sta caissa_depth
+        lda #$aa                        ; as the simulator leaves the table before each position
+        ldy #>TABLE
+fill:   sty fill_at+2
+        ldx #0
+fill_at:
+        sta $ff00,x
+        inx
+        bne fill_at
+        iny
+        cpy #>WORK_END
+        bne fill
+
+        lda SUMMARY+3                   ; the place for the answer
+        asl
+        asl
+        asl
+        asl
+        sta result
+        jsr caissa_from_fen
+        bne answer
+        ldx #3
+-       lda caissa_check,x              ; the number of the position
+        sta before,x
+        dex
+        bpl -
+        jsr caissa_hint
+answer: ldx result
+        sta RESULTS,x
+        ldy #0
+-       lda caissa_best,y               ; best, score, nodes_done, depth_done
+        sta RESULTS+1,x
+        inx
+        iny
+        cpy #9
+        bne -
+        lda caissa_why
+        sta RESULTS+1,x
+        ldy #3
+-       lda caissa_check,y
+        cmp before,y
+        bne changed
+        dey
+        bpl -
+        lda #1
+        !byte $2c                       ; skips the next two bytes
+changed:
+        lda #0
+        sta RESULTS+2,x
+        inc SUMMARY+3
+        jmp next
+
+wrong_image:
+        lda #WRONG_IMAGE
+        jsr wrong
+
+; ---- what became of the marks ----
+
+finished:
+        ldx #2
+-       lda $00,x
+        cmp zeropage,x
+        bne wrong_zeropage
+        inx
+        bne -
+        beq guard                       ; always
+wrong_zeropage:
+        lda #WRONG_ZEROPAGE
+        jsr wrong
+guard:  ldy #>WORK_END
+page:   sty compare+2
+        tya
+        ldx #0
+compare:
+        cmp $ff00,x
+        bne wrong_guard
+        inx
+        bne compare
+        iny
+        cpy #$fd
+        bne page
+        beq used                        ; always
+wrong_guard:
+        lda #WRONG_GUARD
+        jsr wrong
+used:   ldx #$20
+-       lda $0100,x
+        cmp #$aa
+        bne deepest
+        inx
+        bne -
+deepest:
+        dex
+        stx result
+        lda stack
+        sec
+        sbc result
+        sta SUMMARY+2                   ; bytes
+
+        sta ROM_IN                      ; before the interrupts come back
+        plp
+        ldy #0
+        lda SUMMARY+1
+        beq print
+        ldy #bad - good
+print:  lda good,y
+        beq done
+        jsr CHROUT                      ; keeps Y
+        iny
+        bne print                       ; always
+done:   lda #$a5
+        sta SUMMARY
+        rts                             ; to BASIC
+
+wrong:  ora SUMMARY+1
+        sta SUMMARY+1
+        rts
+
+signature:
+        !text "CAISSA"
+        !byte 2                         ; the version of the interface
+good:   !text "CAISSA RUNS", 13, 0
+bad:    !text "CAISSA FAILS", 13, 0
+stack:  !byte 0
+result: !byte 0
+before: !fill 4
+
+; ---- the positions: tests/vice_plus4.py reads depth and text from here ----
+
+        !macro fen .text { !text .text, 0 }
+depths: !byte 4, 3, 5, 4, 3, 4, 5, 3
+positions:
+        !word fen0, fen1, fen2, fen3, fen4, fen5, fen6, fen7, 0
+fen0:   +fen "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+fen1:   +fen "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
+fen2:   +fen "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1"
+fen3:   +fen "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 0 1" ; mate in one
+fen4:   +fen "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1"
+fen5:   +fen "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1"                             ; promotions
+fen6:   +fen "8/8/8/3pP3/8/4k3/8/4K2R w K d6 0 2"                                  ; en passant, castling
+fen7:   +fen "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"                                      ; stalemate: no move
+
+        !if * > zeropage { !error "the program reaches its buffers" }
+
+        * = CAISSA_BASE
+        !binary "core.bin"
