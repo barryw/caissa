@@ -6,7 +6,7 @@ The core is a block of 6502 code and data that plays chess. Your program, the ho
 
 - [A game with a user interface](#a-game-with-a-user-interface) is all that most programs need. The nine calls of [the bare core](#the-bare-core) are for a host that wants to do the rest itself.
 - `examples/example.c` and `examples/example.bas` are complete hosts. `make hosts` builds both and puts them on a disk with the core, `build/6502/hosts.d64`.
-- `src/include/caissa_core.h` is the interface for C.
+- `src/include/caissa_core.h` is the interface for C. `make headers` makes the same for assemblers out of it: `build/6502/caissa.a` for ACME, `caissa.asm` for KickAssembler, `caissa.inc` for ca65. Define `CAISSA_BASE` before you include one; then `jsr caissa_go` and `lda caissa_from` work.
 - `src/game.s` and `src/api.s` are the exact contract; this text explains it.
 
 Every number here was measured, in a simulator that counts cycles, or in VICE where that is said. **Nothing here has been tried on a real C64.** Where it says "at most", that is the most measured, not a proven bound, unless it is called a limit.

@@ -12,6 +12,8 @@
 #   FC_CHARGEN=/path/to/file. It only draws the pieces: moves and cycle counts were the same without it.
 # - To run The Final ChessCard: CHESSCARD_ROMS=/path/to/directory with its program ROMs (32 KB files, known by
 #   their SHA-1, see tools/match/chesscard.py). Without it the tests that play it are skipped.
+# - acme, ca65 and KickAssembler (KICKASS=/path/to/KickAss.jar, and java): without one of them its include file is only
+#   compared, not assembled.
 # - Stockfish, to make openings (tools/match/make_openings.py) and for matches against `stockfish:ELO`;
 #   without it one test is skipped.
 PY ?= python3
@@ -146,6 +148,13 @@ $(IMAGE)/place.o: tools/place.s
 	$(ASSEMBLE)
 $(IMAGE)/place.bin: $(IMAGE)/place.o
 	$(MOS)/ld.lld --oformat=binary --image-base=0 -Ttext=0 -e 0 $< -o $@
+
+# The numbers of the interface for assemblers: caissa.a for ACME, caissa.asm for KickAssembler, caissa.inc for ca65.
+.PHONY: headers
+headers: $(IMAGE)/caissa.a      ## the interface for ACME, KickAssembler and ca65, build/6502/caissa.*; that for C is in src/include
+$(IMAGE)/caissa.a: $(ASM)/include/caissa_core.h tools/headers.py
+	@mkdir -p $(@D)
+	$(PY) tools/headers.py $< $(@D)
 
 # The example hosts of examples/ and a disk with them and the core, for the default addresses. Needed: mos-c64-clang
 # of the llvm-mos SDK (CC64=), and petcat and c1541 of VICE. LOAD"EXAMPLE",8 or LOAD"BASIC",8, then RUN.
@@ -318,4 +327,4 @@ clean:          ## removes what the build made, by name: matches and data in bui
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) build/6502/search_for_shadow.c $(addprefix $(IMAGE)/,variables \
 	    gen_tables tables.s constants.inc core.elf core.bin core.sym core.prg caissa.rel place.o place.bin fits.ld example.prg example.prg.elf \
-	    basic.prg hosts.d64)
+	    basic.prg hosts.d64 caissa.a caissa.asm caissa.inc)

@@ -1,5 +1,5 @@
 /* The Caissa chess core for a host in C. EMBEDDING.md says what each call and each field does; game.s and api.s are the
- * contract.
+ * contract. `make headers` makes the includes for ACME, KickAssembler and ca65 out of this file: see tools/headers.py.
  *
  * The host loads the image at CAISSA_BASE, fills in the fields of CAISSA that a call reads, calls, and reads the
  * answer there. Define CAISSA_BASE before including this if the image has another BASE.

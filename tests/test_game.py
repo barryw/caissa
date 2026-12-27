@@ -1,7 +1,10 @@
 """The commands and events of src/game.s, for whoever writes a user interface: core_sim --ui is the 6502 and the host's
 memory, this is the interface, and python-chess says what is right. Table is the referee: it knows which events each
 command has to bring, in which order and with which facts, and accepts nothing else."""
+import os
+import shutil
 import subprocess
+import sys
 from random import Random
 from types import SimpleNamespace
 
@@ -793,3 +796,69 @@ def test_the_check_value_tells_positions_apart(image):
                 "r3k2r/8/8/8/8/8/8/R3K2R w Qkq - 0 1", "r3k2r/8/8/8/8/8/8/R3K2R w KQk - 0 1",
                 "r3k2r/8/8/8/8/8/8/R3K1R1 w Qkq - 0 1", "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1", "4k3/8/8/3pP3/8/8/8/4K3 w - - 0 1"]
         assert len({after("", fen) for fen in fens}) == len(fens)
+
+
+# ---- the names for a host ----
+
+sys.path.insert(0, str(ROOT / "tools"))
+import headers  # noqa: E402
+
+HEADER = ROOT / "src/include/caissa_core.h"
+# Where the header has another name than layout.inc, or than the table in game.s.
+LAYOUT = {"USE_BOOK": None, "ROOK": None, "BISHOP": None, "KNIGHT": None, "CHECK": "CHECKED", "P": "PAWN", "N": "KNIGHT",
+          "B": "BISHOP", "R": "ROOK", "Q": "QUEEN", "K": "KING", "WHY_DEPTH": "DEPTH_REACHED", "WHY_NODES": "NODES_SEARCHED",
+          "WHY_TIME": "TIME_UP", "WHY_MOVE_NOW": "MOVE_NOW", "WHY_BOOK": "FROM_BOOK", "WHY_CANCEL": "CANCELLED",
+          "EVENT_MOVE": "MOVED", "EVENT_UNMOVE": "UNMOVED", "EVENT_POSITION": "POSITION_SET", "init": "init", "make": "make_move",
+          "take_back": "replay", "legal": "state"}
+
+
+def test_the_header_has_the_numbers_of_the_core(image):
+    """Every one of them: constants and fields as layout.inc has them, entries as the two tables jump."""
+    names, data = symbols(image), (BUILD / "core.bin").read_bytes()
+    count = 0
+    for name, value, address in headers.names(HEADER.read_text()):
+        name = name.partition("_")[2]
+        if address and not 0x40 <= value < 0x80:
+            assert data[value] == 0x4C
+            assert int.from_bytes(data[value + 1:value + 3], "little") == names[LAYOUT.get(name, name)], name
+        else:
+            layout = LAYOUT.get(name, name.removeprefix("EVENT_").upper())
+            if layout is None:
+                continue
+            assert value == names[layout] - address * names["image_start"], name
+        count += 1
+    assert count == 108
+
+
+SOURCE = """
+ jsr caissa_go
+ lda caissa_text
+ cmp #CAISSA_EVENT_REFUSED
+ ldx #CAISSA_NONE
+"""
+
+
+@pytest.mark.parametrize("file, assembler, head", [
+    ("caissa.a", "acme", '!to "out", plain\n* = $1000\nCAISSA_BASE = $3000\n!source "caissa.a"'),
+    ("caissa.inc", "ca65", '.org $1000\nCAISSA_BASE = $3000\n.include "caissa.inc"'),
+    ("caissa.asm", "java", '* = $1000\n.const CAISSA_BASE = $3000\n#import "caissa.asm"')],
+    ids=("acme", "ca65", "kickassembler"))
+def test_the_includes_for_assemblers(file, assembler, head, tmp_path):
+    subprocess.run([sys.executable, ROOT / "tools/headers.py", HEADER, tmp_path], check=True)
+    # The same in all three, whoever assembles them.
+    text = (tmp_path / file).read_text()
+    for name, value, address in headers.names(HEADER.read_text()):
+        assert f"{name} = {'CAISSA_BASE + ' * address}${value:0{4 if address else 2}x}\n" in text
+    jar = os.environ.get("KICKASS", "")
+    if not shutil.which(assembler) or (assembler == "java" and not jar):
+        pytest.skip(f"{assembler} is not here" if assembler != "java" else "KICKASS= is the path of KickAss.jar")
+    (tmp_path / "host.s").write_text(head + SOURCE)
+    if assembler == "ca65":
+        (tmp_path / "flat").write_text("MEMORY { M: start = 0, size = $10000, file = %O; } SEGMENTS { CODE: load = M; }")
+        commands = [["ca65", "host.s", "-o", "host.o"], ["ld65", "-C", "flat", "host.o", "-o", "out"]]
+    else:
+        commands = [["acme", "host.s"] if assembler == "acme" else ["java", "-jar", jar, "host.s", "-binfile", "-o", "out"]]
+    for command in commands:
+        done = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+        assert done.returncode == 0, done.stdout + done.stderr
+    assert (tmp_path / "out").read_bytes().hex() == "200f88" + "ad7830" + "c914" + "a2ff"
