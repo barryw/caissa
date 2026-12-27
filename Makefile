@@ -340,7 +340,7 @@ COVERED := src model tests tools examples docs Makefile README.md .gitignore .wo
 coverage: has-python            ## how much of the engine, the model and the tools the tests run; as long as `test` and more
 	@$(PY) -c 'import coverage' && test -x "$(MOS)/llvm-dwarfdump" || { echo "needs coverage in $(PY), and llvm-dwarfdump in MOS=" >&2; exit 1; }
 	rm -rf $(COVERAGE)
-	mkdir -p $(COVERAGE)/tree $(COVERAGE)/6502 $(COVERAGE)/exact
+	mkdir -p $(COVERAGE)/tree $(COVERAGE)/6502 $(COVERAGE)/exact $(COVERAGE)/marked
 	cp -R $(COVERED) $(COVERAGE)/tree
 	printf '[run]\nsource = %s\ndata_file = %s\nparallel = true\npatch = subprocess\n' \
 	    "$(CURDIR)/$(COVERAGE)/tree/tools" "$(CURDIR)/$(COVERAGE)/python.data" > $(COVERAGE)/coveragerc
@@ -348,7 +348,9 @@ coverage: has-python            ## how much of the engine, the model and the too
 	COVERAGE_6502="$(CURDIR)/$(COVERAGE)/6502" $(MAKE) -C $(COVERAGE)/tree test \
 	    PYTEST='$(PY) -m coverage run --rcfile="$(CURDIR)/$(COVERAGE)/coveragerc" $(wordlist 2,99,$(PYTEST))'
 	$(if $(EXACT),COVERAGE_6502="$(CURDIR)/$(COVERAGE)/exact" $(MAKE) -C $(COVERAGE)/tree test-exact)
-	set -e; for book in 0 1; do for table in 4 2 0; do $(MAKE) -C $(COVERAGE)/tree image \
+	cp -R src/* $(COVERAGE)/marked
+	$(PY) tools/coverage_report.py --mark $(COVERAGE)/marked
+	set -e; for book in 0 1; do for table in 4 2 0; do $(MAKE) -C $(COVERAGE)/tree image relocatable ASM=../marked \
 	    IMAGE=../images/book$$book-tt$$table BOOK=$$book TT_KB=$$table TT=0xC000; done; done
 	cd $(COVERAGE)/tree && $(PY) -m coverage combine -q --rcfile=../coveragerc && \
 	    $(PY) -m coverage json -q --rcfile=../coveragerc -o ../python.json

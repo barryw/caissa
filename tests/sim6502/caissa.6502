@@ -169,6 +169,20 @@ suites {
       assert([caissa_number].w == 0, "No half-move played")
     }
 
+    test("own-king-in-check", "Status 2, too, for a move that leaves the own king in check") {
+      [caissa_in] = [in_check]
+      jsr([from_fen], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_from] = $04
+      [caissa_to] = $13
+      jsr([play], stop_on_address = [returned], fail_on_brk = true)
+
+      assert(a == [CAISSA_BAD_MOVE], "The king may not step to d2, which the rook attacks")
+      assert([caissa_number].w == 0, "It is not played")
+      [caissa_to] = $14
+      jsr([play], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_DONE], "It may take the rook")
+    }
+
     test("castling-short", "White castles: king and rook, there and back") {
       [caissa_in] = [castles]
       jsr([from_fen], stop_on_address = [returned], fail_on_brk = true)
@@ -269,6 +283,18 @@ suites {
       assert(memcmp([first_text], [san_check], 6), "It is written b8=Q+")
       assert([second_event] == [CAISSA_EVENT_TURN], "Turn")
       assert([second_game_state] == [CAISSA_CHECK], "Black is in check")
+    }
+
+    test("promotion-ignored", "In a move that is none the field promotion does nothing") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_from] = $14
+      [caissa_to] = $34
+      [caissa_promotion] = [CAISSA_Q]
+      jsr([play], stop_on_address = [returned], fail_on_brk = true)
+
+      assert(a == [CAISSA_DONE], "Done")
+      assert([first_promotion] == 0, "The event says that there is no promotion")
+      assert((peekword([CAISSA_BASE] + $3d) + $34).b == [CAISSA_P], "and there is a pawn on e4")
     }
 
     test("back", "Taken back move by move, to the beginning") {
@@ -423,6 +449,39 @@ suites {
       assert([second_event] == [CAISSA_EVENT_GAMEOVER], "The game is over")
       assert([second_result] == [CAISSA_DRAWN], "a draw")
       assert([second_game_state] == [CAISSA_INSUFFICIENT], "for want of material")
+    }
+
+    test("over-at-once", "A new position in which the game is over: position, then gameover") {
+      [caissa_in] = [mated]
+      jsr([from_fen], stop_on_address = [returned], fail_on_brk = true)
+
+      assert(a == [CAISSA_DONE], "Done")
+      assert([count] == 2, "Two events")
+      assert([first_event] == [CAISSA_EVENT_POSITION], "Draw all squares")
+      assert([second_event] == [CAISSA_EVENT_GAMEOVER], "The game is over")
+      assert([second_result] == [CAISSA_WHITE_WON], "White has won")
+      assert([second_game_state] == [CAISSA_CHECKMATE], "by mate")
+    }
+
+    test("nothing-goes-on", "Status 6: when the game is over, for all but back and a new game") {
+      [caissa_in] = [mated]
+      jsr([from_fen], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_depth] = 1
+      jsr([play], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_GAME_IS_OVER], "play")
+      jsr([go], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_GAME_IS_OVER], "go")
+      jsr([hint], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_GAME_IS_OVER], "hint")
+      jsr([resign], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_GAME_IS_OVER], "resign")
+      jsr([draw], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_GAME_IS_OVER], "draw")
+      jsr([flag], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_GAME_IS_OVER], "flag")
+      jsr([targets], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_GAME_IS_OVER], "targets")
+      assert([first_event] == [CAISSA_EVENT_REFUSED], "It is refused")
     }
 
     test("resign", "The side to move gives up, or the one that the host names") {
@@ -592,6 +651,24 @@ suites {
       assert(memcmp(peekword([CAISSA_BASE] + $3d), [kept_board], 128), "and so is the board")
     }
 
+    test("hint-ended", "move_now and cancel end a hint, too") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      [act_on] = [CAISSA_EVENT_TICK]
+      [act_at] = 100
+      [act_with] = [caissa_move_now]
+      jsr([hint], stop_on_address = [returned], fail_on_brk = true)
+
+      assert([answer] == [CAISSA_DONE], "move_now is taken")
+      assert([caissa_why] == [CAISSA_WHY_MOVE_NOW], "Why 4")
+      assert(([events] + peekbyte([count]) - 1).b == [CAISSA_EVENT_HINT], "The last event is the hint")
+      [act_with] = [caissa_cancel]
+      jsr([hint], stop_on_address = [returned], fail_on_brk = true)
+      assert([answer] == [CAISSA_DONE], "cancel is taken")
+      assert([caissa_why] == [CAISSA_WHY_CANCEL], "Why 6")
+      assert(([events] + peekbyte([count]) - 1).b == [CAISSA_EVENT_HINT], "The last event is the hint")
+      assert([caissa_number].w == 0, "Nothing is played")
+    }
+
     test("no-limit", "Status 5: without ticks a search needs nodes or depth, and jiffies have no clock") {
       jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
       [caissa_flags] = [CAISSA_NO_TICK]
@@ -620,6 +697,22 @@ suites {
       assert([caissa_callback].w == [callback], "It is there again after a search with ticks")
     }
 
+    test("move-now-without-ticks", "The order works without ticks, here from the host's own callback") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_callback] = [callback]
+      [caissa_flags] = [CAISSA_NO_TICK]
+      [caissa_depth] = 32
+      [act_on] = [CAISSA_EVENT_TICK]
+      [act_at] = 100
+      [act_with] = [caissa_move_now]
+      jsr([go], stop_on_address = [returned], fail_on_brk = true)
+
+      assert([answer] == [CAISSA_DONE], "The order was taken")
+      assert([caissa_why] == [CAISSA_WHY_MOVE_NOW], "Why 4")
+      assert([count] == 4, "Thinking, bestmove, move and turn")
+      assert([caissa_number].w == 1, "The move is played")
+    }
+
     ; ---- the hook ----
 
     test("busy", "Status 8: the hook may give no command, but for the four") {
@@ -639,6 +732,33 @@ suites {
       [caissa_to] = $44
       jsr([play], stop_on_address = [returned], fail_on_brk = true)
       assert([answer] == [CAISSA_DONE], "write_text is taken")
+    }
+
+    test("read-text-in-the-hook", "read_text is taken from the hook") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      [source] = [no_move]
+      [target] = [caissa_text]
+      [size] = 5
+      jsr([copy], stop_on_address = [returned], fail_on_brk = true)
+      [act_on] = [CAISSA_EVENT_POSITION]
+      [act_with] = [caissa_read_text]
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+
+      assert([answer] == [CAISSA_BAD_MOVE], "e2e9 is no move, and it is read_text that says so")
+      assert(a == [CAISSA_DONE], "The command goes on")
+    }
+
+    test("hook-taken-away", "The hook becomes 0 in the middle of a command: nothing more is heard") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      [act_on] = [CAISSA_EVENT_MOVE]
+      [act_with] = [deafen]
+      [caissa_from] = $14
+      [caissa_to] = $34
+      jsr([play], stop_on_address = [returned], fail_on_brk = true)
+
+      assert(a == [CAISSA_DONE], "Done")
+      assert([count] == 1, "The event move, and no turn")
+      assert([caissa_number].w == 1, "The move is played")
     }
 
     test("no-hook", "Without a hook all is the same, and nobody hears of it") {
@@ -712,6 +832,43 @@ suites {
       assert([caissa_number].w == 0, "to the first")
     }
 
+    test("from-the-log", "The line was lost: the whole game played again from the log") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      $fb = [shuffle]
+      jsr([play_line], stop_on_address = [returned], fail_on_brk = true)
+      jsr([keep], stop_on_address = [returned], fail_on_brk = true)
+      memfill([saved], 32, 0)
+      [source] = [log]
+      [target] = [saved]
+      [size] = 16                                      ; 8 moves of 2 bytes, and a 0 behind them for play_line
+      jsr([copy], stop_on_address = [returned], fail_on_brk = true)
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      $fb = [saved]
+      jsr([play_line], stop_on_address = [returned], fail_on_brk = true)
+
+      assert(a == [CAISSA_DONE], "All are taken")
+      assert(memcmp([caissa_number], [kept] + 50, 6), "The same number of half-moves, and the same check")
+      assert([caissa_result] == [CAISSA_DRAWN], "and the same end")
+    }
+
+    test("reset", "When nothing was broken off it changes nothing") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_from] = $14
+      [caissa_to] = $34
+      jsr([play], stop_on_address = [returned], fail_on_brk = true)
+      jsr([keep], stop_on_address = [returned], fail_on_brk = true)
+      jsr([reset], stop_on_address = [returned], fail_on_brk = true)
+
+      assert(a == [CAISSA_DONE], "Done")
+      assert([count] == 0, "No event")
+      assert(memcmp([caissa_status] + 1, [kept] + 1, 63), "The parameter block is as it was")
+      assert(memcmp(peekword([CAISSA_BASE] + $3d), [kept_board], 128), "and so is the board")
+      [caissa_from] = $64
+      [caissa_to] = $44
+      jsr([play], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_DONE], "The game goes on")
+    }
+
     test("reset-in-a-move", "A program broken off in the event move: after reset the game goes on") {
       jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
       [act_on] = [CAISSA_EVENT_MOVE]
@@ -732,6 +889,22 @@ suites {
       [caissa_to] = $44
       jsr([play], stop_on_address = [returned], fail_on_brk = true)
       assert(a == [CAISSA_DONE], "and Black can answer")
+    }
+
+    test("reset-in-bestmove", "Broken off in the event bestmove: the move is not played yet, and the game goes on") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_depth] = 1
+      [act_on] = [CAISSA_EVENT_BESTMOVE]
+      [act_with] = [returned]
+      jsr([go], stop_on_address = [returned], fail_on_brk = true)
+      jsr([reset], stop_on_address = [returned], fail_on_brk = true)
+
+      assert([caissa_valid] == 1, "The position is there")
+      assert([caissa_number].w == 0, "without the move")
+      [act_on] = $ff
+      jsr([go], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_DONE], "The core thinks again")
+      assert([caissa_number].w == 1, "and plays")
     }
 
     test("reset-in-a-search", "Broken off in a tick: after reset the position is lost, and a new game is not") {
@@ -844,6 +1017,12 @@ suites {
       jsr([make], stop_on_address = [returned], fail_on_brk = true)
       assert([caissa_status] == [CAISSA_BAD_MOVE], "Not twice")
       assert([caissa_log_count].w == 1, "Nothing has changed")
+      [caissa_in] = [in_check]
+      jsr([set_fen], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_move] = $1304
+      jsr([make], stop_on_address = [returned], fail_on_brk = true)
+      assert([caissa_status] == [CAISSA_BAD_MOVE], "Nor a move that leaves the own king in check")
+      assert([caissa_log_count].w == 0, "It is not played")
     }
 
     test("take-back", "The last move is taken back, then status 3") {

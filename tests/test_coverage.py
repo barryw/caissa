@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import coverage_report as report  # noqa: E402
 
-FLOOR = {"floor": {"instructions": 0, "branch ways": 0}, "never": {}}
+FLOOR = {"floor": {"instructions": 0, "branch ways": 0}, "never": {}, "one way": {}}
 
 
 @pytest.fixture(scope="module")
@@ -23,8 +23,9 @@ def built(tmp_path_factory):
         shutil.copytree(ROOT / folder, tree / folder, ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(ROOT / "Makefile", tree)
     (tree / "where.mk").write_text("where:\n\t@echo '$(MOS)'\n")
+    report.mark(tree / "src")
     environment = {**os.environ, "CFLAGS": "-O1 -DCOVERAGE"}
-    subprocess.run(["make", "-C", tree, "image", "build/6502/core_sim"], check=True, capture_output=True, env=environment)
+    subprocess.run(["make", "-j4", "-C", tree, "image", "relocatable", "build/6502/core_sim"], check=True, capture_output=True, env=environment)
     mos = subprocess.run(["make", "-s", "-C", tree, "-f", "Makefile", "-f", "where.mk", "where"], check=True, capture_output=True, text=True)
     sources = {file.name: file.read_text().splitlines() for file in [*(tree / "src").glob("*.s"), tree / "build/6502/tables.s"]}
     return tree, sources, report.Image(tree / "build/6502", sources, Path(mos.stdout.strip()))
@@ -63,25 +64,40 @@ def test_an_instruction_that_no_test_reaches_shows_as_not_run(built, tmp_path):
     assert ran_at(image, new, "init") and ran_at(image, game, "init")
     assert not ran_at(image, new, "search") and ran_at(image, game, "search")
     few, never, *_ = report.engine([image], new, sources)
-    more, fewer, one_way, wrong = report.engine([image], game, sources)
+    more, fewer, one_way, wrong, in_macros = report.engine([image], game, sources)
     assert report.total(few)[0] == report.total(more)[0] == len(image.code)
     assert report.total(few)[1] < report.total(more)[1] == len(image.code) - len(fewer)
     assert "search" in {label for _, label in never} - {label for _, label in fewer}
     assert one_way and all(image.data[next(at for at, code in image.code.items() if code == where)] in report.BRANCHES
                            for where, _, _ in one_way)
-    assert not wrong
+    assert not wrong and in_macros > 30
     branch = next(at for at, (file, line, _) in image.code.items() if report.ALWAYS.search(sources[file][line - 1])
                   and image.data[at] in report.BRANCHES and image.code[at] in game)
     assert "says the source" in report.engine([image], {**game, image.code[branch]: report.RAN | report.NOT_TAKEN}, sources)[3][0]
     # The floor, and the reasons why something never runs.
     table, line = {"api.s": [10, 9, 4, 3]}, [(("api.s", 3, 0), "spare+2")]
     text = {"api.s": ["", "", "        nop"]}
-    assert report.judge({"floor": {"instructions": 90, "branch ways": 75}, "never": {"api.s": {"spare+2": "why"}}}, table, line, text) == []
-    assert report.judge({**FLOOR, "never": {"api.s": {"spare": "why"}}}, table, line, text) == []
-    assert "no reason" in report.judge(FLOOR, table, line, text)[0]
-    assert "but it ran" in report.judge({**FLOOR, "never": {"api.s": {"spare+2": "why"}}}, table, [], text)[0]
-    said = report.judge({"floor": {"instructions": 90.1, "branch ways": 75.1}, "never": {"api.s": {"spare": "why"}}}, table, line, text)
+    assert report.judge({"floor": {"instructions": 90, "branch ways": 75}, "never": {"api.s": {"spare+2": "why"}}, "one way": {}}, table, line, [], text) == []
+    for name, never, one_way in ("never", line, []), ("one way", [], [(*line[0], "always taken")]):
+        reason = {"api.s": {"spare+2": "why"}}
+        assert report.judge({**FLOOR, name: reason}, table, never, one_way, text) == []
+        assert "no reason" in report.judge(FLOOR, table, never, one_way, text)[0]
+        assert "has a reason" in report.judge({**FLOOR, name: reason}, table, [], [], text)[0]
+        said = report.judge({**FLOOR, name: {"api.s": {"spare": "why"}}}, table, never, one_way, text)
+        assert "no reason" in said[0] and "has a reason" in said[1]         # a name is not for all that follows it
+    said = report.judge({**FLOOR, "floor": {"instructions": 90.1, "branch ways": 75.1}}, table, [], [], text)
     assert [each.split(":")[0] for each in said] == ["instructions", "branch ways"]
+
+
+def test_only_runs_of_the_engine_count(built):
+    """Wherever it lies; but not with a fault in an operand or in a table."""
+    tree, _, image = built
+    assert image.data == (ROOT / "build/6502/core.bin").read_bytes()        # the marks change nothing
+    assert image.is_of(image.data) and image.is_of(report.place.place(image.rel, 0x1000, 0x7000, 0x8000, 0x60))
+    for name, offset in ("table_clock", 1), ("MARGIN_LOW", 0), ("search", 0):
+        fault = bytearray(image.data)
+        fault[next(at for at, label in image.labels if label == name) + offset] ^= 1
+        assert not image.is_of(bytes(fault)), name
 
 
 def test_both_ways_of_a_branch_are_told_apart(built, tmp_path):

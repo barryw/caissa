@@ -40,13 +40,14 @@ steps:
     commands:
       - for place in usual low apart; do timeout 120 dotnet /app/Sim6502TestRunner.dll -s build/sim6502/$place/caissa.6502 || exit 1; done
 
-  - name: test
+  # The usual programs, without the longest tests; the next step runs all of them.
+  - name: test-fast
     image: *image
     commands:
       # The limit of pytest does not end a process that has stopped; this one does, with all that make started.
-      - timeout -k 30 1800 make -j4 test PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+      - timeout -k 30 900 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
-  # The tests again, counted: prints the table, and fails below the floor of tests/coverage.json.
+  # `make test` with programs that count. A test that fails ends it; so does a figure below the floor of tests/coverage.json.
   - name: coverage
     image: *image
     commands:
