@@ -150,7 +150,7 @@ def test_the_file_fits_where_the_document_says_to_load_it(made, machine):
         assert base > highest and (status, image) == python(file, *where) and not status
     # Its example.
     where = 0x3800, 0x2800, 0xC000, 0x02
-    assert "`$2800` to `$9E59`" in rule and 0x2800 + len(files[1, 4]) - 1 == 0x9E59
+    assert "`$2800` to `$9E68`" in rule and 0x2800 + len(files[1, 4]) - 1 == 0x9E68
     assert machine.place(routine, 0x0301, files[1, 4], 0x2800, *where)[:2] == python(files[1, 4], *where)
 
 

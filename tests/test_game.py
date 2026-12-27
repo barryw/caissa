@@ -17,9 +17,9 @@ from test_shadow import BUILD, POSITIONS, RARE_LINES, ROOT, make, symbols
 
 GAME = 0x5800
 COMMANDS = ("NEW_GAME", "FROM_FEN", "FROM_BOARD", "PLAY", "BACK", "GO", "HINT", "MOVE_NOW", "CANCEL", "RESIGN", "DRAW",
-            "FLAG", "TARGETS", "WRITE_TEXT", "READ_TEXT")
+            "FLAG", "TARGETS", "WRITE_TEXT", "READ_TEXT", "RESET")
 (NEW_GAME, FROM_FEN, FROM_BOARD, PLAY, BACK, GO, HINT, MOVE_NOW, CANCEL, RESIGN, DRAW, FLAG, TARGETS, WRITE_TEXT,
- READ_TEXT) = range(GAME, GAME + 45, 3)
+ READ_TEXT, RESET) = range(GAME, GAME + 48, 3)
 TICK, THINKING, INFO, BESTMOVE, HINTED, MOVED, UNMOVED, POSITION, TURN, GAMEOVER, REFUSED = range(0, 22, 2)
 (DONE, BAD_POSITION, BAD_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT, IS_OVER, WHICH_PIECE, BUSY,
  NOT_THINKING) = range(10)
@@ -477,6 +477,7 @@ def test_what_is_refused(image):
     with Table(image) as ui:
         for command in (PLAY, BACK, GO, HINT, RESIGN, DRAW, FLAG, TARGETS):
             ui.refused(command, NO_POSITION, depth=1)
+        assert ui.call(RESET)[:2] == (DONE, []) and not ui.look().valid
         for command in (MOVE_NOW, CANCEL):
             assert ui.call(command)[:2] == (NOT_THINKING, [])
         ui.set_up("4k3/P7/8/8/8/8/8/4K2R w K - 0 1")
@@ -636,6 +637,147 @@ def test_the_hook_may_go_in_the_middle_of_a_search(image):
                 seen = ui.look()
                 assert (seen.best, seen.score, seen.nodes_done) == (alone.seen.best, alone.seen.score, alone.seen.nodes_done)
                 assert seen.why == BY_NODES
+
+
+# ---- a program that is broken off ----
+
+def quits():
+    return QUIT
+
+
+def test_after_a_command_that_never_returned(image):
+    """At any instruction of any command, or in any event, the program is gone, and its zero page with it. RESET, and a
+    new game is as any; where the core was not at work, the old one goes on, and else there is no position."""
+    whole = lost = 0
+    with Table(image) as ui:
+        def broken(command, when, start="4k3/P7/8/8/8/8/8/4K2R w K - 0 1"):
+            """Is there still a position? The same game goes on then."""
+            ui.set_up(start)
+            ui.play("h1h2")
+            ui.play("e8d7")
+            ui.write(from_=0x60, to=0x70, promotion=5, nodes=30, jiffies=0, depth=0)
+            given = ui.given()
+            status, said, _ = ui.call(command, when)
+            ui.over = None
+            if status is not None:
+                return None                     # it has returned before that
+            busy, thinking = ui.read(ui.names["busy"], 2)
+            assert not busy or ui.call(PLAY)[:2] == (BUSY, [])
+            assert ui.call(RESET)[:2] == (DONE, []) and ui.given() == given
+            if not busy:
+                return None                     # it had not begun, or had just ended
+            seen = ui.look()
+            assert not seen.stopped and not seen.trouble
+            assert bool(seen.valid) == (busy == 2 and not thinking)
+            if seen.valid:
+                if seen.number == 3:
+                    ui.board.push(chess.Move.from_uci("a7a8q") if command == PLAY else ui.best(seen))
+                elif seen.number == 1:
+                    ui.board.pop()
+                if seen.result:
+                    ui.refused(GO, IS_OVER)
+                    ui.back()
+                    return True
+                ui.think(HINT, nodes=30)
+                ui.think(nodes=30)
+                ui.back()
+                ui.back()
+            else:
+                ui.refused(GO, NO_POSITION, depth=1)
+                moves = ui.moves_of_log(seen.number)            # but it can be played again
+                assert [move.uci() for move in moves[:2]] == ["h1h2", "e8d7"][:len(moves)] and moves
+                ui.set_up(start)
+                for move in moves:
+                    queen = chess.Move(move.from_square, move.to_square, chess.QUEEN)
+                    ui.play(queen if queen in ui.board.legal_moves else move, promotion=move.promotion or 5)
+            return bool(seen.valid)
+
+        for command in (PLAY, BACK, GO, HINT, TARGETS, DRAW):
+            n = 1
+            while (there := broken(command, ("e", n, quits))) is not None and n < 20:
+                n += 1
+                whole += there
+                lost += not there
+            ends = {PLAY: 122601, BACK: 60000, GO: 300000, HINT: 200000, TARGETS: 25000, DRAW: 200}[command]
+            for moment in range(30, ends, ends // 23 + 1):
+                lost += broken(command, ("c", moment, quits)) is False
+        assert whole == 9 and lost > 80         # two events of PLAY and BACK each, three of GO, one of HINT and DRAW
+        ui.set_up()                             # a refusal leaves the game whole, too
+        assert ui.call(PLAY, ("e", 1, quits))[0] is None and ui.call(RESET)[0] == DONE
+        ui.play("e2e4")
+        broken(GO, ("t", 40, quits))
+        ui.set_up()                             # and it plays as one that was never broken off
+        again = ui.think(nodes=300)
+        ui.set_up()
+        assert ui.think(nodes=300).seen.score == again.seen.score
+        ui.set_up("7k/8/6K1/8/8/8/8/R7 w - - 0 1")      # mate is told, but not yet that the game is over
+        ui.write(from_=0, to=0x70, promotion=0)
+        assert ui.call(PLAY, ("e", 1, quits))[0] is None and ui.call(RESET)[0] == DONE
+        ui.board.push_uci("a1a8")
+        ui.judge()
+        assert ui.look().result == WHITE_WON
+        ui.refused(GO, IS_OVER, depth=1)
+        ui.back()
+
+
+def test_reset_with_an_order_waiting_and_a_falling_score(image):
+    def acts():
+        if ui.look().trouble:
+            assert ui.enter(MOVE_NOW) == DONE and ui.look().stopped
+            return QUIT
+        ui.ask("c", ui.now + 3000, acts)
+
+    broken = 0
+    with Table(image) as ui:
+        for start in map(fen, POSITIONS[:200:9]):
+            ui.set_up(start)
+            ui.write(nodes=1500)
+            broken += ui.call(HINT, ("c", 3000, acts))[0] is None
+            assert ui.call(RESET)[0] == DONE and ui.look().stopped == ui.look().trouble == 0
+    assert broken
+
+
+def test_reset_after_a_break_among_the_captures_en_passant(image):
+    """While these are looked for, two operands that nothing else writes have another value: see with_ep in moves.s."""
+    def acts():
+        if operands() != whole:
+            return QUIT
+        ui.ask("c", ui.now + 100, acts)
+
+    def operands():
+        return [ui.read(ui.names[name] + 1, 1) for name in ("last_rank_w", "last_rank_b")]
+
+    with Table(image) as ui:
+        whole = operands()
+        ui.set_up("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1")
+        assert ui.call(HINT, ("c", 100, acts))[0] is None and operands() != whole
+        assert ui.call(RESET)[0] == DONE and operands() == whole
+        ui.set_up("n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1")
+
+
+def test_reset_at_every_step_where_callback_is_lent(image):
+    """CALLBACK is the host's again, wherever the command was broken off. And RESET without need changes nothing."""
+    seen = set()
+
+    def acts():
+        seen.add(ui.look().callback)
+        return QUIT
+
+    with Table(image) as ui:
+        ui.set_up()
+        said = ui.think(HINT, nodes=1).said
+        begins, ends = said[0][1], said[-1][1]
+        for moment in (*range(begins + 1, begins + 200, 2), *range(ends - 600, ends, 2)):
+            ui.set_up()
+            ui.write(callback=0x03C0)
+            assert ui.call(HINT, ("c", moment, acts))[0] is None
+            assert ui.call(RESET)[0] == DONE and ui.look().callback == 0x03C0
+        assert len(seen) == 3                   # the host's, that of the core, and one half of each on the way
+        ui.set_up()
+        ui.play("e2e4")
+        before = ui.memory(), ui.given()
+        assert ui.call(RESET)[:2] == (DONE, []) and (ui.memory(), ui.given()) == before
+        ui.back()
 
 
 # ---- move now, cancel, and time ----
@@ -1103,7 +1245,7 @@ def test_the_header_has_the_numbers_of_the_core(image):
                 continue
             assert value == names[layout] - address * names["image_start"], name
         count += 1
-    assert count == 108
+    assert count == 109
 
 
 SOURCE = """

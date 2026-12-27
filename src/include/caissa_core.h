@@ -33,6 +33,7 @@
 #define CAISSA_TARGETS    0x5824
 #define CAISSA_WRITE_TEXT 0x5827
 #define CAISSA_READ_TEXT  0x582A
+#define CAISSA_RESET      0x582D
 
 /* Entries of the bare core, from CAISSA_BASE on. The hook hears nothing of them. */
 #define CAISSA_INIT      0x00
@@ -292,6 +293,9 @@ static inline uint8_t caissa_targets(uint8_t from)
 /* From from, to and promotion to text, as e7e8q, and back. */
 static inline uint8_t caissa_write_text(void) { return caissa_command(CAISSA_WRITE_TEXT); }
 static inline uint8_t caissa_read_text(void) { return caissa_command(CAISSA_READ_TEXT); }
+
+/* Only when no command runs any more, though one has not returned: the program was broken off. See EMBEDDING.md. */
+static inline uint8_t caissa_reset(void) { return caissa_command(CAISSA_RESET); }
 
 /* CAISSA_MOVE_NOW and CAISSA_CANCEL are for the hook and interrupts, in assembly. */
 

@@ -1277,7 +1277,7 @@ static void check_identity(void)
     CHECK(name[11] == TT_ENTRIES / 32 && name[12] == at.zp);
     CHECK((name[13] | name[14] << 8) == symbol("load_end") - image_start);
     CHECK((name[29] | name[30] << 8) == the.board && the.game == image_start + GAME);
-    for (int i = 0; i < 15; i++) CHECK(cpu.mem[the.game + 3 * i] == 0x4C);
+    for (int i = 0; i < 16; i++) CHECK(cpu.mem[the.game + 3 * i] == 0x4C);
     for (int i = 0; i < 9; i++) CHECK(cpu.mem[image_start + 3 * i] == 0x4C);
 }
 

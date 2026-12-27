@@ -23,7 +23,7 @@
         .text
         .p2align 8                      ; link.ld checks that the hot loops cross no page
         .globl gen_captures, gen_quiets
-        .globl capture_step, piece_w, loop_end_w, piece_b, loop_end_b
+        .globl put_last_ranks, capture_step, piece_w, loop_end_w, piece_b, loop_end_b
 
 ; ---- captures ----
 
@@ -264,6 +264,7 @@ with_ep:
         lda #0x80
         sta last_rank_b+1
         jsr captures_go
+put_last_ranks:                         ; reset in game.s needs it too
         lda #LAST_W
         sta last_rank_w+1
         lda #LAST_B

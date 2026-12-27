@@ -28,7 +28,9 @@
 ;   kept for the next one.
 ; - Without a hook a search has the host's CALLBACK, and all else is the same but that nobody hears of it.
 ;
-; These four send no event, whatever they answer, and nor does BUSY. targets sends one only if it is refused.
+; reset is for a host that has broken off a command, so that it never returned: see there. It answers DONE.
+;
+; These four and reset send no event, whatever they answer, and nor does BUSY. targets sends one only if it is refused.
 ; src/include/caissa_core.h has all numbers for a host.
 
         .include "layout.inc"
@@ -58,6 +60,7 @@ game:   jmp new_game
         jmp targets
         jmp write_text
         jmp read_text
+        jmp reset
 
 ; ---- what the search asks, in place of the host's callback ----
 
@@ -110,9 +113,9 @@ hook_in:
         sta callback_kept+1
         lda HOOK+1
         beq 1f
-        stx CALLBACK
         lda #>tick                      ; link.ld checks that both are in this page
-        sta CALLBACK+1
+        sta CALLBACK+1                  ; first: reset goes by it
+        stx CALLBACK
 1:      rts
 
 hook_out:
@@ -141,6 +144,31 @@ move_now:
         rts
 3:      lda #NOT_THINKING
         rts
+
+; ---- after a program that was broken off ----
+
+; For a host that knows that no call runs any more, although one may not have returned: any command can be given then. If
+; the core was at work, or in an event of a search, the position is lost, and VALID says so. In any other event it is
+; whole. The core cannot tell that a call of api.s was broken off: then the host sets up a position. The bytes that the
+; host had in the zero page are not given back.
+reset:
+        lda busy
+        and #1                          ; 2 in an event
+        ora thinking
+        beq 1f
+        lda #0
+        sta VALID
+1:      lda CALLBACK+1
+        cmp #>tick                      ; a host has none in this page
+        bne 2f
+        jsr hook_out
+2:      jsr put_last_ranks              ; or captures would be slower until the next search for one en passant
+        lda #0
+        sta thinking                    ; before STOPPED, as at the end of a search
+        sta STOPPED
+        sta TROUBLE
+        cld
+        jmp done
 
 ; ---- a position ----
 
@@ -274,7 +302,9 @@ done:   lda #DONE
 ; Tells the host. In: A = the event; the zero page is the host's. Changes all registers and flags but D and I.
 send:   ldx HOOK+1
         beq 1f
+        inc busy                        ; 2: see reset
         jsr 2f
+        dec busy
         cld
 1:      rts
 2:      jmp (HOOK)
@@ -814,7 +844,7 @@ CASTLES:
 ; ---- its own memory, all 0 when no command runs, or worth nothing then ----
 
 game_memory:
-busy:           .byte 0                 ; a command runs
+busy:           .byte 0                 ; a command runs: 1, or 2 while the hook has an event of it
 thinking:       .byte 0                 ; and it is a search
 asked:          .byte 0                 ; to end it
 cancelled:      .byte 0                 ;   and to play nothing

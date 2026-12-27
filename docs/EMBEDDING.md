@@ -66,6 +66,7 @@ Your program calls **commands**, and the core calls one routine of yours, the **
 | `$5824` | `targets` | `from` | where the piece on this square can go: `count` squares, one byte each, at `list` |
 | `$5827` | `write_text` | `from`, `to`, `promotion` | writes the move to `text`, as `e7e8q` |
 | `$582A` | `read_text` | `text` | the other way, small or capital letters; status 2 if it is no move |
+| `$582D` | `reset` | | makes the core ready again after [a command that never returned](#if-your-program-is-broken-off) |
 
 `resign` and `flag` are for the side to move unless you write the other one to `side`: 0 White, 8 Black.
 
@@ -109,7 +110,7 @@ events: .word tick-1, thinking-1, info-1, bestmove-1, hinted-1
 | `resign`, `draw`, `flag` | gameover |
 | any of these or `targets`, if refused | refused |
 
-`move_now`, `cancel` and the two for texts send none, and nor does the answer busy.
+`move_now`, `cancel`, `reset` and the two for texts send none, and nor does the answer busy.
 
 **To set it up**, write `hook`, and `log` and `log_max` if moves are to be taken back; then call `new_game`. Without a hook, its high byte 0, all commands work the same, and nobody hears of it. With one the core uses `callback` for itself while it thinks, and gives yours back.
 
@@ -189,6 +190,16 @@ caissa_new_game();
 ```
 
 What it costs: `play` at most 122,639 cycles, 69,160 in positions from games. `go` takes 53,700 more than the bare `search`, for the move and the state after it. The ticks make a search 8.5% slower.
+
+### If your program is broken off
+
+A command that never returns, because of RUN/STOP with RESTORE or because the hook or an interrupt has set the stack back, leaves the core busy: every further command answers 8. **Call `reset`** then. Call it at the start of your program, too, if the core may be in memory from the last run; when nothing was broken off it changes nothing.
+
+- Call it only when no call of the core runs any more, so never from the hook or an interrupt that goes back to one.
+- After it `callback` is yours again, no order waits, and `new_game`, `from_fen` and `from_board` work.
+- **The game goes on** if the hook broke off in any event but tick, thinking and info. A command that had said move or unmove has played it or taken it back; in bestmove the move is not played yet. Everywhere else the position is lost, `valid` is 0, and the other commands answer 4. The moves are still in `log`, and `number` says how many: note it, set up the position that the game began with, and `play` them again.
+- Your own bytes in the core's zero page are lost, unless it was in an event.
+- It also repairs the core after a call of the bare core that was broken off, but does not know of it: set up a position then.
 
 ## The bare core
 
@@ -322,7 +333,7 @@ What your interrupts, the callback and the screen take comes on top of all these
 
 While a call runs, `$02` to `$5A` belong to the core. **An interrupt and the callback must use nothing there.** Everything else in the zero page stays yours.
 
-- **RUN/STOP with RESTORE** makes the KERNAL go to BASIC at once, also in the middle of a call. The core's bytes are then in `$02` to `$5A`, and those of BASIC or of your program are lost. RESTORE comes by the vector at `$0318`, and `SEI` does not hold it off. Point that to an `RTI` while calls run, and put the old address back at the end. Change only one of its two bytes, for RESTORE may come between two writes and would jump to a mixed address. The KERNAL's own address is `$FE47`, and there is an `RTI` at `$FEC1` (KERNAL 901227-03): so `example.c` writes only the low byte, and in BASIC `POKE 792,193` does it and `POKE 792,71` undoes it. **That is right only while the vector holds the KERNAL's own address.** If a cartridge, a fastloader or a monitor has moved it, set both bytes to an `RTI` of your own and put both back, best while nothing can cause an NMI. If RUN/STOP is down when the call returns, BASIC breaks off before that second POKE, and RESTORE stays off until you type it. During a call RESTORE alone and RUN/STOP alone do no harm.
+- **RUN/STOP with RESTORE** makes the KERNAL go to BASIC at once, also in the middle of a call. The core's bytes are then in `$02` to `$5A`, and those of BASIC or of your program are lost. RESTORE comes by the vector at `$0318`, and `SEI` does not hold it off. Point that to an `RTI` while calls run, and put the old address back at the end. Change only one of its two bytes, for RESTORE may come between two writes and would jump to a mixed address. The KERNAL's own address is `$FE47`, and there is an `RTI` at `$FEC1` (KERNAL 901227-03): so `example.c` writes only the low byte, and in BASIC `POKE 792,193` does it and `POKE 792,71` undoes it. **That is right only while the vector holds the KERNAL's own address.** If a cartridge, a fastloader or a monitor has moved it, set both bytes to an `RTI` of your own and put both back, best while nothing can cause an NMI. If RUN/STOP is down when the call returns, BASIC breaks off before that second POKE, and RESTORE stays off until you type it. During a call RESTORE alone and RUN/STOP alone do no harm. If it has happened, [`reset`](#if-your-program-is-broken-off) makes the core ready again.
 - **The KERNAL's interrupt** may go on: its variables begin at `$90`. If you move the zero page, keep it below that: ZP from `$02` to `$37`.
 - **A C compiler works in the zero page too.** Compiled code is fine before and after a call, but not during one. So write the callback and interrupts in assembly, as `example.c` does, or build an image with a ZP that your compiler leaves alone. The second was not tried here.
 - **Compilers may put variables there.** llvm-mos does, unless you give it `-mlto-zp=0`. A log, a FEN or a counter of your interrupt that lands in the core's bytes is lost.
@@ -444,7 +455,7 @@ Both make, byte for byte, the image that the linker makes for the same addresses
 
 **In the C64.** `place.bin` is 376 bytes, works at any address, and is of no use any more when it has returned.
 
-1. Load `caissa.rel` at BASE, but no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out: the file is longer than the image, 28,221 bytes, with the book 30,298, and must end before the ROM or the I/O. For a higher BASE load it lower, and the routine moves the image: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9E59`. All that it covers must be free until the routine has returned. Like `core.bin` it has no load address, so for `LOAD` put two bytes before it.
+1. Load `caissa.rel` at BASE, but no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out: the file is longer than the image, 28,236 bytes, with the book 30,313, and must end before the ROM or the I/O. For a higher BASE load it lower, and the routine moves the image: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9E68`. All that it covers must be free until the routine has returned. Like `core.bin` it has no load address, so for `LOAD` put two bytes before it.
 2. See that it is there: no error from `LOAD`, and `CAISSA` at `$20` from where the file begins. The routine does not look, and with a file that is damaged, cut short or two bytes off it writes anywhere and still says 0.
 3. Fill in 16 bytes of zero page, anywhere from `$02` to `$FF`: where the file lies, BASE, WORK, TT, 2 bytes each, low byte first, and `ZP`, 1 byte. The other 7 are the routine's.
 4. `JSR` to `place.bin` with the address of these bytes in X. A is 0 if the addresses are possible, and then the image is there.
