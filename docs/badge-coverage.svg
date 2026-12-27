@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="22" role="img" aria-label="engine coverage 99.7%">
+<title>engine coverage 99.7%</title>
+<path fill="#352879" d="M0 0h113v22H0z"/>
+<path fill="#9ad284" d="M113 0h47v22h-47z"/>
+<g font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="11" text-anchor="middle">
+<text x="56.5" y="15" fill="#ffffff" textLength="99">engine coverage</text>
+<text x="136.5" y="15" fill="#000000" textLength="33">99.7%</text>
+</g>
+</svg>
