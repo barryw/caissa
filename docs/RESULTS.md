@@ -46,6 +46,7 @@ On 2026-12-26 the directories were set in order. The entries keep the paths and 
 | `core/match/`, `core/train/` | `tools/match/`, with the openings in `tools/match/openings/`, and `tools/train/` |
 | `tools/fast6502_bridge/`, `tools/fastcolossus/` and the Python files of `tools/` | `tools/sim/`, `tools/match/` |
 | `core/build/` | `build/` |
+| `make -C core core-image` | `make image` |
 
 ## Files that entries name and that are gone
 
