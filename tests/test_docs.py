@@ -196,9 +196,9 @@ def facts():
         "**This is not a FIDE rating.** Caïssa has played programs, not rated people.", "**Nothing was played on a real C64.**",
         "at about five times the C64's clock rate. Its time credit gives it more time still",
         "The two equal matches are without that credit.",
-        f"With it, as the card is sold, level 244 would have taken about {credit} s a move, so 86.75% is no result against that level as sold.",
+        f"With it, as the card is sold, the C64 would have asked the card for about {credit} s a move at level 244, so 86.75% is no result against that level as sold.",
         "the times are equal with Caïssa's screen off", "**The clock was kept outside the engine.**",
-        "**Caïssa had no opening book and did not think on the opponent's time.**", "we switched that off, so these are not the settings they start with",
+        "**Caïssa had no opening book and did not think on the opponent's time.**", "All the opponents can, but we switched it off, so these are not always the settings they start with",
         "ahead by a rook for ten half-moves won", "Nine more calls are for a program"]
 
 
