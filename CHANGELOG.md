@@ -1,8 +1,9 @@
 # Changelog
 
-The form is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the numbers follow
+[cog](https://docs.cocogitto.io) writes this file from the commits, and the numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+- - -
 ## [1.0.0] - 2026-12-27
 
 The first release: a chess engine written in 6502 assembly.

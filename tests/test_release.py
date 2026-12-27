@@ -210,7 +210,7 @@ def test_a_host_made_from_the_archive_alone_plays(released, folder, tmp_path):
 
 def test_the_version_is_the_same_everywhere():
     assert re.fullmatch(r"\d+\.\d+\.\d+", VERSION)
-    assert f"\n## [{VERSION}]" in (ROOT / "CHANGELOG.md").read_text()
+    assert re.search(rf"^## (\[{re.escape(VERSION)}\]|v{re.escape(VERSION)}) - ", (ROOT / "CHANGELOG.md").read_text(), re.M)
     said = make(ROOT, "version")
     image = hashlib.sha256((BUILD / "core.bin").read_bytes()).hexdigest()
     assert said.returncode == 0 and said.stdout.startswith(f"Caissa {VERSION}\n") and image in said.stdout

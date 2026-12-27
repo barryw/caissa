@@ -244,7 +244,7 @@ def test_every_other_number_of_the_readme_has_a_source(built):       # noqa: F81
     for fact in sorted(facts(), key=len, reverse=True):
         text = text.replace(fact, "")
     # Names, which are no measurements.
-    text = re.sub(r"\b(C64|Commodore 64|x64sc|mos-c64-clang|6502|6510|sim6502|65SC02|caissa\.d64|version 1\.0\.0|E2E4|E7E8Q|G1E2|2-Clause|Python 3|python3\S*|cc65|ca65|SHA-256"
+    text = re.sub(r"\b(C64|Commodore 64|x64sc|mos-c64-clang|6502|6510|sim6502|65SC02|caissa\.d64|version \d+\.\d+\.\d+|E2E4|E7E8Q|G1E2|2-Clause|Python 3|python3\S*|cc65|ca65|SHA-256"
                   r"|Apache 2\.0|Opus 5\.6|Sonnet 5\.6|in 2026|LOAD\"CHESS\",8)|-j4|width=\"\d+\"|llvm-mos-macos", "", text)
     assert not re.findall(r".{0,30}\d.{0,30}", text)
 
