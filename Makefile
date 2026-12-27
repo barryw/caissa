@@ -256,7 +256,7 @@ test-vice: has-python hosts     ## the example hosts and the simulator beside VI
 	NM=$(MOS)/llvm-nm $(PY) tests/vice_check.py
 	$(PY) tests/vice_opcodes.py
 
-c-test: $(C_TESTS:$(B)/%=run-%) size-limits
+c-test: $(C_TESTS) $(C_TESTS:$(B)/%=run-%) size-limits
 
 test-san: $(C_TESTS:$(B)/%=run-san_%)   ## the tests in C with the sanitizers of the compiler
 
