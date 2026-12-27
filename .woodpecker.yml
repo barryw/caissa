@@ -37,7 +37,8 @@ steps:
   - name: test
     image: *image
     commands:
-      - make -j4 test PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+      # The limit of pytest does not end a process that has stopped; this one does, with all that make started.
+      - timeout -k 30 1800 make -j4 test PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
   - name: lint
     image: *image
