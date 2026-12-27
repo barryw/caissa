@@ -18,6 +18,8 @@
 
 **The model.** `model/` is the engine in C. `tests/test_*.c` test it by itself: moves by perft, positions made and unmade, the search against a plain minimax, the evaluation by what must hold for it, such as that both colours are treated alike.
 
+**Perft of the assembly.** `test_perft_of_the_assembly` in `tests/test_shadow.py` lets the 6502 code itself count the moves in six known positions, 4 or 5 half-moves deep, 15 million positions in all. Its own routines generate each move, test whether it is legal, play it and take it back, on the memory of the C64; no move comes from the model. The numbers are those of python-chess.
+
 **Engine against model.** The simulator in `tools/sim/` runs the 6502 code cycle by cycle, with the model beside it. `shadow` compares every single routine at each call (`tests/test_shadow.py`), `core_sim` whole searches: move, score, nodes, depth and all that is left in memory (`tests/test_core.py`, `tests/exact.py`). Both also stop at a write outside the engine's memory, `core_sim` at a read of the ROMs, too. To show that they can fail, some tests put a fault into the engine and expect that it is found.
 
 **The interface.** `tests/test_game.py` and `tests/test_embed.py` play thousands of moves and commands with python-chess as the referee.
