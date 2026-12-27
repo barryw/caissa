@@ -28,11 +28,13 @@
 
 **The simulator.** `tests/test_nmos6502.py` tests the instructions and their cycles, `tests/vice_opcodes.py` compares them with VICE.
 
+**The documents.** `tests/test_docs.py` looks whether each block of code in the four documents for a developer stands, as it is, in the program that the line above it names, and runs those programs of `examples/`. It gives the commands of the documents in an unpacked archive. To change a block, change the program and copy the lines.
+
 **Matches.** `tests/test_match.py` and the tests of the opponents are about the tools that play the matches of [RESULTS.md](RESULTS.md), not about strength.
 
 ## The sim6502 suites
 
-`tests/sim6502/caissa.6502` has one short case for each promise of [EMBEDDING.md](EMBEDDING.md) that sim6502 can show: every command, status and event, castling, en passant and promotion there and back, each end of a game, saving, `reset`, and the bare core. It reads as an example of how to use the engine. `tests/sim6502/host.s` is the host: a routine for each command, and a hook that notes the events.
+`tests/sim6502/caissa.6502` has one short case for each promise of [API.md](API.md) that sim6502 can show: every command, status and event, castling, en passant and promotion there and back, each end of a game, saving, `reset`, and the bare core. It reads as an example of how to use the engine. `tests/sim6502/host.s` is the host: a routine for each command, and a hook that notes the events.
 
 `make test-sim6502` runs the file with the engine at three places, put there by `tools/place.py`:
 

@@ -36,7 +36,7 @@ NEED = @command -v $(1) >/dev/null || { echo "$(1) is missing: $(2)" >&2; exit 1
 .DEFAULT_GOAL := help
 .PHONY: help
 help:           ## this list
-	@echo "make TARGET, more in the Makefile and docs/EMBEDDING.md:"
+	@echo "make TARGET, more in the Makefile and docs/INTEGRATION.md:"
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  %-14s %s\n", $$1, $$2 }' Makefile
 
 FC := build/fastcolossus

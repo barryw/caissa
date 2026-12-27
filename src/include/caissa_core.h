@@ -1,4 +1,4 @@
-/* The Caissa chess core for a host in C. EMBEDDING.md says what each call and each field does; game.s and api.s are the
+/* The Caissa chess core for a host in C. docs/API.md says what each call and each field does; game.s and api.s are the
  * contract. `make headers` makes the includes for ACME, KickAssembler and ca65 out of this file: see tools/headers.py.
  *
  * The host loads the image at CAISSA_BASE, fills in the fields of CAISSA that a call reads, calls, and reads the
@@ -159,7 +159,7 @@ struct caissa_params {
     uint16_t jiffies;               /* the limits of a search, 0 = none; jiffies needs a callback */
     uint32_t nodes;
     uint8_t depth;
-    void (*callback)(void);         /* in assembly: see EMBEDDING.md */
+    void (*callback)(void);         /* in assembly: see API.md */
     uint16_t *log;                  /* where make writes the moves of the game */
     uint16_t log_max;               /* how many have room there */
     /* Written by the core. */
@@ -175,7 +175,7 @@ struct caissa_params {
     uint8_t valid;
     uint8_t trouble;                /* not 0: the score is falling */
     /* For a user interface. */
-    void (*hook)(void);             /* written by the host between commands; in assembly: see EMBEDDING.md */
+    void (*hook)(void);             /* written by the host between commands; in assembly: see API.md */
     uint8_t side;                   /* to move; the host writes who loses, for resign and flag */
     uint8_t result;
     uint8_t why;
@@ -314,7 +314,7 @@ static inline uint8_t caissa_targets(uint8_t from)
 static inline uint8_t caissa_write_text(void) { return caissa_command(CAISSA_WRITE_TEXT); }
 static inline uint8_t caissa_read_text(void) { return caissa_command(CAISSA_READ_TEXT); }
 
-/* Only when no command runs any more, though one has not returned: the program was broken off. See EMBEDDING.md. */
+/* Only when no command runs any more, though one has not returned: the program was broken off. See INTEGRATION.md. */
 static inline uint8_t caissa_reset(void) { return caissa_command(CAISSA_RESET); }
 
 /* They end the search that runs: for C in the events of the hook but the tick. That and an interrupt are in assembly, and
@@ -334,7 +334,7 @@ static inline uint8_t caissa_set_fen(const char *fen)
     return caissa_call(CAISSA_SET_FEN);
 }
 
-/* A new game from 70 bytes: see EMBEDDING.md. */
+/* A new game from 70 bytes: see API.md. */
 static inline uint8_t caissa_set_board(const uint8_t *board)
 {
     CAISSA->in = board;

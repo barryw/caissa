@@ -133,7 +133,7 @@ def test_games_as_python_chess_knows_them(image, tmp_path):
 
 
 def test_an_image_built_again_for_other_places_is_as_a_new_one(image, tmp_path):
-    """In the same directory: the two commands of EMBEDDING.md, and one that moves nothing but the table and WORK."""
+    """In the same directory: the two commands of INTEGRATION.md, and one that moves nothing but the table and WORK."""
     places = ("BASE=0x2800 TT=0xC000 BOOK=1", "BASE=0x3800 WORK=0x2800 TT=0xC000 BOOK=1",
               "BASE=0x3800 WORK=0xC000 TT=0x2800 BOOK=1")
     for n, variables in enumerate(places):

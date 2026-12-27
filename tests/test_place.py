@@ -137,7 +137,7 @@ def test_a_wrong_file_or_command_is_no_refused_place(made, tmp_path):
 def test_the_file_fits_where_the_document_says_to_load_it(made, machine):
     """At BASE, but no higher than so that it ends before the BASIC ROM or the I/O; and it is placed from there."""
     files, routine = made
-    document = (ROOT / "docs/EMBEDDING.md").read_text()
+    document = (ROOT / "docs/INTEGRATION.md").read_text()
     rule, = [line for line in document.splitlines() if line.startswith("1. Load `caissa.rel` at BASE")]
     for end, when in (0xA000, "while BASIC is switched in"), (0xD000, "while only BASIC is out"):
         without, with_it = (min(end - len(files[book, size]) & 0xFF00 for size in (4, 2, 0)) for book in (0, 1))

@@ -7,7 +7,7 @@
 
 OUT is what `make image` with these addresses makes, byte for byte. Nothing but Python is needed. tools/place.s does the
 same in the C64, with the same rules and the same status, which is the exit code here; 5 is a wrong file or command.
-docs/EMBEDDING.md explains both.
+docs/INTEGRATION.md explains both.
 
 The file is the image, whose header says how long it is, and four lists of the bytes that change: with BASE, WORK, TT and
 ZP. A list begins with what the image in the file is linked for: the high byte of the address, or ZP. Then each byte says

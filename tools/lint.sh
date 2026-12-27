@@ -9,7 +9,7 @@ LAYOUT='^(README\.md|LICENSE|CHANGELOG\.md|VERSION|Makefile|\.woodpecker\.yml|\.
 ^src/[^/]+\.(s|inc|ld|c|bin)$
 ^src/include/[^/]+\.h$
 ^(model|tools/sim)/[^/]+\.[ch]$
-^examples/([^/]+\.(c|bas)|chess/[^/]+\.c)$
+^examples/([^/]+\.(c|bas|a|asm|s)|chess/[^/]+\.c)$
 ^tests/[^/]+\.(py|c|h|txt|json)$
 ^tests/sim6502/[^/]+$
 ^tools/(lint\.sh|place\.(py|s)|headers\.py|coverage_report\.py|release\.py|relocatable\.py|(match|train)/[^/]+\.(py|c|h))$

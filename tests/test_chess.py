@@ -634,12 +634,6 @@ def test_the_panel_says_what_the_engine_does(game):
     assert signs == {True, False}
 
 
-def test_the_tick_in_the_document_is_this_one():
-    text = (ROOT / "docs/EMBEDDING.md").read_text()
-    tick = text[text.index('    "tick:'):]
-    assert tick[:tick.index("```")].strip() in (ROOT / "examples/chess/chess.c").read_text()
-
-
 @pytest.fixture(scope="module")
 def library(tmp_path_factory):
     made = make("game")

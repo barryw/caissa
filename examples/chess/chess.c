@@ -1,7 +1,7 @@
 /* A plain game of chess on the Caissa engine, for the C64: `make run` starts it in VICE.
  *
  * It shows how little a program needs to play chess with the engine: a hook that draws what the engine tells, and a loop
- * that gives it commands. The game itself knows no rule of chess. docs/EMBEDDING.md describes the interface.
+ * that gives it commands. The game itself knows no rule of chess. docs/INTEGRATION.md explains its parts.
  *
  * Memory: this program and its variables from $0801 to $1FFF, the engine from $2000 to $9FFF, the moves of the game from
  * $C000 to $C7CF, the stack of the compiler from $CFFF down. build/6502/chess.prg has program and engine in one piece.
@@ -17,7 +17,7 @@
 #define COLOURS  ((uint8_t *)0xD800)
 #define JIFFIES  (*(volatile uint16_t *)0xA1)       /* of the KERNAL's clock, 60 a second; high byte first */
 /* The low byte of the vector of RESTORE. The KERNAL (901227-03) has it at $FE47, and at $FEC1 an RTI. That is right only
- * while the vector is the KERNAL's own: see EMBEDDING.md. */
+ * while the vector is the KERNAL's own: see INTEGRATION.md. */
 #define NMI_LOW  (*(volatile uint8_t *)0x0318)
 #define RTI_LOW  0xC1
 

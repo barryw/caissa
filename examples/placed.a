@@ -1,0 +1,138 @@
+; The engine placed by the program that uses it, and RAM under the KERNAL put to use, for ACME. docs/INTEGRATION.md
+; explains it. It loads two files from the disk of a release, caissa.d64, and plays one move.
+;
+; Memory: this program from $0801, the engine $1000 to $6FFF, its working memory $7000 to $7FFF, its table $E000 to $EFFF.
+
+CAISSA_BASE = $1000
+WORK        = $7000
+TT          = $e000                     ; under the KERNAL
+ZP          = $02                       ; $02 to $5A
+        !source "caissa.a"
+
+place   = $c000                         ; free memory for place.bin, 376 bytes, only until it has returned
+CHROUT  = $ffd2
+SETLFS  = $ffba
+SETNAM  = $ffbd
+LOAD    = $ffd5
+
+        * = $0801
+        !word basic_end, 2026           ; 2026 SYS 2061
+        !byte $9e
+        !text "2061"
+        !byte 0
+basic_end:
+        !word 0
+
+start:  lda $ba                         ; the drive that this program came from
+        sta drive
+        lda #place_end - place_name
+        ldx #<place_name
+        ldy #>place_name
+        jsr SETNAM
+        ldx #<place
+        ldy #>place
+        jsr load
+        bcs failed
+        lda #engine_end - engine_name
+        ldx #<engine_name
+        ldy #>engine_name
+        jsr SETNAM
+        ldx #<CAISSA_BASE
+        ldy #>CAISSA_BASE
+        jsr load
+        bcs failed
+        jsr is_there
+        bne failed
+
+; ---- placing ----
+
+        ldx #where_end - where - 1
+-       lda where,x
+        sta $57,x                       ; $57 to $66: 16 bytes that nothing else uses now, an interrupt neither
+        dex
+        bpl -
+        ldx #$57
+        jsr place
+        cmp #0
+        bne failed                      ; these addresses are not possible
+
+; ---- a move ----
+
+        lda #<return                    ; RESTORE, while the KERNAL is switched out: written to the RAM under it
+        sta $fffa
+        lda #>return
+        sta $fffb
+        ldx #<caissa_new_game
+        ldy #>caissa_new_game
+        jsr engine
+        lda #3
+        sta caissa_depth
+        ldx #<caissa_go
+        ldy #>caissa_go
+        jsr engine
+        bne failed
+        jsr caissa_write_text           ; needs no table, so no switching
+        ldx #0
+-       lda caissa_text,x
+        beq +
+        cmp #$40
+        bcc ++
+        and #$5f
+++      jsr CHROUT
+        inx
+        bne -                           ; always
+failed: lda #'?'
+        jmp CHROUT
++       rts
+
+; Calls the engine at X, Y with the ROMs switched out. Out: its answer in A, and Z.
+engine: stx entry+1
+        sty entry+2
+        sei                             ; there is no handler for interrupts without the KERNAL here
+        lda #$35                        ; RAM but for the I/O
+        sta $01
+entry:  jsr $ffff
+        ldx #$37
+        stx $01
+        cli
+        cmp #0
+        rts
+return: rti
+
+; Loads the file that SETNAM has named to X, Y. Out: carry set = it failed.
+load:   stx to_low+1
+        sty to_high+1
+        lda #1
+        ldx drive
+        ldy #0                          ; not to the address in the file
+        jsr SETLFS
+        lda #0
+to_low: ldx #0
+to_high:
+        ldy #0
+        jmp LOAD
+
+; Is the engine there? Out: Z set = yes.
+is_there:
+        ldx #6
+-       lda CAISSA_BASE + $20,x
+        cmp name,x
+        bne +
+        dex
+        bpl -
+        lda #0
++       rts
+name:   !byte $43, $41, $49, $53, $53, $41, 2   ; CAISSA in ASCII, and the version of the interface
+
+where:  !word CAISSA_BASE               ; the file lies there
+        !word CAISSA_BASE, WORK, TT
+        !byte ZP
+where_end:
+
+place_name:     !text "PLACE"
+place_end:
+engine_name:    !text "CAISSA.REL"
+engine_end:
+drive:          !byte 0
+
+        !if * > CAISSA_BASE { !error "the program reaches the engine" }

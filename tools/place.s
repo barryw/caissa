@@ -1,6 +1,6 @@
 ; Puts Caissa where a host wants it, in the machine: a routine of the host's side, no part of the engine. Position-
 ; independent, so build/6502/place.bin may lie anywhere, and is of no use any more when it has returned.
-; tools/place.py does the same on another computer. docs/EMBEDDING.md, "Placing the engine when it is loaded", says how.
+; tools/place.py does the same on another computer. docs/INTEGRATION.md, "At other addresses", says how.
 ;
 ; The host loads build/6502/caissa.rel, the image and its table (see tools/relocatable.py), to any place, fills in 16
 ; bytes of zero page of its choice, the block, from $02 to $FF, and does a JSR to the first byte with X = the address of the block:

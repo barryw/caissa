@@ -1,5 +1,5 @@
-; What docs/EMBEDDING.md promises to a program that plays with the core, one case for each promise, in the order of that
-; page. To be read as an example, too: a program of your own does the same things in the same order.
+; What docs/API.md promises to a program that plays with the core, one case for each promise.
+; To be read as an example, too: a program of your own does the same things in the same order.
 ;
 ; `make test-sim6502` runs this file as it stands at three places in memory. core.bin and host.bin beside it are then the
 ; core and the routines of host.s for one of them, and host.sym has the names of both: caissa_... are the core's, as in
