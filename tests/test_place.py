@@ -1,0 +1,199 @@
+"""Caissa placed when it is loaded: a sample of what tests/places.py, make test-place, does in full; the maker of the
+table; and the engine that plays at the places. vice_place.py runs it in VICE."""
+import itertools
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+import places
+from exact import ask
+from places import VARIANTS, bases, compare, odd_places, python, right, sources, ways
+from test_core import MODEL
+from test_shadow import BUILD, POSITIONS, ROOT, make, symbols
+
+import place  # noqa: E402, in tools: places.py knows the way
+import relocatable  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def made(tmp_path_factory):
+    """The files by variant, and the routine."""
+    built = make("image", "build/6502/core_sim", MODEL.relative_to(ROOT))
+    assert built.returncode == 0, built.stdout + built.stderr
+    return places.files(tmp_path_factory.mktemp("files"))
+
+
+@pytest.fixture(scope="module")
+def machine(tmp_path_factory):
+    return places.Machine(tmp_path_factory.mktemp("cpu"))
+
+
+def test_the_file_begins_with_the_image_as_delivered(made):
+    files, _ = made
+    image = (BUILD / "core.bin").read_bytes()
+    assert files[0, 4][:len(image)] == image
+    assert python(files[0, 4], 0x2000, 0x8000, 0x9000, 2) == (0, image)
+    assert place.ZERO_PAGE == places.ZERO_PAGE == symbols(BUILD / "core")["zp_end"] - symbols(BUILD / "core")["ZP"]
+
+
+def test_placed_is_as_linked(made, tmp_path):
+    """First and last BASE and some between, each in one of the three ways, and some ZP."""
+    jobs = []
+    for n, variant in enumerate(VARIANTS):
+        every = bases(variant)
+        for i, base in enumerate([every[0], *every[5 + n::37], every[-1]]):
+            jobs.append((variant, base, *list(ways(variant, base))[(i + n) % 3], 0x02))
+        jobs += [(variant, 0x2000, 0x8000, 0x9000, zp) for zp in (0x03, 0x10 + 17 * n, 0xA7)]
+    assert compare(tmp_path, made[0], jobs) > 40
+
+
+def test_the_routine_does_what_place_py_does(made, machine):
+    """From wherever the file is, itself anywhere, with nothing else changed."""
+    files, routine = made
+    # An image that ends with its page is not among them, so here is one: with 164 bytes more.
+    image, rest = files[0, 4][:22364], files[0, 4][22364:]
+    files = {**files, "full": image[:0x2D] + b"\0\x58" + image[0x2F:] + bytes(0x5800 - len(image)) + rest}
+    longest, seen = 0, set()
+    for n, (variant, page) in enumerate(itertools.product([*VARIANTS, "full"], (0x07, 0x10, 0x3A, 0x64, -1))):
+        like = (0, 4) if variant == "full" else variant
+        base = page << 8 if page > 0 else bases(like)[-1]
+        some = sources(files[variant], base)
+        source = some[n % len(some)]
+        seen.add((source > base) - (source < base))
+        where = base, *list(ways(like, base))[n % 3], (0x02, 0xA7, 0x5B)[n % 3]
+        status, image, cycles = machine.place(routine, 0x0301 + n, files[variant], source, *where, block=0x40 + n)
+        assert (status, image) == python(files[variant], *where) and not status, (variant, hex(source), hex(base))
+        longest = max(longest, cycles)
+    assert seen == {-1, 0, 1} and 900_000 < longest < 1_500_000
+
+
+def test_both_refuse_what_cannot_work(made, machine):
+    files, routine = made
+    plain = (0, 4), 0x2000, 0x8000, 0x9000, 0x02
+    named = [(plain[0], *where) for where in (
+        (0x2001, 0x8000, 0x9000, 2), (0x2000, 0x8080, 0x9000, 2), (0x2000, 0x8000, 0x90FF, 2),
+        (0x2000, 0x8000, 0x9000, 1), (0x2000, 0x8000, 0x9000, 0xA8), (0x0100, 0x8000, 0x9000, 2),
+        (0x7900, 0x1000, 0x2000, 2), (0xE000, 0x1000, 0x2000, 2), (0x2000, 0x0100, 0x9000, 2),
+        (0x2000, 0xCF00, 0x9000, 2), (0x2000, 0xDF00, 0x9000, 2), (0x2000, 0xF000, 0x9000, 2),
+        (0x2000, 0x8000, 0xF000, 2), (0x2000, 0x7700, 0x9000, 2), (0x2000, 0x8000, 0x1100, 2),
+        (0x2000, 0x8000, 0x8F00, 2), (0x2000, 0x8000, 0x7100, 2))]
+    assert [right(*job) for job in named] == [1, 1, 1, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4]
+    seen = set()
+    for variant, *where in named + list(odd_places(600, 2)):
+        status = right(variant, *where)
+        assert python(files[variant], *where)[0] == status, (variant, *map(hex, where))
+        if status:
+            assert machine.place(routine, 0x0301, files[variant], 0x0801, *where)[0] == status, (variant, *map(hex, where))
+        seen.add(status)
+    assert seen == {0, 1, 2, 3, 4}
+
+
+def test_the_linker_has_the_same_rules(made, tmp_path):
+    jobs = list(odd_places(60, 3))
+    with ThreadPoolExecutor(places.WORKERS) as pool:
+        linked = list(pool.map(lambda i: places.link(tmp_path / str(i), *jobs[i]) is not None, range(len(jobs))))
+    assert linked == [not right(*job) for job in jobs] and 5 < sum(linked) < 55
+
+
+def test_the_command(made, tmp_path):
+    (tmp_path / "file").write_bytes(made[0][1, 4])
+
+    def run(*arguments):
+        done = subprocess.run([sys.executable, ROOT / "tools/place.py", tmp_path / "file", tmp_path / "out", *arguments],
+                              capture_output=True, text=True)
+        return done.returncode, done.stderr
+    assert run("0x1000", "0x7000", "0x8000", "0x02") == (0, "")
+    assert (tmp_path / "out").read_bytes() == python(made[0][1, 4], 0x1000, 0x7000, 0x8000, 2)[1]
+    (tmp_path / "out").unlink()
+    code, said = run("0x1000", "0x6000", "0x8000", "0x02")
+    assert code == 4 and "overlap" in said and not (tmp_path / "out").exists()
+    (tmp_path / "file").write_bytes(b"something else" * 9)
+    code, said = run("0x1000", "0x7000", "0x8000", "0x02")
+    assert code == 1 and "not a file of make relocatable" in said
+
+
+# ---- the maker of the table ----
+
+def links(changes=()):
+    """Six images of 700 bytes as the linker might make them, each with a byte for every address; changes are
+    (link, place, value)."""
+    at = ((0x20, 0x80, 0x90, 0x02), (0x13, 0x80, 0x90, 0x02), (0x20, 0x0A, 0x90, 0x02), (0x20, 0x80, 0x0B, 0x02),
+          (0x20, 0x80, 0x90, 0x6D), (0x37, 0x15, 0xC0, 0xA7))
+    images = []
+    for where in at:
+        image = bytearray(700)
+        for i, address in enumerate(where):
+            for place_ in (1 + i, 255 + i, 509 + i, 690 + i):       # 254 on is the last that one byte of a list says
+                image[place_] = address + 7 & 0xFF
+        images.append(image)
+    for number, place_, value in changes:
+        images[number][place_] = value
+    return [(where, bytes(image)) for where, image in zip(at, images)]
+
+
+def test_the_table_is_what_changes():
+    table = relocatable.table(links())
+    assert table[:6] == bytes([0x20, 1, 254, 254, 181, 0])
+    far = links([(number, 1, 0) for number in range(6)])        # the first of BASE is at 255 now
+    assert relocatable.table(far)[:6] == bytes([0x20, 255, 1, 254, 181, 0])
+
+
+@pytest.mark.parametrize("changes, said", [
+    ([(1, 300, 9)], "byte $012c is explained by no rule: BASE"),
+    ([(4, 1, 0x27 + 0x6B)], "byte $0001 is explained by two rules: BASE and ZP"),
+    ([(5, 300, 9)], "is not the image with all addresses changed: byte $012c")])
+def test_a_byte_that_no_rule_or_two_explain_ends_the_build(changes, said):
+    with pytest.raises(SystemExit, match=said.replace("$", r"\$")):
+        relocatable.table(links(changes))
+
+
+# ---- the engine there ----
+
+# BOOK and TT_KB, then BASE, WORK, TT and ZP. The first is the plan of BOS64; the next two need BASIC's ROM out, and
+# what lies from $E000 on the KERNAL's too.
+PLACES = [((1, 4), 0x1000, 0x7000, 0x8000, 0x02), ((0, 4), 0x7800, 0xE000, 0x6800, 0x02),
+          ((0, 4), 0x5800, 0xC000, 0xEF00, 0xA7), ((1, 4), 0x0A00, 0xBF00, 0xA000, 0x5B),
+          ((0, 4), 0x4000, 0xB000, 0x3000, 0x37)]
+
+
+def test_it_plays_the_same_and_as_fast(made, tmp_path):
+    """The placed image, with the symbols of the linked one: moves, scores, nodes, depths and cycles are those of the
+    usual place, and the moves and nodes those of the model. Then all that core_sim checks of the interface, with stop
+    from an interrupt at any moment, and an interrupt every 1,000 cycles that changes nothing."""
+    lines = ["new"] + [line for position in POSITIONS[:180:15] for line in (f"position {position}", "go nodes 300")]
+    usual = {}
+    for book in (0, 1):                 # an image with the book looks at FLAGS before each search: 12 cycles more
+        assert places.link(tmp_path / f"usual{book}", (book, 4), 0x2000, 0x8000, 0x9000, 0x02)
+        usual[book, 4] = ask([BUILD / "core_sim", tmp_path / f"usual{book}/core"], lines)
+        assert [answer.split(" cycles")[0] for answer in usual[book, 4]] == ask([MODEL], lines)
+
+    def run(job):
+        n, (variant, *where) = job
+        assert places.link(tmp_path / str(n), variant, *where)
+        core = tmp_path / str(n) / "core"
+        core.with_suffix(".bin").write_bytes(python(made[0][variant], *where)[1])
+        assert ask([BUILD / "core_sim", core], lines) == usual[variant]
+        assert ask([BUILD / "core_sim", core], lines, 1000) == usual[variant]
+        host = subprocess.run([BUILD / "core_sim", core, "--host"], env={"TICK": "1000"}, capture_output=True, text=True)
+        assert host.returncode == 0, host.stderr
+        assert host.stdout.count("stops") == 2 and "cancelled 200 " in host.stdout
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(run, enumerate(PLACES)))
+
+
+def test_a_read_outside_its_memory_is_noticed_there_too(made, tmp_path):
+    """As test_a_read_of_rom_is_noticed, for an image with working memory from $E000 on: $B2A9 belongs to the image, and
+    $DFA9 to nobody."""
+    assert places.link(tmp_path / "link", *PLACES[1])
+    core = tmp_path / "link/core"
+    names, image = symbols(core), bytearray(core.with_suffix(".bin").read_bytes())
+    at = names["no_take_back"] - 2 - names["image_start"]
+    for high, noticed in ((0xB2, False), (0xDF, True)):
+        shutil.copy2(core.with_suffix(".sym"), tmp_path / "changed.sym")
+        (tmp_path / "changed.bin").write_bytes(image[:at] + bytes([high]) + image[at + 1:])
+        done = subprocess.run([BUILD / "core_sim", tmp_path / "changed"], input="new\nposition startpos moves e2e4\ngo nodes 5\n",
+                              capture_output=True, text=True)
+        assert (done.returncode != 0) == noticed and ("a read of dfa9 from " in done.stderr) == noticed, done.stderr

@@ -615,6 +615,7 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         ("STORAGE_MOVES=700", "working memory exceeds 4096 bytes"),
         ("STORAGE_MOVES=320", "STORAGE_MOVES must be over 320"),
         ("BOOK=2", "BOOK must be 0 or 1"),
+        ("ROMS=2", "ROMS must be 0 or 1"),
         ("BOOK=1 BASE=0x4800", "book touches $A000-$BFFF or $D000-$FFFF"),
         ("TT=0xD000", "transposition table touches $A000-$BFFF or $D000-$FFFF"),
         # Left out, WORK follows the image and TT follows WORK: there has to be room.

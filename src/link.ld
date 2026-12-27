@@ -1,5 +1,5 @@
-/* Places the 6502 core and checks the limits of its memory. BASE, WORK, TT, TT_KB, ZP and
- * BOOK come from the command line. A region counts with its whole limit, so that a build
+/* Places the 6502 core and checks the limits of its memory. BASE, WORK, TT, TT_KB, ZP, BOOK and
+ * ROMS come from the command line. A region counts with its whole limit, so that a build
  * that fits today still fits when later code fills it. */
 
 CODE_LIMIT = 14336;
@@ -34,17 +34,22 @@ ASSERT(text_end <= tables_start && code_end - BASE <= CODE_LIMIT, "code and fixe
 ASSERT(eval_end - (BASE + CODE_LIMIT) <= EVAL_LIMIT, "evaluation data exceeds 8192 bytes")
 ASSERT(BOOK == 0 || SIZEOF(.book) <= BOOK_LIMIT, "the book exceeds 2048 bytes")
 
-/* The BASIC ROM, then the I/O and the KERNAL ROM. */
-ASSERT(BASE + CODE_LIMIT <= 0xA000 || (BASE >= 0xC000 && BASE + CODE_LIMIT <= 0xD000),
-       "code touches $A000-$BFFF or $D000-$FFFF")
-ASSERT(BASE + CODE_LIMIT + EVAL_LIMIT <= 0xA000,
-       "evaluation data touches $A000-$BFFF or $D000-$FFFF")
-ASSERT(BOOK == 0 || BASE + CODE_LIMIT + EVAL_LIMIT + BOOK_LIMIT <= 0xA000,
-       "book touches $A000-$BFFF or $D000-$FFFF")
-ASSERT(WORK + WORK_LIMIT <= 0xA000 || (WORK >= 0xC000 && WORK + WORK_LIMIT <= 0xD000),
-       "working memory touches $A000-$BFFF or $D000-$FFFF")
-ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= 0xA000 || (TT >= 0xC000 && TT + TT_KB * 1024 <= 0xD000),
-       "transposition table touches $A000-$BFFF or $D000-$FFFF")
+/* The BASIC ROM, then the I/O and the KERNAL ROM. With ROMS=0 the host has them switched out while a call runs, but
+ * the I/O stays closed, and the page of the vectors. tools/place.s and place.py have the rules of ROMS=0. */
+RAM_END = ROMS ? 0xA000 : 0xD000;
+HIGH_START = ROMS ? 0xC000 : 0xE000;
+HIGH_END = ROMS ? 0xD000 : 0xFF00;
+ASSERT(ROMS == 0 || ROMS == 1, "ROMS must be 0 or 1")
+ASSERT(BASE + CODE_LIMIT <= RAM_END || (BASE >= HIGH_START && BASE + CODE_LIMIT <= HIGH_END),
+       "code touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
+ASSERT(BASE + CODE_LIMIT + EVAL_LIMIT <= RAM_END,
+       "evaluation data touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
+ASSERT(BOOK == 0 || BASE + CODE_LIMIT + EVAL_LIMIT + BOOK_LIMIT <= RAM_END,
+       "book touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
+ASSERT(WORK + WORK_LIMIT <= RAM_END || (WORK >= HIGH_START && WORK + WORK_LIMIT <= HIGH_END),
+       "working memory touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
+ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= RAM_END || (TT >= HIGH_START && TT + TT_KB * 1024 <= HIGH_END),
+       "transposition table touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
 
 /* The zero page and the stack; and nothing twice. */
 ASSERT(BASE >= 0x200, "the image touches the zero page or the stack")

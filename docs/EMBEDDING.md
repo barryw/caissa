@@ -10,7 +10,7 @@ Every number here was measured, in a simulator that counts cycles, or in VICE wh
 
 ## What it needs
 
-An NMOS 6502, 6510 or 8500, for the core uses undocumented opcodes, and this memory. The addresses are those of the default build:
+An NMOS 6502, 6510 or 8500, for the core uses undocumented opcodes, and this memory. The addresses are those of the default build; you can choose others, [when you load the engine](#placing-the-engine-when-it-is-loaded) or [when you build it](#building-an-image-for-other-addresses):
 
 | Address | Bytes | |
 |---|---|---|
@@ -256,6 +256,83 @@ A move takes up to twice the usual time. In those games `usual` was 0.897 of the
 
 **To drop a game**, call `init`, `set_fen` or `set_board`. To leave your program, do nothing: the core has no interrupt, no open file and no vector to give back.
 
+## Placing the engine when it is loaded
+
+    make relocatable        # with BOOK=1 and TT_KB= if you like
+
+makes `build/6502/caissa.rel`, the image and a table of the bytes in it that change with its addresses, and `build/6502/place.bin`, a routine that puts the image where you want it. Your program needs these two files, not llvm-mos. If you develop on another computer you can place it there instead:
+
+    python3 tools/place.py build/6502/caissa.rel engine.bin 0x1000 0x7000 0x8000 0x02       # BASE WORK TT ZP
+
+Both make, byte for byte, the image that the linker makes for the same addresses. It was compared for every page where the image can begin and for every `ZP` (`make test-place`). A search takes the same number of cycles everywhere, as in a linked image.
+
+**In the C64.** `place.bin` is 376 bytes, works at any address, and is of no use any more when it has returned.
+
+1. Load `caissa.rel` anywhere. It is 25,588 bytes, 3,224 of them the table, and 27,829 with the book. Best is BASE itself: then nothing has to be moved, and the table at the end falls on memory that is free until `init`. Like `core.bin` it has no load address, so for `LOAD` put two bytes before it.
+2. Fill in 16 bytes of zero page, anywhere: where the file lies, BASE, WORK, TT, 2 bytes each, low byte first, and `ZP`, 1 byte. The other 7 are the routine's.
+3. `JSR` to `place.bin` with the address of these bytes in X. A is 0 if all is well.
+
+The plan for BOS64: engine with book `$1000` to `$6FFE`, working memory `$7000`, table `$8000`.
+
+```
+        ldx #8
+1:      lda where,x
+        sta $57,x               ; 16 bytes that nothing else uses now, an interrupt neither
+        dex
+        bpl 1b
+        ldx #$57
+        jsr place               ; place.bin
+        cmp #0
+        bne refused
+        jsr $1000               ; init: the engine is there
+        ...
+where:  .word $1000             ; the file is loaded there
+        .word $1000, $7000, $8000
+        .byte $02
+```
+
+It takes 0.2 seconds if the file lies at BASE, and up to 1.3 if the image has to be moved. The two places may overlap.
+
+| A | Refused, and nothing has changed but the 16 bytes |
+|---|---|
+| 1 | BASE, WORK or TT does not begin a page |
+| 2 | `ZP` is below `$02` or above `$A7`: there have to be 89 bytes |
+| 3 | something would touch `$0000`-`$01FF`, `$D000`-`$DFFF` or `$FF00`-`$FFFF` |
+| 4 | image, working memory and table overlap |
+
+`place.py` ends with the same numbers.
+
+- Interrupts may go on, but must leave the 16 bytes, the file and the image alone, and may not call `stop` before the routine has returned.
+- The file must be RAM that the processor sees. The new place may lie under a ROM, for it is only written to.
+- The routine does not know where it lies itself, nor your program: keep both apart from the file and the new place.
+- Fill in the 16 bytes and load the file again before you place it another time.
+
+**Where the engine may lie.** What counts is what the processor sees **while a call runs**:
+
+| Your program has switched in | `$01` | Image | WORK and TT |
+|---|---|---|---|
+| BASIC and KERNAL | `$37` | `$0200`-`$9FFF` | `$0200`-`$9FFF`, `$C000`-`$CFFF` |
+| KERNAL | `$36` | `$0200`-`$CFFF` | `$0200`-`$CFFF` |
+| neither | `$35` | `$0200`-`$CFFF` | `$0200`-`$CFFF`, `$E000`-`$FEFF` |
+
+The placers refuse only what never works. **They do not know your ROMs, so the first two lines are for you to keep**, and so is a cartridge at `$8000`. Switch the ROMs out before a call and in again after it; the engine never touches `$01`. All three were tried in VICE, PAL and NTSC, with interrupts running.
+
+- BASE goes up to `$7800`, with the book to `$7000`. Low down mind what KERNAL and BASIC keep up to `$03FF`, and the screen at `$0400`.
+- **The image cannot lie under the KERNAL**: it is one piece of 22 KB, and there are 8. Only working memory and table can.
+- **Nothing lies in `$D000`-`$DFFF`**, although there is RAM: without I/O an interrupt could not reach the chips. Nothing lies in the page `$FF00` either, for the vectors are there.
+- Without the KERNAL your program answers the interrupts: put your handlers' addresses at `$FFFE` and, for RESTORE, `$FFFA`, in RAM, before you switch the ROM out, with interrupts off meanwhile.
+- `stop` is at BASE + `$18` everywhere. An interrupt needs nothing but `JSR` to it, for in a call the engine is visible, also when the interrupt comes through the KERNAL's `$0314`. An interrupt must not switch in a ROM over the engine and call `stop` then.
+
+**Zero page.** The engine gives the 89 bytes back after each call, so they need not be free, but nothing that runs during a call may use them:
+
+| During a call | Free, in one piece | `ZP` |
+|---|---|---|
+| The KERNAL's interrupt goes on, BASIC waits | `$02`-`$8F` | `$02` to `$37` |
+| Only your own interrupt | all that it leaves alone, from `$02` on | up to `$A7` |
+| BASIC and KERNAL both work | nothing: BASIC has `$02`-`$8F`, the KERNAL the rest but for `$FB`-`$FE` | |
+
+**BOS64** has neither BASIC nor KERNAL, but its disk code has variables nearly everywhere from `$04` to `$FE`, not only up to `$5A`. By its documents of 2026-12-26 the longest piece that it leaves alone is 25 bytes, `$21`-`$39`, or 30, `$AB`-`$C8`, in a program that does not save files. So no `ZP` lets the disk code run during a search: it has to rest, and finds its bytes unchanged afterwards. `ZP` = `$78` (`$78`-`$D0`) is better there than `$02`: it leaves alone `$02`-`$3F`, `$70`-`$75` and `$FA`-`$FB`, where screen, keys and compiled programs have theirs, so an interrupt with those may go on. That is read, not tried.
+
 ## Building an image for other addresses
 
     make image IMAGE=build/mine BASE=0x0900 TT_KB=2 ZP=0x20 BOOK=1
@@ -270,6 +347,7 @@ makes `core.bin` and `core.sym` in `build/mine`. It needs llvm-mos (`MOS=` is it
 | `TT_KB` | 4 | 4, 2 or 0. At equal nodes a node takes 1.8% longer with 2 and 3.9% longer with 0; what it costs in strength was not measured |
 | `ZP` | `0x02` | first of the 89 bytes of zero page |
 | `BOOK` | 0 | 1 adds an opening book, 2,047 bytes. It has one answer for each position, so it brings no variety, and in the match played for it it brought no strength |
+| `ROMS` | 1 | 0 if your program has BASIC and KERNAL switched out during calls: then the linker refuses only what `place.py` does |
 | `STORAGE_MOVES` | 448 | leave it |
 
 The image counts with room to grow, 22,528 bytes, or 24,576 with the book, and must end below `$A000`. WORK and TT may also lie at `$C000` to `$CFFF`. The linker refuses whatever overlaps or lies under ROM or I/O.

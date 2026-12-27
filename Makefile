@@ -62,7 +62,7 @@ export MOS X64SC
 # 0x2000; the first three begin a page), TT_KB is 0, 2 or 4, and BOOK=1 adds the opening book, src/book.bin,
 # which tools/train/make_book.py makes. Left out, WORK is the first page after the image, with room for the
 # book whether it is there or not, and TT the first after WORK. src/link.ld checks that all of it lies
-# in RAM that is free, and nothing twice.
+# in RAM that is free, and nothing twice; ROMS=0 is for a host that switches BASIC and KERNAL out while the core runs.
 #   make image build/6502/shadow
 #   build/6502/shadow build/6502/core tests/positions.txt 1750
 BASE := 0x2000
@@ -71,10 +71,11 @@ TT := $(shell printf '0x%04X' $$(($(WORK) + 0x1000)))
 TT_KB := 4
 ZP := 0x02
 BOOK := 0
+ROMS := 1
 STORAGE_MOVES := 448
 ASM := src
 IMAGE := build/6502
-CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
+CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK ROMS STORAGE_MOVES,--defsym=$(v)=$($(v)))
 CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen book tables)
 
 .PHONY: image FORCE
@@ -117,6 +118,34 @@ $(IMAGE)/core.elf: $(CORE_OBJECTS) $(ASM)/link.ld
 $(IMAGE)/core.bin: $(IMAGE)/core.elf
 	$(MOS)/llvm-nm $< | sort -u > $(IMAGE)/core.sym
 	$(MOS)/llvm-objcopy -O binary $< $@
+
+# The image as a file that can be placed at load time, by tools/place.py or in the C64 by place.bin: see tools/relocatable.py.
+# It takes six links, whose addresses are these whatever BASE is; BOOK and TT_KB are those of the command line. The first
+# is the usual one, and the others change BASE, WORK, TT, ZP, and all four.
+.PHONY: relocatable
+relocatable: $(IMAGE)/caissa.rel $(IMAGE)/place.bin     ## the engine to be placed when it is loaded, build/6502/caissa.rel, and the 6502 routine for it
+LINKS := usual base work tt zp all
+LINK_usual := BASE=0x2000 WORK=0x8000 TT=0x9000 ZP=0x02
+LINK_base := BASE=0x1300 WORK=0x8000 TT=0x9000 ZP=0x02
+LINK_work := BASE=0x2000 WORK=0x0A00 TT=0x9000 ZP=0x02
+LINK_tt := BASE=0x2000 WORK=0x8000 TT=0x0B00 ZP=0x02
+LINK_zp := BASE=0x2000 WORK=0x8000 TT=0x9000 ZP=0x6D
+LINK_all := BASE=0x3700 WORK=0x1500 TT=0xC000 ZP=0xA7
+
+$(IMAGE)/caissa.rel: $(IMAGE)/core.bin tools/relocatable.py tools/place.py
+	rm -rf "$(IMAGE)/links"
+	$(foreach link,$(LINKS),mkdir -p $(IMAGE)/links/$(link) && \
+	    cp -p $(addprefix $(IMAGE)/,gen_tables tables.s constants.inc) $(IMAGE)/links/$(link) && \
+	    $(MAKE) image IMAGE=$(IMAGE)/links/$(link) $(LINK_$(link)) &&) true
+	$(PY) tools/relocatable.py $@ $(LINKS:%=$(IMAGE)/links/%/core)
+	rm -rf "$(IMAGE)/links"
+
+$(IMAGE)/place.o: CORE_VARIABLES :=
+$(IMAGE)/place.o: tools/place.s
+	@mkdir -p $(@D)
+	$(ASSEMBLE)
+$(IMAGE)/place.bin: $(IMAGE)/place.o
+	$(MOS)/ld.lld --oformat=binary --image-base=0 -Ttext=0 -e 0 $< -o $@
 
 # The example hosts of examples/ and a disk with them and the core, for the default addresses. Needed: mos-c64-clang
 # of the llvm-mos SDK (CC64=), and petcat and c1541 of VICE. LOAD"EXAMPLE",8 or LOAD"BASIC",8, then RUN.
@@ -248,15 +277,19 @@ test-fast: has-python all c-test        ## without the longest: engine against m
 # iteration; and texts for set_fen.
 # With 8 processes, or WORKERS of them: about 3 min 25 s with 18 on a Ryzen 3900X.
 # core-speed: how many nodes it reaches in the time of a move.
-.PHONY: test-exact core-speed
+.PHONY: test-exact test-place core-speed
 test-exact: has-python all      ## thousands of whole searches, engine and model side by side; minutes
 	$(PY) tests/exact.py
+# 3,066 links and as many runs of the routine in the simulator, WORKERS of them at once: 1 min 15 s with 20.
+test-place: has-python image    ## the engine placed at every address there is, against the linker; minutes
+	$(PY) tests/places.py
 core-speed: has-python all      ## how many positions the engine searches in the time of a move
 	$(PY) tests/exact.py measure
 
-test-vice: has-python hosts     ## the example hosts and the simulator beside VICE, which needs the ROMs of the C64
+test-vice: has-python hosts     ## the example hosts, the placed engine and the simulator beside VICE, which needs the ROMs of the C64
 	$(call NEED,$(X64SC),VICE)
 	NM=$(MOS)/llvm-nm $(PY) tests/vice_check.py
+	$(PY) tests/vice_place.py
 	$(PY) tests/vice_opcodes.py
 
 c-test: $(C_TESTS) $(C_TESTS:$(B)/%=run-%) size-limits
@@ -275,12 +308,12 @@ match: has-python all   ## a match, ARGS="SIDE SIDE --openings FILE --count N --
 	@test -n '$(ARGS)' || { echo 'make match $(HOW_TO_MATCH)' >&2; exit 1; }
 	$(PY) tools/match/run_match.py $(ARGS)
 
-# By name, never a pattern, and no directory but the caches of Python: matches, training data and images made with IMAGE= are in build/ too.
+# By name, never a pattern, and no directory but the caches of Python and the links of caissa.rel: matches, training data and images made with IMAGE= are in build/ too.
 .PHONY: clean
 clean:          ## removes what the build made, by name: matches and data in build/ stay
-	rm -rf build/pycache build/pytest
+	rm -rf build/pycache build/pytest "$(IMAGE)/links"
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/curve.dylib
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) build/6502/search_for_shadow.c $(addprefix $(IMAGE)/,variables \
-	    gen_tables tables.s constants.inc core.elf core.bin core.sym core.prg fits.ld example.prg example.prg.elf \
+	    gen_tables tables.s constants.inc core.elf core.bin core.sym core.prg caissa.rel place.o place.bin fits.ld example.prg example.prg.elf \
 	    basic.prg hosts.d64)

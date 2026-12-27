@@ -49,9 +49,9 @@ LIMIT = 300                             # seconds for any wait
 class Vice:
     """x64sc with a disk, reached through its monitor. While the monitor has the word, the C64 stands still."""
 
-    def __init__(self, x64sc, model, program, directory):
-        disk = Path(directory) / "hosts.d64"
-        shutil.copy(HOSTS, disk)
+    def __init__(self, x64sc, model, program, directory, hosts=HOSTS):
+        disk = Path(directory) / "disk.d64"
+        shutil.copy(hosts, disk)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]

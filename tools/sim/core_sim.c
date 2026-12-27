@@ -62,8 +62,8 @@
  * game, and every operand that any search has patched, are set to one value: 0xAA, or that of the environment
  * variable FILL. Left alone are the two operands that gen_captures puts back before it returns (see moves.s); they are
  * compared with the image instead. A write outside the core's own memory or to what the host sets in the
- * parameter block is an error, and so is a read of what may be ROM or I/O, $A000 to $BFFF and from $D000 on, or
- * behind the end of a text. Two instructions are excused from the first: see excused. */
+ * parameter block is an error, and so is a read of what may be ROM or I/O, $A000 to $BFFF and from $D000 on, unless
+ * the core itself lies there (ROMS=0), or behind the end of a text. Two instructions are excused from the first: see excused. */
 #include <setjmp.h>
 
 #include "position.c"               /* state.h and the comparison see what is static in the model */
@@ -124,7 +124,7 @@ typedef struct {
     uint64_t cycles, before_first, after_order;     /* order: to end the search; 0 = none */
 } Answer;
 
-static int image_start, image_end, parameters;
+static int image_start, image_end, load_end, parameters;    /* image_end: where the code ends */
 static uint8_t patched[65536];
 static unsigned deepest;            /* bytes of stack, the host's return address included */
 static uint64_t longest;            /* cycles without a look at the stop flag, from the JSR to the RTS; with a
@@ -212,12 +212,19 @@ static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
  * is at $79 to $98. */
 static bool excused(void) { return at_pc == the.open_moves - 4 || at_pc == the.open_moves - 1; }
 
+/* Of the image, the working memory or the table. */
+static bool is_core(uint16_t address)
+{
+    return (address >= image_start && address < load_end) || (address >= at.work && address < at.work_end)
+           || (address >= at.table_first && address < at.table_first + 8 * TT_ENTRIES);
+}
+
 /* Not even a BIT that only skips the next instruction may touch the I/O or the KERNAL ROM. */
 static uint8_t read_byte(cpu6502_t *c, uint16_t address)
 {
-    if (address >= 0xD000 || (address >= TEXT_END && address < TEXT_END + 256))
+    if ((address >= 0xD000 && !is_core(address)) || (address >= TEXT_END && address < TEXT_END + 256))
         fail("a read of %04x from %s", address, place(c->pc));
-    if (address >> 13 == 5 && !excused()) fail("a read of %04x from %s", address, place(c->pc));
+    if (address >> 13 == 5 && !is_core(address) && !excused()) fail("a read of %04x from %s", address, place(c->pc));
     if (address >= log_at && address < log_at + LOG_SPAN && (entry_now != TAKE_BACK || address >= log_written))
         fail("a read of %d bytes into the log from %s", address - log_at, place(c->pc));
     if (address == image_start + STOPPED && c->mem[at_pc] == 0xAD) {
@@ -235,6 +242,7 @@ static void find_search(void)
 {
     image_start = symbol("image_start");
     image_end = symbol("code_end");
+    load_end = symbol("load_end");
     parameters = image_start + STATUS;
     the.last_rank[0] = symbol("last_rank_w") + 1;
     the.last_rank[1] = symbol("last_rank_b") + 1;
@@ -269,7 +277,7 @@ static void install_host(void)
     cpu.mem[HANDLER + 4] = (image_start + STOP) >> 8;
     memcpy(&cpu.mem[TICKER], COUNT_UP, sizeof COUNT_UP);
     uint16_t skipped = symbol("STAGE_KNOWN_QUIETS") << 8 | 0xA9;
-    while (overlap(skipped, skipped + 1) || overlap(image_start, symbol("load_end")) || overlap(at.work, at.work_end)
+    while (overlap(skipped, skipped + 1) || overlap(image_start, load_end) || overlap(at.work, at.work_end)
            || overlap(at.table_first, at.table_first + 8 * TT_ENTRIES)) log_at += 0x100;
     if (log_at + LOG_SPAN > 0xA000) fail("no room for the host's log");
 }
