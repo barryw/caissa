@@ -3,7 +3,7 @@
 | Command | What runs | Time |
 |---|---|---|
 | `make -j4 test` | everything in `tests/` that pytest finds, and the tests in C | 7 minutes |
-| `make -j4 test-fast` | the same without the longest | 1 minute |
+| `make -j4 test-fast` | the same without the longest | 2 minutes |
 | `make test-sim6502` | the interface as a host sees it, by [sim6502](https://github.com/barryw/sim6502) | seconds |
 | `make coverage` | the tests again, counted | 7 minutes |
 | `make test-exact` | 1,200 positions searched by engine and model, four times | 3 to 4 minutes on 18 cores |
