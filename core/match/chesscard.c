@@ -4,8 +4,6 @@
  * tells the hardware; see RESULTS.md.
  *
  *   chesscard ROM            answers lines, see main()
- *   chesscard ROM replay     reads "CYCLE BYTE" for each byte that a C64 wrote, the cycle one of the card since it was
- *                            reset, the byte in hex; prints the same for each byte that the card writes
  *
  * The mailbox is a latch each way. A byte for the card raises its NMI until it is read. The card answers every
  * byte but CLOCK, and turns bit 7 with each answer, so that the C64 sees a new one. The C64's program looks after
@@ -278,22 +276,6 @@ static void think(unsigned seconds, unsigned pause, const char *board, char side
            (unsigned long long)(frame - start) * (312 * 63), score, report[21], report[1]);
 }
 
-static void replay(void) {
-    unsigned long long cycle;
-    unsigned byte;
-    cpu_reset();
-    cpu.cycles = 0;
-    while (scanf("%llu %x", &cycle, &byte) == 2) {
-        while (cpu.cycles < cycle) {
-            cpu_step();
-            if (card_wrote) printf("%llu %02x\n", (unsigned long long)cpu.cycles, to_c64);
-            card_wrote = false;
-        }
-        to_card = (uint8_t)byte;
-        cpu.nmi = true;
-    }
-}
-
 /*   new
  *   position startpos [moves e2e4 ...]
  *   go seconds N [pause FRAMES [board PLACEMENT SIDE PLY]]  -> move e7e5 cycles C score S depth D state T
@@ -306,14 +288,10 @@ int main(int argc, char **argv) {
     static char line[MOST_MOVES * 6 + 64];
     FILE *f = argc > 1 ? fopen(argv[1], "rb") : NULL;
     if (!f || fread(rom, 1, sizeof rom, f) != sizeof rom || fgetc(f) != EOF) {
-        fprintf(stderr, "usage: chesscard ROM [replay]; the ROM has 32 KB\n");
+        fprintf(stderr, "usage: chesscard ROM; the ROM has 32 KB\n");
         return 2;
     }
     fclose(f);
-    if (argc > 2 && !strcmp(argv[2], "replay")) {
-        replay();
-        return 0;
-    }
     setvbuf(stdout, NULL, _IOLBF, 0);
     bool on = false;
     while (fgets(line, sizeof line, stdin)) {

@@ -259,7 +259,6 @@ done:
         .byte 0x2C
 no_take_back:
         lda #NO_TAKE_BACK
-leave_far:
         jmp leave
 
 ; take_back: sets up the position that the game began with and plays the moves of the log again, but the last.

@@ -128,7 +128,7 @@ def train(records, own, epochs, batch, rate, seed, penalty, report=None):
     of a batch are flipped left to right. report(epoch, values) follows each epoch."""
     rng, gradient = np.random.default_rng(seed), fast_gradient()
     values = start(rng)
-    net, g = views(values), np.empty_like(values)
+    g = np.empty_like(values)
     mean, square = np.zeros_like(values), np.zeros_like(values)
     records, files = np.ascontiguousarray(records), king_files(records)
     steps, step = epochs * (len(records) // batch), 0
