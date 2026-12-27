@@ -647,6 +647,16 @@ def test_the_panel_says_what_the_engine_does(game):
     assert signs == {True, False}
 
 
+@pytest.mark.parametrize("program", ["chess-alone.prg", "example.prg"])
+@pytest.mark.parametrize("place, fits", [
+    (("TT=0xC000",), False), (("WORK=0xC000", "TT=0x8000"), False), (("TT=0xC000", "TT_KB=2"), False),
+    (("TT=0xC000", "TT_KB=0"), True), (("WORK=0x9000", "TT=0x8000"), True)])
+def test_a_program_in_c_whose_stack_the_engine_would_use_is_not_built(library, tmp_path, program, place, fits):
+    made = make(f"{tmp_path}/{program}", f"IMAGE={tmp_path}", *place)
+    assert (made.returncode == 0) == fits, made.stderr
+    assert ("has its stack there" in made.stderr) != fits
+
+
 @pytest.fixture(scope="module")
 def library(tmp_path_factory):
     made = make("game")

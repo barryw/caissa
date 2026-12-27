@@ -194,6 +194,11 @@ build/sim6502/%/caissa.6502: tests/sim6502/caissa.6502
 	@mkdir -p $(@D)
 	cp $< $@
 
+# $(call FITS,PROGRAM) is for the linker: a program in C lies below the engine, and has what is from $$C000 to $$CFFF for its
+# log and its stack. So neither the working memory nor the table may be there.
+FITS = echo 'ASSERT(__heap_start <= $(BASE), "$(1) is too long: it reaches the engine")' \
+    'ASSERT($(WORK) + 4096 <= 0xC000 && ($(TT_KB) == 0 || $(TT) + $(TT_KB) * 1024 <= 0xC000), "WORK and TT must end at 0xC000 or below: $(1) has its stack there")'
+
 # The example hosts of examples/ and a disk with them and the core, for the default addresses. Needed: mos-c64-clang
 # of the llvm-mos SDK (CC64=), and petcat and c1541 of VICE. LOAD"EXAMPLE",8 or LOAD"BASIC",8, then RUN.
 # tests/vice_check.py runs both.
@@ -208,7 +213,7 @@ $(IMAGE)/core.prg: $(IMAGE)/core.bin
 # BASIC and return to it at the end; without them a C64 program of llvm-mos ends in a loop.
 $(IMAGE)/example.prg: examples/example.c $(ASM)/include/caissa_core.h Makefile $(IMAGE)/variables
 	$(call NEED,$(CC64),it is part of the llvm-mos SDK)
-	echo 'ASSERT(__heap_start <= $(BASE), "example.c is too long: it reaches the core")' > $(IMAGE)/fits.ld
+	$(call FITS,example.c) > $(IMAGE)/fits.ld
 	$(CC64) -Os -Wall -Wextra -mlto-zp=0 -DCAISSA_BASE=$(BASE) -I$(ASM)/include $< $(IMAGE)/fits.ld \
 	    -l:save-basic.o -lexit-custom -o $@
 
@@ -238,7 +243,7 @@ test-game: has-python            ## the game in VICE, PAL and NTSC, played by ke
 $(IMAGE)/chess-alone.prg: examples/chess/chess.c $(ASM)/include/caissa_core.h Makefile $(IMAGE)/variables
 	$(call NEED,$(CC64),it is part of the llvm-mos SDK)
 	@mkdir -p $(@D)
-	echo 'ASSERT(__heap_start <= $(BASE), "chess.c is too long: it reaches the engine")' > $(IMAGE)/fits-chess.ld
+	$(call FITS,chess.c) > $(IMAGE)/fits-chess.ld
 	$(CC64) -Oz -Wall -Wextra -mlto-zp=0 -DCAISSA_BASE=$(BASE) -I$(ASM)/include $< $(IMAGE)/fits-chess.ld -o $@
 $(IMAGE)/chess.prg: $(IMAGE)/chess-alone.prg $(IMAGE)/core.bin
 	{ cat $<; head -c $$(($(BASE) - 0x0801 + 2 - $$(wc -c < $<))) /dev/zero; cat $(IMAGE)/core.bin; } > $@.tmp && mv $@.tmp $@
