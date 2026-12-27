@@ -40,12 +40,12 @@ import chess.pgn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from clock import OverTime  # noqa: E402
-from engines import make_engine  # noqa: E402
+from engines import MAX_PLIES, make_engine  # noqa: E402
 from make_openings import load_openings  # noqa: E402
 
 VALUES = {chess.PAWN: 100, chess.KNIGHT: 300, chess.BISHOP: 300,
           chess.ROOK: 500, chess.QUEEN: 900}
-ADJUDICATE_CP, ADJUDICATE_PLIES, MAX_PLIES = 500, 10, 300
+ADJUDICATE_CP, ADJUDICATE_PLIES = 500, 10
 MAX_REPLACED = .05
 Z95 = 1.959964
 
@@ -59,7 +59,7 @@ def material(board: chess.Board) -> int:
                for p, v in VALUES.items())
 
 
-def game_end(board: chess.Board, streak: int) -> tuple[str, str] | None:
+def game_end(board: chess.Board, streak: int, max_plies: int = MAX_PLIES) -> tuple[str, str] | None:
     """(result, reason) if the game is over; streak is signed, + for White."""
     outcome = board.outcome()       # mate, stalemate, material, 5-fold, 75 moves
     if outcome:
@@ -70,8 +70,8 @@ def game_end(board: chess.Board, streak: int) -> tuple[str, str] | None:
         return "1/2-1/2", "fifty moves"
     if abs(streak) >= ADJUDICATE_PLIES:
         return ("1-0" if streak > 0 else "0-1"), "material"
-    if len(board.move_stack) >= MAX_PLIES:
-        return "1/2-1/2", "300 half-moves"
+    if len(board.move_stack) >= max_plies:
+        return "1/2-1/2", f"{max_plies} half-moves"
     return None
 
 
@@ -83,7 +83,7 @@ def play_game(white, black, opening: list[str], fen: str | None = None,
         board.push_uci(uci)
     sides = {chess.WHITE: white, chess.BLACK: black}
     costs = {chess.WHITE: [], chess.BLACK: []}
-    streak = 0
+    streak, max_plies = 0, min(white.max_plies, black.max_plies)
 
     def done(result, reason, **forfeited):
         return {**forfeited, "result": result, "reason": reason, "plies": len(board.move_stack),
@@ -107,7 +107,7 @@ def play_game(white, black, opening: list[str], fen: str | None = None,
         for colour in sides:
             call(colour, "new_game", opening, *([fen] if fen else []))
         while True:
-            end = game_end(board, streak)
+            end = game_end(board, streak, max_plies)
             if end:
                 return done(*end)
             colour = board.turn
@@ -124,7 +124,7 @@ def play_game(white, black, opening: list[str], fen: str | None = None,
             else:
                 streak = 0
             colour = board.turn
-            if game_end(board, streak):
+            if game_end(board, streak, max_plies):
                 call(colour, "end", move.uci())
             else:
                 call(colour, "push", move.uci(), cost)

@@ -55,8 +55,8 @@ class Vice:
     PROMPT = re.compile(rb"\(C:\$[0-9a-f]{4}\) $")
     STOP = re.compile(rb"Stop on store [0-9a-f]{4}\).*\n\.C:.* A:([0-9A-F]{2}) .* (\d+)\s*\n")
 
-    def __init__(self, program: Path) -> None:
-        self.program, self.processes, self.socket, self.display = program, [], None, None
+    def __init__(self, program: Path, *options: str) -> None:
+        self.program, self.options, self.processes, self.socket, self.display = program, options, [], None, None
         self.buffer, self.stops, self.running = b"", [], True
         self.home = tempfile.TemporaryDirectory(prefix="c64program-")
         try:
@@ -87,7 +87,7 @@ class Vice:
         self.vice = self._popen(
             [x64sc(), "-default", "-pal", "-warp", "+sound", "-remotemonitor", "-remotemonitoraddress",
              f"ip4://127.0.0.1:{port}", "-keepmonopen", "-jamaction", "1", "-autostartprgmode", "1",
-             "-autostart", str(self.program)], env={**os.environ, **directories, "DISPLAY": name})
+             *self.options, "-autostart", str(self.program)], env={**os.environ, **directories, "DISPLAY": name})
         limit = time.monotonic() + 60
         while not self.socket:
             try:
@@ -105,6 +105,14 @@ class Vice:
         self.x, self.display = x, x.XOpenDisplay(name.encode())
         if not self.display:
             raise ProgramFault("no display")
+        # Without these Xlib ends the whole worker, and so the match, when a display goes away. VICE goes with
+        # it, and that is a fault of one game.
+        self.survive = (ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)(lambda display: 0),
+                        ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)(lambda display, data: None))
+        x.XSetIOErrorHandler.argtypes = [type(self.survive[0])]
+        x.XSetIOErrorExitHandler.argtypes = [ctypes.c_void_p, type(self.survive[1]), ctypes.c_void_p]
+        x.XSetIOErrorHandler(self.survive[0])
+        x.XSetIOErrorExitHandler(self.display, self.survive[1], None)
 
     def _receive(self, done, seconds: float) -> bool:
         """Reads until done(buffer), or gives up."""
@@ -115,8 +123,11 @@ class Vice:
                 more = self.socket.recv(65536)
             except TimeoutError:
                 return False
+            except ConnectionError:
+                more = b""
             if not more:
-                raise ProgramFault("VICE is gone")
+                time.sleep(0.1)             # until they are reaped
+                raise ProgramFault(f"VICE is gone, exits of Xvfb and it: {[p.poll() for p in self.processes]}")
             self.buffer += more
         return True
 
@@ -206,9 +217,9 @@ class Vice:
         self.vice.send_signal(signal.SIGCONT)
 
     def close(self) -> None:
-        if self.display:
+        if self.display and self.processes[0].poll() is None:   # to close one that has gone ends us too
             self.x.XCloseDisplay(self.display)
-            self.display = None
+        self.display = None
         if self.socket:
             self.socket.close()
         for process in reversed(self.processes):        # VICE before its display

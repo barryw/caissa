@@ -4,7 +4,8 @@ Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpred
 model:BINARY:NODES[:option=value,...] |
 asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]] | stockfish:ELO[:SECONDS+INCREMENT] |
 stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament |
-leo:15 | leo:tournament | chesscard:SECONDS[:BROM[:credit]]
+leo:15 | leo:tournament | chesscard:SECONDS[:BROM[:credit]] |
+chessxl:SECONDS[:reu], a level by the seconds that it names
 """
 from __future__ import annotations
 
@@ -17,6 +18,13 @@ from pathlib import Path
 import chess
 
 from c64program import ProgramFault, x64sc
+from chessxl import LEVELS as CHESSXL_LEVELS
+from chessxl import MAX_PLIES as CHESSXL_PLIES
+from chessxl import PRG as CHESSXL_PRG
+from chessxl import REU_PRG as CHESSXL_REU_PRG
+from chessxl import ChessXLGame, ChessXLReuGame
+from chessxl import require_files as require_chessxl
+from chessxl import require_reu_files as require_chessxl_reu
 from clock import Clock
 from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
 from leo import LEVELS as LEO_LEVELS
@@ -30,6 +38,7 @@ from quirkafleeg import require_files as require_quirkafleeg
 
 CORE = Path(__file__).resolve().parents[1]
 BUILD = CORE / "build"
+MAX_PLIES = 300         # a longer game is a draw
 MOVE_TIMEOUT = 600      # seconds; a hung engine counts as crashed
 # $B468..$B46F time control for colossus:long. The default level has 10 in
 # $B469/$B46E (about 14M cycles a move); 45 gives a median of about 54M.
@@ -52,6 +61,7 @@ class Engine:
     void_errors: tuple[type[Exception], ...] = ()  # voids the game, no loss
     unit = "nodes"
     timeout = MOVE_TIMEOUT
+    max_plies = MAX_PLIES
     binary: str | Path | None = None    # the file that plays, if it is one
     runner: str | Path | None = None    # the program that runs it and counts, if that is another
     predicts = False    # thinks on the opponent's time: has to be told how long that was
@@ -134,22 +144,34 @@ class ColossusEngine(Engine):
 
 
 class ProgramEngine(Engine):
-    """A released C64 program in VICE. Cost is cycles, see quirkafleeg.py and leo.py; a new VICE for each game."""
+    """A released C64 program in VICE. Cost is cycles, see quirkafleeg.py, leo.py and chessxl.py; a new VICE for each game."""
 
     void_errors = (ProgramFault, OSError)
     unit = "cycles"
 
     def __init__(self, name: str, level: str) -> None:
         # Looked up here, not in a table of the module: the tests replace them.
-        levels, require, self.binary, self.play, title, more = {
+        programs = {
             "quirkafleeg": (LEVELS, require_quirkafleeg, PRG, QuirkafleegGame, "Quirkafleeg C64 1.4.0", ", screen off"),
             "leo": (LEO_LEVELS, require_leo, LEO_PRG, LeoGame, "CalcSim Chess C64 2026.9, LEO VIII.1 NN8", ""),
-        }[name]
+            "chessxl": (CHESSXL_LEVELS, require_chessxl, CHESSXL_PRG, ChessXLGame, "Chess XL C64 1.1.2, no REU, network",
+                        ", screen off"),
+            "chessxl:reu": (CHESSXL_LEVELS, require_chessxl_reu, CHESSXL_REU_PRG, ChessXLReuGame,
+                            "Chess XL C64 1.1.2, 16 MB REU with its book and endgame tables, network", ", screen off"),
+        }
+        level, colon, form = level.partition(":")
+        if name + colon + form not in programs:
+            raise ValueError(f"no such form of {name}: {form}")
+        levels, require, self.binary, self.play, title, more = programs[name + colon + form]
         if level not in levels:
             raise ValueError(f"no such level of {name}: {level}")
         require()
         self.level, self.runner = level, x64sc()
-        self.settings = f"{title}, {levels[level][0]}, book off, pondering off{more}, sound off"
+        if name == "chessxl":
+            self.max_plies = CHESSXL_PLIES
+        book = "its book, which cannot be switched off" if name == "chessxl" else "book off"
+        sound = "" if name == "chessxl" else ", sound off"
+        self.settings = f"{title}, {levels[level][0]}, {book}, pondering off{more}{sound}"
         self.game, self._retypes = None, 0
 
     def new_game(self, opening, fen=None):
@@ -239,9 +261,10 @@ class ModelEngine(Engine):
         if self.proc:
             try:                                # tolerates a dead process
                 self.proc.communicate("quit\n", timeout=5)
-            except subprocess.TimeoutExpired:
+            except (subprocess.TimeoutExpired, BrokenPipeError):
                 self.proc.kill()
-                self.proc.communicate()
+                self.proc.wait()
+                self.proc.stdout.close()
             self.proc = None
 
 
@@ -392,7 +415,7 @@ def make_engine(spec: str) -> Engine:
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
         return StockfishEngine(strength, float(seconds), float(increment))
-    if kind in ("quirkafleeg", "leo"):
+    if kind in ("quirkafleeg", "leo", "chessxl"):
         return ProgramEngine(kind, rest)
     if kind == "chesscard":
         from chesscard import ChesscardEngine       # it needs the classes above

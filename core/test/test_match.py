@@ -108,6 +108,11 @@ def test_300_half_moves_is_a_draw(monkeypatch):
         monkeypatch.setattr(chess.Board, name, lambda *a: False)
     game = play_game(Random(), Random(), [])
     assert (game["result"], game["reason"], game["plies"]) == ("1/2-1/2", "300 half-moves", 300)
+    short = Random()
+    short.max_plies = 254           # a program that ends its games there
+    for sides in ((Random(), short), (short, Random())):
+        game = play_game(*sides, [])
+        assert (game["result"], game["reason"], game["plies"]) == ("1/2-1/2", "254 half-moves", 254)
 
 
 def test_threefold_and_fifty_move_draws():
@@ -486,6 +491,18 @@ def test_dead_model_is_a_loss_and_restarts(tmp_path):
     for _ in range(2):
         assert play_game(e, Random(), [])["result"] == "0-1"
     e.close()
+
+
+def test_a_model_with_a_broken_pipe_is_closed(monkeypatch):
+    """What is left in the buffer of a dead process breaks at one moment or another: it is dead all the same."""
+    e = engines.make_engine("model:/bin/sh:1")
+    e.proc = proc = subprocess.Popen(["/bin/sh", "-c", "exit 1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def broken(*args, **more):
+        raise BrokenPipeError
+    monkeypatch.setattr(proc, "communicate", broken)
+    e.close()
+    assert e.proc is None and proc.returncode is not None
 
 
 def test_unknown_spec():

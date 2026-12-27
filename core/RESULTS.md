@@ -2,8 +2,8 @@
 
 ## Summary, 2026-12-26
 
-The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first ten rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
-The core and Colossus Chess 4.0 ran in simulators that count cycles, The Final ChessCard's own processor too, Quirkafleeg and LEO in VICE, nothing on a real C64. The screen's cycles are counted for neither side, but for LEO: it cannot switch its screen off, and its time has them in it. The ChessCard does not depend on the screen, so against it this favours the core. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the matches against Quirkafleeg, LEO and The Final ChessCard and the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
+The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first thirteen rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
+The core and Colossus Chess 4.0 ran in simulators that count cycles, The Final ChessCard's own processor too, Quirkafleeg, LEO and Chess XL in VICE, nothing on a real C64. The screen's cycles are counted for neither side, but for LEO: it cannot switch its screen off, and its time has them in it. The ChessCard does not depend on the screen, so against it this favours the core. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the matches against Quirkafleeg, LEO, Chess XL and The Final ChessCard and the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
 
 | Result | Image | To be said beside it |
 |---|---|---|
@@ -14,6 +14,9 @@ The core and Colossus Chess 4.0 ran in simulators that count cycles, The Final C
 | **71.5%** (65.6% to 77.4%) against LEO VIII.1 at its tournament level, **both sides on the clock**, 40 moves in 2 hours, then 20 an hour, 200 games, +160 Elo | `ef9447991953...`, **delivered** | **LEO thinks with its screen on**, as above. **Our uneven time and our clock are kept by the host**, not by the core. No overstep on either side. The core used 5.6% less time a move, 0.1% to 0.2% less without LEO's 5.5%. The moves of the opening count among the 40 and take no time. No books, no thinking on the other's time |
 | **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...`, **delivered** | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
 | **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
+| **75.1%** (71.3% to 78.9%) against Chess XL 1.1.2, neural network, **its form without an REU**, no tournament clock, about 17 s a move, 400 games, +192 Elo | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 30 million cycles. The core used 5.0% less time. The openings leave Chess XL's book, which cannot be switched off; no thinking on the other's time. Openings in which our driver had cut a search of Chess XL's short were played again, with the same score |
+| **74.25%** (69.3% to 79.2%) against Chess XL 1.1.2, neural network, **its form without an REU, at its level of 3 minutes, no tournament clock on either side**, about 2.5 minutes a move, 200 games, +184 Elo | `ef9447991953...`, **delivered** | As above; a move of the core may take 282 million cycles, 286 s, one of Chess XL ends at 180 s. The core used 4.1% less time. Not a result under tournament rules. Openings in which our driver had cut a search of Chess XL's short were played again, with the same score |
+| **76.6%** (73.1% to 80.2%) against Chess XL 1.1.2 **on a C64 with a 16 MB REU, the core on an unexpanded one**, no tournament clock, about 17 s a move, 400 games, +206 Elo | `ef9447991953...`, **delivered** | **The hardware is unequal, in Chess XL's favour**: its table has 262,144 entries in place of 256, and it has endgame tables and a big book, but the openings leave that book. With uneven time, as above. The core used 5.3% less time. One opening was void by a fault of our driver and was played again; the score with a spare one in its place is the same |
 | **73.1%** (69.0% to 77.3%) against The Final ChessCard, BROM 1.5, level 15, **at equal time, without the card's time credit**, 400 games, 13.3 million cycles a move | `ef9447991953...`, **delivered** | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** The core used 6.5% less time; equal time holds with the screen off, with it on the core would be at the card's mean or over it. The C64's program would have asked the card for about 27 s a move and not 15, see the next row. With uneven time, as above; no clock on either side, no book, no thinking on the other's time |
 | **61.1%** (56.5% to 65.8%) against the same card and level **with its time credit, at UNEQUAL time in the card's favour**: 24.7 s a move for the card, 13.8 s for the core, 400 games | `ef9447991953...`, **delivered** | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate**, and 1.78 times the core's time besides. Otherwise as above. The credit is what the C64 sent in MAME, but for 2 s too much, in the card's favour, in the first search of 87 games |
 | **86.75%** (82.6% to 90.9%) against the same card, level 244, about 170 s a move, **at equal time, without the card's time credit**, 200 games, 161 million cycles a move | `ef9447991953...`, **delivered** | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** The core used 4.5% less time; equal time holds with the screen off, with it on the core would be over the card's mean. Otherwise as above. **Not the product's level 244**: with the credit the C64 would have asked for about 642 s a move. That was not played |
@@ -3474,6 +3477,102 @@ In match B only Quirkafleeg was bound by the clock, a gap in its rules; that is 
 
 **The trial for match C**, openings 200 to 214, 30 games with SHARE 0.929 and the clock on both sides: +15 =6 -9. Mean cycles a move 172,892,557 for the core and 178,364,218 for Quirkafleeg, median 164,640,837 and 156,932,170. No overstep on either side; least time left at a control 0.1 s for the core and 99.2 s for Quirkafleeg. The formula gives 0.929 x 0.95 x 178,364,218 / 172,892,557 = 0.9104, 2.0% less, so there is no second trial. **Match C is played with SHARE 0.910.**
 
+## 2026-12-26: the delivered core against Chess XL 1.1.2 (C64, no REU, neural network), both without a tournament clock: rules, written before any counted game
+
+Chess XL 1.1.2 (Elborix, Wrong Epoch, 2026-12-25, free) is a chess program for the C64 with a neural network for its evaluation. Two matches are played against the form for an unexpanded C64. Its author says that the one for a RAM expansion (REU) plays better; **that one was not played** in these two, because our core runs on an unexpanded C64. (Added later: match C, in the next entry, is against it.) No pass mark: the results stand whatever they are, and nothing in our engine is changed for them.
+
+- **Our engine**: the delivered image, `core.bin` `ef9447991953...`, run by `core_sim` `5b3cc9fd2bc4...`, without the book. Spec `asm:IMAGE:L:uneven:SHARE`: usual time U = SHARE x L, up to 2U in trouble. The rule for that is the simulator's, not the core's.
+- **Chess XL**: the released file `chess64_no_REU.prg`, SHA-256 `fc1dc4f2efba...`, unmodified, in VICE 3.7.1 `x64sc`, PAL (985,248 Hz), warp. It is used as a person uses it: keys on the C64's keyboard, all else read from its screen (`chessxl.py`). Nothing in its memory is written. Of its papers only the README was read, and not its source, which is public.
+- **Its settings**, read from its menu after they were set: play as HUMANS, level, ponder off. **Its screen is dark while it thinks** (key K), its faster setting; that is seen in every search. Neither side thinks on the other's time. Its key S for the sound shows nothing; the same nine searches with and without it took the same time and gave the same moves, so it is left alone.
+- **Its book cannot be switched off.** It says "BOOK MOVE" where it uses it, and picks among several moves. So the openings have to leave it: after each opening of this set it was asked for a move, and one that it answers from its book is not used (how many: below, before the first counted game). Should a book move still come in a game, the game counts, the number is reported, and the score is given without those games too.
+- **The opening is entered in its own game**: as HUMANS it takes the moves of both sides, and M lets it play the side to move. Its board is compared with ours after each move of the opening, at the start of each of its searches and after each of its moves, and the move that its panel names with the one on its board.
+- **Its time**: cycles by VICE's counter from the moment that "THINKING" is drawn to the moment that it is wiped off. Not in it: from our last key to "THINKING", about 160,000 cycles, and the drawing of its move, about 60,000. In sum the count is slightly in its favour. It has no clock on its screen. Our time is all that `core_sim` counts for a move.
+- **It has no tournament clock, only a level in seconds a move, so our core plays without a clock too.** Equal time is the mean time a move, over the whole match, and nothing else.
+- **Promotion**: Chess XL offers a queen or a knight, for both sides. If our core takes a rook or a bishop, that position is set up in Chess XL's own editor, and it plays on from there; the game goes on with the piece that our core chose. No earlier position can come again after a pawn move, so its game loses nothing by that but what it keeps in memory from its last search. Each such case is in the log and is counted. In 1,000 games against Quirkafleeg our core did it 19 times.
+
+**The levels**, measured in uncounted games (openings of another set):
+
+| Its level | Games | Its mean a move |
+|---|---|---|
+| 3 (10 SEC) | 2 | 8.0 and 9.0 s |
+| **4 (20 SEC)** | 5 | 16.5 to 18.3 s |
+| 9 (2 MIN) | 1 | 103 s |
+| **10 (3 MIN)** | 3 | 143, 146 and 157 s |
+| 11 (5 MIN) | 1 | 248 s |
+
+The named seconds are the most that a move takes; it often stops before. Nearest to 15 s is level 4, nearest to 180 s is level 10.
+
+| | Its level | L | Openings, both colours | Games | Spare |
+|---|---|---|---|---|---|
+| **match A** | `chessxl:20`, level 4 | 17,000,000 | 0 to 199 | 400 | 200 to 214 |
+| **match B** | `chessxl:180`, level 10 | 147,000,000 | 215 to 314 | 200 | 315 to 324 |
+| A once more, if due | as A | the same | 325 to 524 | 400 | 525 to 539 |
+| B once more, if due | as B | the same | 540 to 639 | 200 | 640 to 649 |
+| trials A | as A | the same | 650 to 661, 662 to 673 | 24 each | |
+| trials B | as B | the same | 674 to 685, 686 to 697 | 24 each | |
+
+**Openings**: `openings_chessxl.txt`, new, 800 lines by `make_openings.py` with seed 20261251, Stockfish 19 `0f83d24cc46d...`. No line ends in a position that ends a line of another set in `match/`; 32 end in one that stands inside such a line. `openings_final.txt` is not touched.
+
+**SHARE** is set by the trials, by cycles alone; their scores are given and decide nothing. For a trial or match with share s let k = m / (s x X), with m our mean cycles a move and X its mean cycles a move. Both trials of a level are always played, the first with s = 0.897, the second with s = 0.95 / k of the first. **SHARE for the match is 0.95 / (the mean of both k)**. All are cut to three decimals. The margin is 5%, as against LEO, where k of the match was within 1% of the mean of the trials; the 3% against Quirkafleeg was too small.
+
+**Equal time**: our mean cycles a move over the match are at most Chess XL's. If they are over, the match is reported as not at equal time, with both numbers, and is played once more with less time on the openings kept for that, with SHARE = 0.95 / k of the match itself. That is the only ground for playing a match again. The runner compares the totals; they are given too.
+
+**End of a game**: `--play-on`, no rule on material. Mate, stalemate, threefold repetition, fifty moves, bare material, or **a draw at 254 half-moves**, by python-chess. What Chess XL says of the end is recorded and compared.
+The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, whatever the position, and plays no more (seen in the first trial, and in four games of the match against Quirkafleeg that were typed into it). In the other matches it was 300. How many games end so, and with what on the board, is reported.
+
+**Faults**: a game without a usable move of Chess XL is void in the runner, which replaces its opening, both games, by the next spare one; over 5% replaced and the match is void. Every such game is reported and played again. If the fault is the driver's, it is mended before counting goes on, and all is counted that was valid. If it is Chess XL's (a hang, an illegal move, a draw that is none), the score is given both ways: without the opening, and with that game as its loss. An illegal move or a crash of our core counts as a loss and makes the match invalid as evidence.
+
+**The time is undisturbed**, and nothing random was found but the choice from its book: see the proof below, before the first counted game.
+
+**Reported**: wins, draws, losses; the score with its 95% interval by pairs of games; Elo with the interval; as White and as Black; how the games ended; the time of both; its depth; faults; what is unequal. **"Stronger" is said only if the whole interval is over 50%, "weaker" if it is under, else the match is undecided.** No game is left out and no match is played again for its score.
+
+    python3 core/match/run_match.py asm:IMAGE:17000000:uneven:SHARE chessxl:20 --openings core/match/openings_chessxl.txt --offset 0 --count 200 --workers N --play-on --out DIR
+    python3 core/match/run_match.py asm:IMAGE:147000000:uneven:SHARE chessxl:180 --openings core/match/openings_chessxl.txt --offset 215 --count 100 --workers N --play-on --out DIR
+
+**The first trial was begun twice.** Its first attempt (openings 650 and 651, SHARE 0.897, 1 game drawn and 1 lost in the pair that was finished) was made void by the runner when Chess XL said DRAW after 254 half-moves. That was no fault of its, but a rule that we did not know; the rule above was changed for it, before any counted game. The attempt's scores are not used.
+
+**None of the 800 openings is in its book**: after each of them Chess XL was given the side to move, and it thought in 800 of 800. So all are used as they are. (From 1.e4 e5 it does answer from its book, and with different moves.)
+
+**Proof that the time is undisturbed**: 57 of its searches (41 at level 4, 16 at level 10) were run again from a snapshot of VICE taken at their start, plain and with the monitor reading the screen many times during the search, some of level 4 also without warp. 115 of 121 have the same board after them and the same cycles, to the cycle. The other 6 are the first search of two games, which begins while our key M is still held: the same move, and up to 41,000 cycles more or less (0.2%). Three games at level 4 (89, 46 and 61 of its moves) were played twice, the second time on a busier machine: the same moves each time, and the cycles of a search within 5,200, but for one that differed by 353,000 (1.8% of it).
+
+**Trials at level 4 (20 SEC), and SHARE for match A** (before any counted game; no crash, illegal move, fault or replaced opening):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | Chess XL's, X | k = m / (s x X) |
+|---|---|---|---|---|---|
+| 650 to 661 | 0.897 | +15 =4 -5 | 16,444,819 | 17,067,069 | 1.0742 |
+| 662 to 673 | 0.884 | +19 =2 -3 | 15,983,376 | 17,131,578 | 1.0554 |
+
+0.95 / 1.0648 = 0.8922. **So match A is played with SHARE 0.892, U = 15,164,000.** Expected duration, from the trials (125 s a game and worker): 105 minutes with 8 workers on `beast`.
+
+**The first trial at level 10 (3 MIN) is begun again** (openings 674 to 685, SHARE 0.897). Its first attempt was made void after 3 pairs, +3 =0 -3, by a fault of our driver: our core took a rook on b8, the position was set up in Chess XL's editor, and the driver then pressed M; but Chess XL goes on with the side that it had, and M gave it the other one. The driver saw that the board was not ours and reported it. It is mended, with a test; the trials at level 4 had no such promotion. The attempt's numbers are not used.
+
+**Match A, about 16.5 s a move, Chess XL without an REU, no tournament clock: the core scored 75.1%, +279 =43 -78** (openings 0 to 199, SHARE 0.892, 400 games, 106 minutes on `beast` with 8 workers; 95% by pairs 71.3% to 78.9%; +192 Elo, +158 to +229). The whole interval is over 50% and our mean time is under Chess XL's: **at this level the core, with its time spread unevenly by the host, is stronger than the form of Chess XL for an unexpanded C64**. The form for an REU, stronger by its author's word, was not played in this match; see match C.
+
+| Match A | Moves | Cycles in all | Mean | Median | Most |
+|---|---|---|---|---|---|
+| core | 23,552 | 383,252,240,145 | 16,272,599 | 15,062,155 | 30,234,839 |
+| Chess XL | 23,451 | 401,571,072,427 | 17,123,836 | 19,729,637 | 20,519,166 |
+
+- We used 5.0% less time a move. k was 1.0653, as the mean of the trials (1.0648).
+- As White 144-18-38, as Black 135-25-40 (wins, draws, losses). 357 games ended by mate, 18 by threefold, 14 by bare material, 7 at 254 half-moves, 2 by stalemate, 2 by fifty moves.
+- **The 7 games at Chess XL's limit of 254 half-moves** (24, 62, 124, 155, 166, 182 and 183 by opening) count as draws. In three of them neither side had a pawn (24, 124, 182). In three the core was ahead: a rook and three pawns against a rook and one (62), a queen and two pawns against a rook and a knight (155), a rook and two pawns against a rook (183). In 166 Chess XL was ahead, a rook and a pawn on its last step against a rook.
+- No fault, no opening replaced, no illegal move or crash; 400 distinct games, counted again from the PGN with the same result. No move came from its book. What Chess XL said of the end agreed with python-chess each time that it spoke; once, with bare material after its own move, it said nothing.
+- In 180 cases a key had to be typed again, in the openings or for a last move, and none of these before one of its searches. **Corrected: that count leaves out the keys of a set-up in its editor, and there a key too many did cut three of its searches short, in games 20, 112 and 161; see "Searches cut short by our driver" below.**
+- Our core took a rook instead of a queen in 4 games (20, 81, 112, 161, each as White). They were set up in Chess XL's editor, as the rule says.
+- Depth: Chess XL 4.6 in the mean, median 5, from its panel; our core 5.1, median 5. The two count differently.
+- Unequal: our time is spread unevenly by the host and not by the core. A move of Chess XL ends at 20.8 s at the latest, one of ours at 30.7 s.
+
+**VICE with one drawing thread, from here on.** `beast` was overloaded: each `x64sc` drew with 32 threads of Mesa's llvmpipe. Match A was played so throughout. The trials at 3 minutes a move and all of match B run with `LP_NUM_THREADS=1`: 11 threads instead of 73, and 105% of a core instead of 127% to 155%. Checked before with 8 finished games of the first trial (openings 650 to 653), played again with the variable and once more without it. All three times they have the same moves and the same cycles of our core. Chess XL's cycles differ from run to run by up to 5,400 a search, or 6,500 once, because our keys do not come at the same moment; a few searches differ by 85,000 to 470,000 (2.4% at most), and that as much between the two runs without the variable as between one with it and one without.
+
+**Trials at level 10 (3 MIN), and SHARE for match B** (before any counted game of it; no crash, illegal move, fault or replaced opening; `LP_NUM_THREADS=1`):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | Chess XL's, X | k = m / (s x X) |
+|---|---|---|---|---|---|
+| 674 to 685 | 0.897 | +12 =7 -5 | 133,787,780 | 152,183,652 | 0.9801 |
+| 686 to 697 | 0.969 | +16 =2 -6 | 145,729,954 | 150,210,653 | 1.0012 |
+
+0.95 / 0.9906 = 0.9589. **So match B is played with SHARE 0.958, U = 140,826,000.** Expected duration, from the trials (950 s a game and worker): 4.4 hours with 12 workers on `beast`, 6.6 with 8. Neither side has a tournament clock there: Chess XL has none, so our core gets none, and the result is one at equal mean time, not one under tournament rules.
+
 ## 2026-12-26: the delivered core against The Final ChessCard, a cartridge with its own 5 MHz processor, at equal time, without the card's time credit: rules, written before any counted game
 
 Two matches against the card of the entry before. No pass mark: the results stand whatever they are, a loss too, and nothing in our engine is changed for them. **The card has a processor of its own, a 65SC02 at 5 MHz, about five times the clock of the C64's 6510, on which our core runs.** The time is equal, the hardware is not; that is said beside every result.
@@ -3634,3 +3733,123 @@ Files, not in the repository, under `core/build/chesscard/`: `match-a/`, `match-
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.861 chesscard:15:1.5 --openings core/match/openings_chesscard.txt --offset 0 --count 200 --workers 8 --play-on --out DIR
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:177344640:uneven:0.878 chesscard:244:1.5 --openings core/match/openings_chesscard.txt --offset 430 --count 100 --workers 16 --play-on --out DIR
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.861 chesscard:15:1.5:credit --openings core/match/openings_chesscard.txt --offset 215 --count 200 --workers 16 --play-on --out DIR
+
+## 2026-12-26: the delivered core on an unexpanded C64 against Chess XL 1.1.2 on a C64 with a 16 MB REU (neural network), both without a tournament clock: rules, written before any counted game
+
+Match C stands beside match A above, which was against the form for an unexpanded C64, and does not replace it. **The hardware is unequal, in Chess XL's favour**: our core has the 64 KB of a C64 and no book, Chess XL has 16 MB more and uses them for a large opening book, for endgame tables and for a transposition table of 262,144 entries (its form without an REU: 256, by the title screen of the same program without one). No pass mark: the result stands whatever it is, and nothing in our engine is changed for it.
+
+**All rules of matches A and B above hold here too**, on our engine, its settings, the way it is played, what counts as its time, promotion, equal time, the end of a game with its limit of 254 half-moves, faults, and what is said of the result. What differs:
+
+- **Chess XL** is the released file `chess64_REU.prg`, SHA-256 `82c18f079674...`, version 1.1.2 too, from the archive `chess-xl-c64-reu.zip` (`b931d501fac6...`) of the same free release. Spec `chessxl:20:reu`. Its source was not opened.
+- **The machine** is the one that its README gives for VICE: `x64sc` 3.7.1 with `-reu -reusize 16384 -reuimage chessxl_REU_16MB.reu`, the largest contents that come with it (`33b4e1a86478...`), loaded before the start. Loading them from a disk would take minutes; that time is not counted. The program runs without an REU as well, but then says NO REU: 256 ENTRIES. **Each game goes on only if its title screen says "REU 16 MB 262144 ENTRIES" and "BIG BOOK, ENDGAME TABLES"**.
+- **Its time is the C64's clock, not the CPU's work**: a transfer of the REU stops the CPU, and VICE's counter runs on. Measured with a program of our own: 64 KB between two stores take 65,548 cycles, 256 bytes 268, none 14, so one cycle a byte.
+- **Its big book cannot be switched off either.** So the openings have to leave it, as above: after each of the 500 of the new set it was given the side to move, and it thought in 500 of 500. All are used as they are. (After 1.e4 e5 it does answer from its book.)
+
+**The REU is used**: in the first 3.0 s of a search it started 811 transfers, by the stores to the REU's command register, and the most frequent kinds among the first 300 were reads of 8 bytes out of its upper banks. Its contents are used as well: nine positions were set up in its editor, for the same program with these contents, with an empty REU and with none. With the contents it plays another move than with an empty REU in king and pawn against king and in king, bishop and knight against king, and searches king and rook against king in 16.5 s instead of 20.4; in the three middlegames it plays the same moves in the same time to 0.1 s. It is not visibly faster than without an REU: in those three it reached depth 5, 5 and 6 with one and 4, 4 and 6 in the form of match A, but used 20 s where that stopped at 13 in two of them. Its panel has no word for a move from its tables.
+
+**The time is undisturbed**: 65 of its searches (21 at level 3, 33 at level 4, 8 at level 10, 3 at level 11) were run again from a snapshot at their start, plain, with the monitor reading the screen many times, and some without warp: 140 of 140 with the same board after them and the same cycles, to the cycle.
+
+**The levels**, measured in uncounted games (openings of another set): level 3 (10 SEC) 8.9 and 9.7 s in 2 games, **level 4 (20 SEC) 15.8 to 18.5 s in 6**. Nearest to 15 s is level 4, as in match A.
+
+**Openings**: `openings_chessxl_reu.txt`, new, 500 lines by `make_openings.py` with seed 20261271, Stockfish 19 `dc2f18c34ae9...` (macOS). No line ends in a position that ends a line of another set, those on the other branches included (LEO, The Final ChessCard); 23 end in one that stands inside such a line.
+
+| | Its level | L | Openings, both colours | Games | Spare |
+|---|---|---|---|---|---|
+| **match C** | `chessxl:20:reu`, level 4 | 17,000,000 | 0 to 199 | 400 | 200 to 214 |
+| C once more, if due | the same | the same | 215 to 414 | 400 | 415 to 429 |
+| trials C | the same | the same | 430 to 441, 442 to 453 | 24 each | |
+
+**SHARE** by the same formula as above: two trials, the first with s = 0.892 (as match A), the second with s = 0.95 / k of the first, and 0.95 / (the mean of both k) for the match, cut to three decimals. Their scores are given and decide nothing.
+
+    CHESSXL_REU=PATH/chess64_REU.prg python3 core/match/run_match.py asm:IMAGE:17000000:uneven:SHARE chessxl:20:reu --openings core/match/openings_chessxl_reu.txt --offset 0 --count 200 --workers N --play-on --out DIR
+
+`beast` plays it from an exported copy of the commit, with `LP_NUM_THREADS=1`, beside match B.
+
+**Trials at level 4 (20 SEC) with the REU, and SHARE for match C** (before any counted game of it; no crash, illegal move, fault or replaced opening, no book move):
+
+| Openings | SHARE | Score of the core | Our mean cycles a move, m | Chess XL's, X | k = m / (s x X) |
+|---|---|---|---|---|---|
+| 430 to 441 | 0.892 | +18 =3 -3 | 15,956,326 | 16,826,814 | 1.0631 |
+| 442 to 453 | 0.893 | +13 =3 -8 | 16,491,330 | 16,957,055 | 1.0891 |
+
+0.95 / 1.0761 = 0.8828. **So match C is played with SHARE 0.882, U = 14,994,000.** Expected duration, from the trials (about 150 s a game and worker): 70 to 80 minutes with 14 workers on `beast`.
+
+**Match C, about 17 s a move, Chess XL with a 16 MB REU and the core on an unexpanded C64, no tournament clock: the core scored 76.6%, +279 =55 -66** (openings 0 to 200 without 28, SHARE 0.882, 400 games, 68 minutes on `beast` with 14 workers; 95% by pairs 73.1% to 80.2%; +206 Elo, +174 to +243). The whole interval is over 50% and our mean time is under Chess XL's: **at this level the core, with its time spread unevenly by the host, is stronger than Chess XL with a 16 MB REU, its big book and its endgame tables, although the hardware is unequal in Chess XL's favour**.
+
+| Match C | Moves | Cycles in all | Mean | Median | Most |
+|---|---|---|---|---|---|
+| core | 23,886 | 384,408,581,365 | 16,093,468 | 14,881,530 | 29,907,820 |
+| Chess XL, REU | 23,786 | 404,484,571,651 | 17,005,153 | 19,483,752 | 20,490,766 |
+
+- We used 5.4% less time a move. k was 1.0730 (trials 1.0761).
+- As White 135-25-40, as Black 144-30-26 (wins, draws, losses). 345 games ended by mate, 28 by threefold, 18 by bare material, 4 at 254 half-moves, 3 by fifty moves, 2 by stalemate.
+- The 4 games at 254 half-moves count as draws. In two neither side had a pawn (172, 185). In the other two the core was ahead: a bishop and two pawns against a bishop and one (120), a bishop and three pawns against a bishop and one (166).
+- 400 distinct games, counted again from the PGN with the same result; no illegal move or crash. What Chess XL said of the end agreed with python-chess each time. **No move came from its book**: the openings leave it, and it never came back to it. So the match says nothing of what the book is worth to it.
+- Against match A, 75.1% (71.3% to 78.9%), no difference is shown: the openings and SHARE differ, and the intervals overlap nearly whole. Its author says that the form with an REU plays better; this match does not show it, and with the book out of play it is no fair test of that.
+- Depth: Chess XL 5.0 in the mean (4.6 without an REU), our core 5.1, medians 5.
+- Our core took a rook instead of a queen in 3 counted games (22, 37, 170, each as White), set up in Chess XL's editor. One key was typed again before a search of Chess XL's; that search ran its whole time.
+- Unequal, besides the hardware: our time is spread unevenly by the host and not by the core. A move of Chess XL ends at 20.8 s at the latest, one of ours at 30.4 s.
+
+**Opening 28 was void, by a fault of our driver**, and the runner replaced it by the first spare one, 200. Our core, as Black, promoted to a rook; the position was set up in Chess XL's editor, and after that Chess XL, playing White, shows its board from Black's side. The driver read it the wrong way up, saw that it was not our board and stopped. The program does so with and without an REU; in the games before, all such promotions had been White's. The driver now reads which way the board stands, with tests, one with the real program. No other game of match A or C had the case. **Rule, written before opening 28 is played again**: both its games are played once more with the mended driver, whatever comes of it. The score above, with the spare opening, stays the result of match C, and the score with 28 in place of 200 is given beside it. Should match B, which began with the old driver and goes on with it, meet the same case, it is treated in the same way.
+
+**Opening 28 played again** (commit `40ca1dd`, the same SHARE): the core won both games by mate, in 113 and 184 half-moves, the second one through the same rook on a1 that had stopped the driver. The spare opening 200 had also been two wins, so **with 28 in its place the result is the same, +279 =55 -66, 76.6%**, with means of 16,103,292 cycles for the core and 17,001,833 for Chess XL. A first start of these two games was cut off after under three minutes by a time limit in our own command, before either was finished; nothing of it was seen or used.
+
+**Match B, about 2.5 minutes a move, Chess XL without an REU at its level of 3 minutes, no tournament clock on either side: the core scored 74.25%, +131 =35 -34** (openings 215 to 314, SHARE 0.958, 200 games, 3.9 hours on `beast` with 12 workers; 95% by pairs 69.3% to 79.2%; +184 Elo, +141 to +233). The whole interval is over 50% and our mean time is under Chess XL's: **at this level too the core, with its time spread unevenly by the host, is stronger than the form of Chess XL for an unexpanded C64**.
+
+| Match B | Moves | Cycles in all | Mean | Median | Most |
+|---|---|---|---|---|---|
+| core | 12,641 | 1,831,180,735,282 | 144,860,433 | 140,715,639 | 281,561,346 |
+| Chess XL | 12,592 | 1,900,924,072,583 | 150,962,839 | 175,242,236 | 177,807,593 |
+
+- We used 4.0% less time a move, 147.0 against 153.2 s. k was 1.0016 (trials 0.9906), so the match is not played again.
+- As White 63-18-19, as Black 68-17-15 (wins, draws, losses). 165 games ended by mate, 14 by threefold, 8 at 254 half-moves, 6 by bare material, 6 by fifty moves, 1 by stalemate.
+- The 8 games at 254 half-moves count as draws. In four neither side had a pawn (222, 251, 266, 314). In two the core was ahead: queen and bishop against queen and pawn (265), queen and bishop against queen and two pawns (292). In two Chess XL was: two rooks against a rook and a pawn (267), a rook and a pawn against a rook (269).
+- No fault, no opening replaced, no illegal move or crash; 200 distinct games, counted again from the PGN with the same result. No move came from its book. What Chess XL said of the end agreed with python-chess each time.
+- Our core took a rook instead of a queen in 2 games (300, 312, each as White), set up in Chess XL's editor. The case that stopped match C, the same as Black, did not come. **Corrected: in 312 a key too many of our driver cut the search after the set-up short; see "Searches cut short by our driver" below.** Of the keys that the driver counted none was typed again before a search.
+- Depth: Chess XL 6.6 in the mean, our core 7.2, medians 7. The two count differently.
+- Unequal: our time is spread unevenly by the host and not by the core. A move of Chess XL ends at 180.5 s at the latest, one of ours at 285.8 s. With no clock on either side the match says nothing of tournament rules.
+
+## 2026-12-26: searches of Chess XL's cut short by our driver, and the rule for playing those openings again, written before they are played
+
+**Our driver cut five searches of Chess XL's short in the games above, always to our advantage.** Any key while Chess XL thinks makes it move at once. When our core takes a rook in place of a queen, the position is set up in Chess XL's editor, and P goes back to the game, where it thinks at once. The driver looked five times for the change and then typed P again; but the change needs up to 10 looks, so the second P met a program that was thinking already. It moved after about 0.3 s, at depth 0 to 2:
+
+| Game | Its move after the set-up | Cycles as played | The same search, whole |
+|---|---|---|---|
+| A 20, core White | h5h4 | 278,049 | h5h4, 13,841,507 |
+| A 112, core White | e5b8 | 350,385 | e5b8, 20,067,167 |
+| A 161, core White | b4b3 | 275,053 | **a6a5**, 17,639,000 |
+| B 312, core White | g8b8 | 355,769 | **d8d7**, 116,392,060 |
+| C 28, core Black, the game played again | g8b8 | 346,003 | **a8a1**, 15,569,650 |
+
+It was found by the review of these matches, not by us, and what we had written, that no key too many came before a search, was wrong. The driver's count of keys typed again left out this one.
+
+- **No other search was cut.** (1) From the code: apart from this one, a key can be typed again before a search only where it is counted, once in the three matches (C 121, a search of full length), or as the M that starts its play, before its first search. (2) From the times of all 59,969 searches of the matches and of opening 28 played again: with a choice of moves, and but for moves that give mate, none but these five ended under 400,000 cycles. After the other set-ups it had one legal move (A 81, B 300, C 22; whole as played, about 0.21 million cycles again) or thought in full (C 37, C 170). (3) By playing again: all 193 searches of the matches and trials with a choice of moves that ended under 1 million cycles, or under 3 million with five moves or more to choose from, were run again. 98 were about as short from a fresh start. For the others the whole game was played again with our recorded moves, so that its table was filled as before: 93 had the same move and the same cycles, within 5,200. Two were not reached, because the game went another way before: A 161 (after the search that was cut) and C 101.
+- In the trials it happened once (677, trial B1): 280,089 cycles in place of 1,038,335, one search of 1,570, which moves SHARE by nothing.
+- **The driver is mended**: after P, and after M and T, which had the same flaw in principle, a key is typed again only if after 200 looks the screen still shows what was there before it; that is logged and counted. A search with a choice of moves under 400,000 cycles is marked in the log. A set-up that would give back a right of castling is a fault. Tests with the program itself, both forms, a P lost on purpose, a rook and a bishop: the searches after the editor are whole.
+
+**Rule for playing again.** The fault was ours and hurt the opponent, so the openings concerned are played again, both games of each: **A 20, 112 and 161, B 312, C 28**, at the same levels, with the same specs and SHARE (0.892, 0.958, 0.882), by the mended driver.
+- The new results take the place of the old ones of these openings, whatever they are. In C opening 28 takes its own place again and the spare opening 200 drops out, so match C is openings 0 to 199.
+- They are played once. Only a game that ends without a result, by a fault, is begun again, and that is told.
+- The corrected score is the result of each match; the score as first played stands beside it. Intervals, mean times and verdicts are worked out anew. If our mean time is over Chess XL's in a corrected match, that is said and it does not count as at equal time.
+
+**Played again, and the corrected results** (commit `253ea16`, `beast`, all games valid, no fault). Every search after a set-up was whole: A 20 h5h4 13,375,444 cycles, A 112 e5b8 19,920,501, A 161 a6a5 17,110,230, B 312 g8b8 177,296,362, C 28 g8d8 19,192,969.
+
+| Opening | As played, core White and core Black | Played again |
+|---|---|---|
+| A 20 | won, won | won, won |
+| A 112 | won, won | won, won |
+| A 161 | won, drawn (bare material) | won, drawn (bare material) |
+| B 312 | won, won | won, won |
+| C 28 | won, won (the spare 200) | won, won |
+
+**No result of a game changed, so the corrected scores are those as first played:**
+
+| Match, corrected | W/D/L | Score, 95% by pairs | Elo | Mean cycles a move, core and Chess XL | As first played |
+|---|---|---|---|---|---|
+| **A**, no REU, 20 SEC | 279/43/78 | **75.1%** (71.3% to 78.9%) | +192 (+158 to +229) | 16,271,327 and 17,126,198 | the same; 16,272,599 and 17,123,836 |
+| **B**, no REU, 3 MIN | 131/35/34 | **74.25%** (69.3% to 79.2%) | +184 (+141 to +233) | 144,859,049 and 150,984,091 | the same; 144,860,433 and 150,962,839 |
+| **C**, 16 MB REU against our unexpanded C64, 20 SEC | 279/55/66 | **76.6%** (73.1% to 80.2%) | +206 (+174 to +243) | 16,101,926 and 17,001,382 | the same; 16,093,468 and 17,005,153 |
+
+Our mean time is under Chess XL's in all three, by 5.0%, 4.1% and 5.3%, and the verdicts stand. Wins, draws and losses by colour and the ends of the games are as given above too; the tables of cycles above are those as first played.
+
+**The games that Chess XL's limit of 254 half-moves ended** (7, 8 and 4) count as draws. Left out, the scores are 75.6%, 75.3% and 76.9%; all counted as losses of the core, 74.3%, 72.3% and 76.1%.
