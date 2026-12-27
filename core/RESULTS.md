@@ -35,6 +35,12 @@ The core and Colossus Chess 4.0 ran in simulators that count cycles, The Final C
 
 **Do not add these numbers up.** At 14 million cycles a move the core is 307 Elo (247 to 367) above Colossus by the ratings on Stockfish's levels, and 521 (460 to 610) by the direct match of the delivered engine at the default level, both with uneven time. For who beats whom the direct match is the better evidence. The "about 560" in the entry of the older rating is a sum, not a match.
 
+## Files that entries name and that are gone
+
+On 2026-12-26 everything went that the delivered engine does not need. Commit `b89fa4a` is the last with all of it, and `git show b89fa4a:PATH` prints a file. No number below was changed.
+
+- **Training of the evaluations before `curve`**: `fit_hand.py`, `fit_net.py` with `gradient.c`, `tune_net.py` with `duel.c` and `duel_weights.h`, all in `core/train/`, and their tests, `test_hand.py` and `test_net.py`. What `fit_curve.py` took from them is in `fit_curve.py` and `dataset.py`.
+
 ## 2026-12-22: baseline, old Caissa against Colossus Chess 4.0
 
 The old Caissa was another engine, written in C. It is no longer in this repository; it is in the history up to commit e9ced46, with the paths that this file names for it: `src/`, `apps/`, and `core/match/old_nobook.c` up to 8e976d4.

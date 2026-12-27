@@ -215,6 +215,20 @@ def test_load_rejects_a_damaged_file(tmp_path, content):
         dataset.load([tmp_path / "bad.bin"])
 
 
+def test_positions_with_a_bare_king_are_left_out():
+    def record(**squares):
+        codes = np.zeros(64, np.uint8)
+        for square, code in squares.items():
+            codes[chess.parse_square(square)] = code
+        return codes[::2] | codes[1::2] << 4
+
+    records = np.zeros(4, dataset.RECORD)
+    records["board"] = [record(e1=6, e8=14, d1=5), record(e1=6, e8=14, d8=13),
+                        record(e1=6, e8=14, a2=1, h7=9), record(e1=6, e8=14, a2=1, a8=12)]
+    records["score"] = [1, 2, 3, 4]
+    assert dataset.contested(records)["score"].tolist() == [3, 4]
+
+
 def test_unpack():
     boards = np.zeros((1, 32), np.uint8)
     boards[0, 0], boards[0, 31] = 0x24, 0xE9        # a1 b1 ... g8 h8

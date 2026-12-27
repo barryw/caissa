@@ -11,7 +11,6 @@ sys.path.insert(0, str(CORE / "train"))
 import dataset  # noqa: E402
 import fit_curve  # noqa: E402
 import port_net  # noqa: E402
-import tune_net  # noqa: E402
 
 MODEL = CORE / "build" / "curve" / "model"
 
@@ -39,11 +38,36 @@ def test_python_and_c_agree_exactly(played, records, tmp_path):
     assert set(np.unique(fit_curve.king_files(records) < 4)) == {False, True}
 
 
+def test_bad_input_is_an_error(played, tmp_path):
+    data = played.read_bytes()
+    cases = {"short": data[:50], "side": data[:32] + b"\2" + data[33:36], "empty board": bytes(36)}
+    for name, content in cases.items():
+        (tmp_path / name).write_bytes(content)
+        result = subprocess.run([MODEL, "evaluate", tmp_path / name, tmp_path / f"{name}.out"],
+                                capture_output=True, text=True)
+        assert result.returncode == 1 and result.stderr, name
+        assert not list(tmp_path.glob(f"{name}.out*")), name     # so that a retry can write
+
+
+def test_evaluate_leaves_an_existing_file_alone(played, tmp_path):
+    (tmp_path / "out").write_text("keep")
+    result = subprocess.run([MODEL, "evaluate", played, tmp_path / "out"],
+                            capture_output=True, text=True)
+    assert result.returncode == 1 and "exists" in result.stderr
+    assert [p.name for p in tmp_path.iterdir()] == ["out"]
+    assert (tmp_path / "out").read_text() == "keep"
+
+
+def test_an_unknown_command_shows_the_usage():
+    result = subprocess.run([MODEL, "nonsense"], capture_output=True, text=True)
+    assert result.returncode == 2 and "evaluate IN OUT" in result.stderr
+
+
 def test_header_keeps_the_weights(tmp_path):
     values = fit_curve.start(np.random.default_rng(1))
     weights = fit_curve.quantise(values)
     (tmp_path / "weights.h").write_text(fit_curve.header(weights, ["a comment 1, {2}"]))
-    assert fit_curve.read_comment(tmp_path / "weights.h") == ["a comment 1, {2}"]
+    assert " * a comment 1, {2}\n" in (tmp_path / "weights.h").read_text()
     for a, b in zip(weights, fit_curve.read_header(tmp_path / "weights.h"), strict=True):
         assert np.array_equal(a, b)
 
@@ -97,15 +121,10 @@ def test_training_learns_and_quantises(records):
     assert abs(integer - floating) < .02 * constant
 
 
-def test_tuning_plays_the_curves():
-    weights = fit_curve.read_header(CORE / "model" / "curve_weights.h")
-    duel = tune_net.Duel(tune_net.build(curve=True))
-    won, _, lost = duel.play(1, 10, 200, weights, weights)
-    assert won == lost
-    blind = weights._replace(whole=np.zeros_like(weights.whole),
-                             half=np.zeros_like(weights.half))
-    assert duel.play(2, 10, 200, weights, blind)[0] == 20
-    duel.close()
+def test_loss_of_a_certain_prediction_is_finite():
+    certain = np.array([0, 1], np.float32)
+    assert 0 <= fit_curve.log_loss(certain, np.array([0., 1.])) < 1e-6
+    assert 10 < fit_curve.log_loss(certain, np.array([1., 0.])) < 30
 
 
 def test_every_promotion_fits_the_log_of_an_update():

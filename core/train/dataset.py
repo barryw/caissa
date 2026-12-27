@@ -44,6 +44,17 @@ def split(data, seed):
     return records[~validation], records[validation]
 
 
+def contested(records):
+    """Records in which both sides have more than a king. Against a bare king the
+    result shows whether the engine can mate in 50 moves at its node count, not
+    what the position is worth, and each game that fails adds about 80 positions
+    labelled drawn."""
+    board = unpack(records["board"])
+    white = ((board > 0) & (board < 8)).sum(axis=1)
+    black = (board > 8).sum(axis=1)
+    return records[(white > 1) & (black > 1)]
+
+
 def unpack(boards):
     """(N, 32) packed boards to (N, 64) piece codes, a1, b1, ... h8.
 

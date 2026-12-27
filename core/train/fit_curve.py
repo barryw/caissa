@@ -3,9 +3,10 @@
 
     fit_curve.py DATA... --out curve_weights.h --note TEXT
 
-As fit_net.py: the target of fit_hand.py from the view of the side to move, Adam with a rate that
-falls to 0 along half a cosine, scale 225. The response of each unit is free: values at knots
-16 apart with straight lines between them, the same for both sides with opposite signs.
+The target mixes the game's result and sigmoid(search score / 225), from the view of the side to
+move; positions with a bare king are left out. The rate of Adam falls to 0 along half a cosine. The
+response of each unit is free: values at knots 16 apart with straight lines between them, the same
+for both sides with opposite signs.
 
 A side sees the board with its files exchanged if its king is on a to d. The engine decides that at
 the root only, so a king that is near the middle now is sometimes seen the wrong way
@@ -18,6 +19,7 @@ Two seeds with the same loss can differ by 30 Elo: train several, and let games 
 """
 import argparse
 import ctypes
+import os
 import re
 import shlex
 import subprocess
@@ -30,7 +32,6 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dataset  # noqa: E402
 import port_net  # noqa: E402
-from fit_hand import SPLIT_SEED, contested, log_loss, replace_file, sigmoid, targets  # noqa: E402
 
 SCALE = 225
 ONE = 127                               # the integer of a sum of 1
@@ -38,6 +39,7 @@ KNOTS = 17
 MOST = 127 / SCALE                      # of a response: a table then spans at most 254
 WRONG_WAY = np.array([4, 6, 16, 40, 40, 16, 6, 4]) / 128    # by the king's file
 CHUNK = 65536
+SPLIT_SEED = 1
 
 
 class Net(NamedTuple):
@@ -56,6 +58,17 @@ class Weights(NamedTuple):
     whole: np.ndarray
     half: np.ndarray
     output_bias: np.ndarray
+
+
+def sigmoid(x):
+    return 1 / (1 + np.exp(-np.clip(x, -50, 50)))
+
+
+def log_loss(probability, target):
+    """Mean over all positions; soft targets have a floor above 0."""
+    # 32 bits would round the upper bound to 1, whose loss is infinite.
+    p = np.clip(probability.astype(float), 1e-9, 1 - 1e-9)
+    return float(-np.mean(target * np.log(p) + (1 - target) * np.log(1 - p)))
 
 
 def views(values):
@@ -105,13 +118,14 @@ def king_files(records):
 
 
 def own_target(records, share):
-    target = targets(records, SCALE, share).astype(np.float32)
+    target = (share * records["result"] / 2
+              + (1 - share) * sigmoid(records["score"] / SCALE)).astype(np.float32)
     return np.where(records["side"] == 1, 1 - target, target).astype(np.float32)
 
 
 def train(records, own, epochs, batch, rate, seed, penalty, report=None):
-    """own is the target from the view of the side to move. As in fit_net.train, half of the
-    positions of a batch are flipped left to right. report(epoch, values) follows each epoch."""
+    """own is the target from the view of the side to move. Half of the positions
+    of a batch are flipped left to right. report(epoch, values) follows each epoch."""
     rng, gradient = np.random.default_rng(seed), fast_gradient()
     values = start(rng)
     net, g = views(values), np.empty_like(values)
@@ -211,11 +225,6 @@ def header(weights, comment):
         f"static const int16_t OUTPUT_BIAS = {weights.output_bias};"]) + "\n"
 
 
-def read_comment(path):
-    """The comment that header() was given."""
-    return [line[3:] for line in Path(path).read_text().split("*/")[0].split("\n")[2:-2]]
-
-
 def read_header(path):
     """The Weights in a header that header() wrote."""
     text = re.sub(r"/\*.*?\*/", "", Path(path).read_text(), flags=re.S)
@@ -224,6 +233,13 @@ def read_header(path):
     return Weights(found["WEIGHT"].reshape(768, 8).astype(np.int8), found["BIAS"].astype(np.int16),
                    found["SIGN"].astype(np.int8), found["WHOLE"].reshape(4, 256).astype(np.uint8),
                    found["HALF"].reshape(4, 128).astype(np.uint8), np.int16(found["OUTPUT_BIAS"][0]))
+
+
+def replace_file(path, text):
+    """Writes the file whole or not at all."""
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(text)
+    os.replace(temporary, path)
 
 
 def main():
@@ -242,7 +258,7 @@ def main():
     args = parser.parse_args()
 
     parts = [(r, own_target(r, args.share)) for r in
-             map(contested, dataset.split(dataset.load(args.data), SPLIT_SEED))]
+             map(dataset.contested, dataset.split(dataset.load(args.data), SPLIT_SEED))]
     print(f"{len(parts[0][0])} + {len(parts[1][0])} positions", flush=True)
 
     def report(epoch, values):
