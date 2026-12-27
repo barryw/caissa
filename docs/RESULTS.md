@@ -2,38 +2,42 @@
 
 ## Summary, 2026-12-26
 
-The entries below are in order of date and belong to different versions of the engine. **The image that is delivered, `ef9447991953...`, played the first thirteen rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
+The entries below are in order of date and belong to different versions of the engine. **The image `ef9447991953...` played the first thirteen rows and no other**; each row names the one that played. What came after `110c19c6539c...` are the reports for hosts and a guard in take_back; no evaluation or search rule changed.
+
+**Version 1.0.0 is another file, `3f2dedbad36d...`, with the same search.** It has the interface for programs with a board on the screen (`src/game.s`) and its version number besides. Both lie behind the 22,364 bytes that were the whole of `ef9447991953...`. Of these only 5 are not the same, all in the header: the version of the interface, the length of the image and the address of the board, which the search does not read. So the code of the search, its tables and the evaluation are the same bytes at the same addresses.
+
+This was shown in two ways on 2026-12-27. The older image was built again from its commit `7cc7109`, with the same hash, and compared with the new one byte by byte. Then both searched the 200 positions of `tests/positions.txt`, each with 14 million cycles, with 14 million spent unevenly, and with 180 million: 600 searches each, and move, score, positions, depth and cycles were the same in all. No match was played again with 1.0.0. The search is the same if a host calls it as the matches did, through `search`. With the commands of the new interface and a hook that wants ticks, some cycles go to the hook.
 The core and Colossus Chess 4.0 ran in simulators that count cycles, The Final ChessCard's own processor too, Quirkafleeg, LEO and Chess XL in VICE, nothing on a real C64. The screen's cycles are counted for neither side, but for LEO: it cannot switch its screen off, and its time has them in it. The ChessCard does not depend on the screen, so against it this favours the core. Stockfish ran on a clock on a modern processor, the old Caissa does not count cycles, and the book was measured with the C model at a fixed number of nodes. Intervals are 95%, by pairs of games. In every match a side ahead by a rook for ten half-moves wins, without playing on, but for the matches against Quirkafleeg, LEO, Chess XL and The Final ChessCard and the ratings against Stockfish's whole levels (`42ea0bdf592d...` and Colossus), which were played out.
 
 | Result | Image | To be said beside it |
 |---|---|---|
-| **62.4%** (57.9% to 66.9%) against Quirkafleeg C64 1.4.0 at 15 s a move, 400 games, +88 Elo | `ef9447991953...`, **delivered** | With uneven time, a rule of the host. The core used 3.4% less time a move. No books, no thinking on the other's time. A first match, 60.9%, used 0.3% more time than Quirkafleeg, so it does not count and was played again |
-| **67.0%** (61.6% to 72.4%) against Quirkafleeg at its tournament level, **the core without a clock**, about 3 minutes a move, 200 games, +123 Elo | `ef9447991953...`, **delivered** | As above, 1.7% less time a move **in the mean only: Quirkafleeg was bound by its clock and the core by none**. In 55 games the core would have overstepped that clock; with all of these lost it would be 59.5% (53.3% to 65.7%), which is no bound: with a clock it would have played other moves |
-| **67.5%** (61.3% to 73.7%) against Quirkafleeg at its tournament level, **both sides on the clock**, 40 moves in 2 hours, then 20 an hour, 200 games, +127 Elo | `ef9447991953...`, **delivered** | The match for the row above with that gap closed. The core's clock, like uneven time, is a rule of the host. No overstep on either side; the core used 5.9% less time a move. The moves of the opening count among the 40: they cost the core nothing and Quirkafleeg 1 to 6 s. No books, no thinking on the other's time |
-| **67.9%** (63.6% to 72.2%) against LEO VIII.1 (CalcSim Chess C64 2026.9) at 15 s a move, 400 games, +130 Elo | `ef9447991953...`, **delivered** | **LEO thinks with its screen on**, which it cannot switch off and which takes about 5.5% of its cycles; ours are counted with the screen off. **Our uneven time is kept by the host**, not by the core. The core used 6.0% less time a move, about 0.5% less without LEO's 5.5%. No books, no thinking on the other's time |
-| **71.5%** (65.6% to 77.4%) against LEO VIII.1 at its tournament level, **both sides on the clock**, 40 moves in 2 hours, then 20 an hour, 200 games, +160 Elo | `ef9447991953...`, **delivered** | **LEO thinks with its screen on**, as above. **Our uneven time and our clock are kept by the host**, not by the core. No overstep on either side. The core used 5.6% less time a move, 0.1% to 0.2% less without LEO's 5.5%. The moves of the opening count among the 40 and take no time. No books, no thinking on the other's time |
-| **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...`, **delivered** | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
-| **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
-| **75.1%** (71.3% to 78.9%) against Chess XL 1.1.2, neural network, **its form without an REU**, no tournament clock, about 17 s a move, 400 games, +192 Elo | `ef9447991953...`, **delivered** | With uneven time, as above; a move may take 30 million cycles. The core used 5.0% less time. The openings leave Chess XL's book, which cannot be switched off; no thinking on the other's time. Openings in which our driver had cut a search of Chess XL's short were played again, with the same score |
-| **74.25%** (69.3% to 79.2%) against Chess XL 1.1.2, neural network, **its form without an REU, at its level of 3 minutes, no tournament clock on either side**, about 2.5 minutes a move, 200 games, +184 Elo | `ef9447991953...`, **delivered** | As above; a move of the core may take 282 million cycles, 286 s, one of Chess XL ends at 180 s. The core used 4.1% less time. Not a result under tournament rules. Openings in which our driver had cut a search of Chess XL's short were played again, with the same score |
-| **76.6%** (73.1% to 80.2%) against Chess XL 1.1.2 **on a C64 with a 16 MB REU, the core on an unexpanded one**, no tournament clock, about 17 s a move, 400 games, +206 Elo | `ef9447991953...`, **delivered** | **The hardware is unequal, in Chess XL's favour**: its table has 262,144 entries in place of 256, and it has endgame tables and a big book, but the openings leave that book. With uneven time, as above. The core used 5.3% less time. One opening was void by a fault of our driver and was played again; the score with a spare one in its place is the same |
-| **73.1%** (69.0% to 77.3%) against The Final ChessCard, BROM 1.5, level 15, **at equal time, without the card's time credit**, 400 games, 13.3 million cycles a move | `ef9447991953...`, **delivered** | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** The core used 6.5% less time; equal time holds with the screen off, with it on the core would be at the card's mean or over it. The C64's program would have asked the card for about 27 s a move and not 15, see the next row. With uneven time, as above; no clock on either side, no book, no thinking on the other's time |
-| **61.1%** (56.5% to 65.8%) against the same card and level **with its time credit, at UNEQUAL time in the card's favour**: 24.7 s a move for the card, 13.8 s for the core, 400 games | `ef9447991953...`, **delivered** | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate**, and 1.78 times the core's time besides. Otherwise as above. The credit is what the C64 sent in MAME, but for 2 s too much, in the card's favour, in the first search of 87 games |
-| **86.75%** (82.6% to 90.9%) against the same card, level 244, about 170 s a move, **at equal time, without the card's time credit**, 200 games, 161 million cycles a move | `ef9447991953...`, **delivered** | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** The core used 4.5% less time; equal time holds with the screen off, with it on the core would be over the card's mean. Otherwise as above. **Not the product's level 244**: with the credit the C64 would have asked for about 642 s a move. That was not played |
+| **62.4%** (57.9% to 66.9%) against Quirkafleeg C64 1.4.0 at 15 s a move, 400 games, +88 Elo | `ef9447991953...` | With uneven time, a rule of the host. The core used 3.4% less time a move. No books, no thinking on the other's time. A first match, 60.9%, used 0.3% more time than Quirkafleeg, so it does not count and was played again |
+| **67.0%** (61.6% to 72.4%) against Quirkafleeg at its tournament level, **the core without a clock**, about 3 minutes a move, 200 games, +123 Elo | `ef9447991953...` | As above, 1.7% less time a move **in the mean only: Quirkafleeg was bound by its clock and the core by none**. In 55 games the core would have overstepped that clock; with all of these lost it would be 59.5% (53.3% to 65.7%), which is no bound: with a clock it would have played other moves |
+| **67.5%** (61.3% to 73.7%) against Quirkafleeg at its tournament level, **both sides on the clock**, 40 moves in 2 hours, then 20 an hour, 200 games, +127 Elo | `ef9447991953...` | The match for the row above with that gap closed. The core's clock, like uneven time, is a rule of the host. No overstep on either side; the core used 5.9% less time a move. The moves of the opening count among the 40: they cost the core nothing and Quirkafleeg 1 to 6 s. No books, no thinking on the other's time |
+| **67.9%** (63.6% to 72.2%) against LEO VIII.1 (CalcSim Chess C64 2026.9) at 15 s a move, 400 games, +130 Elo | `ef9447991953...` | **LEO thinks with its screen on**, which it cannot switch off and which takes about 5.5% of its cycles; ours are counted with the screen off. **Our uneven time is kept by the host**, not by the core. The core used 6.0% less time a move, about 0.5% less without LEO's 5.5%. No books, no thinking on the other's time |
+| **71.5%** (65.6% to 77.4%) against LEO VIII.1 at its tournament level, **both sides on the clock**, 40 moves in 2 hours, then 20 an hour, 200 games, +160 Elo | `ef9447991953...` | **LEO thinks with its screen on**, as above. **Our uneven time and our clock are kept by the host**, not by the core. No overstep on either side. The core used 5.6% less time a move, 0.1% to 0.2% less without LEO's 5.5%. The moves of the opening count among the 40 and take no time. No books, no thinking on the other's time |
+| **97.25%** (95.1% to 99.4%) against Colossus at its strongest, 180 s a move, 200 games, 198 million cycles a move in the mean | `ef9447991953...` | **With uneven time, which is a rule of the host, not in the core**: a program has it only if it codes it. The core used 7.5% less time. A move may take 393 million cycles. 123 games decided by material, among them 119 of the core's 194 wins. Colossus's program hung in one opening, which was replaced |
+| **95.25%** (93.4% to 97.1%) against Colossus at its default level, 400 games, 14 million cycles a move | `ef9447991953...` | With uneven time, as above; a move may take 26 million cycles. The core used 11.1% less time, and 0.4% less without what is counted for one side only. Colossus's book and its thinking on our time were off. 261 games decided by material, among them 249 of the core's 375 wins |
+| **75.1%** (71.3% to 78.9%) against Chess XL 1.1.2, neural network, **its form without an REU**, no tournament clock, about 17 s a move, 400 games, +192 Elo | `ef9447991953...` | With uneven time, as above; a move may take 30 million cycles. The core used 5.0% less time. The openings leave Chess XL's book, which cannot be switched off; no thinking on the other's time. Openings in which our driver had cut a search of Chess XL's short were played again, with the same score |
+| **74.25%** (69.3% to 79.2%) against Chess XL 1.1.2, neural network, **its form without an REU, at its level of 3 minutes, no tournament clock on either side**, about 2.5 minutes a move, 200 games, +184 Elo | `ef9447991953...` | As above; a move of the core may take 282 million cycles, 286 s, one of Chess XL ends at 180 s. The core used 4.1% less time. Not a result under tournament rules. Openings in which our driver had cut a search of Chess XL's short were played again, with the same score |
+| **76.6%** (73.1% to 80.2%) against Chess XL 1.1.2 **on a C64 with a 16 MB REU, the core on an unexpanded one**, no tournament clock, about 17 s a move, 400 games, +206 Elo | `ef9447991953...` | **The hardware is unequal, in Chess XL's favour**: its table has 262,144 entries in place of 256, and it has endgame tables and a big book, but the openings leave that book. With uneven time, as above. The core used 5.3% less time. One opening was void by a fault of our driver and was played again; the score with a spare one in its place is the same |
+| **73.1%** (69.0% to 77.3%) against The Final ChessCard, BROM 1.5, level 15, **at equal time, without the card's time credit**, 400 games, 13.3 million cycles a move | `ef9447991953...` | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** The core used 6.5% less time; equal time holds with the screen off, with it on the core would be at the card's mean or over it. The C64's program would have asked the card for about 27 s a move and not 15, see the next row. With uneven time, as above; no clock on either side, no book, no thinking on the other's time |
+| **61.1%** (56.5% to 65.8%) against the same card and level **with its time credit, at UNEQUAL time in the card's favour**: 24.7 s a move for the card, 13.8 s for the core, 400 games | `ef9447991953...` | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate**, and 1.78 times the core's time besides. Otherwise as above. The credit is what the C64 sent in MAME, but for 2 s too much, in the card's favour, in the first search of 87 games |
+| **86.75%** (82.6% to 90.9%) against the same card, level 244, about 170 s a move, **at equal time, without the card's time credit**, 200 games, 161 million cycles a move | `ef9447991953...` | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** The core used 4.5% less time; equal time holds with the screen off, with it on the core would be over the card's mean. Otherwise as above. **Not the product's level 244**: with the credit the C64 would have asked for about 642 s a move. That was not played |
 | **93.6%** (91.4% to 95.9%) against Colossus at its default level, 400 games, 14 million cycles a move | `c3615ad85c58...`, older, with the older evaluation `net8` | Equal time by the rule: the core used 8.4% less. Without what is counted for one side only it used 1.2% to 3.1% **more**. Colossus's book and its thinking on our time were off. 270 of the 400 games were decided by material; 3 of those are draws by Stockfish |
 | **92.75%** (89.5% to 96.0%) against Colossus at its strongest, 180 s a move, 200 games, 201 million cycles | `110c19c6539c...` | The goal was 90% for the lower end too: missed by half a point. 142 games decided by material. Colossus thought on our time as well, not charged |
 | 96.0% (93.1% to 98.9%), the same with Colossus's book in use, 100 games | `110c19c6539c...` | From 50 common openings of 2 to 4 plies. The core used 1.6% less time |
 | 58.0% (49.5% to 66.5%), the same level of Colossus, the core with 7% of its time, 100 games | `110c19c6539c...` | Does not show that the core is stronger there |
 | 93.0% (89.7% to 96.3%) against Colossus at 45 s a move, 200 games, 47 million cycles | `c3615ad85c58...` | Colossus's book and its thinking on our time were off, and by our fault it had only 10 s a move after move 60. A first attempt, 94.25%, used more time than Colossus and did not pass |
 | 99.75% against the old Caissa, 200 games | `c3615ad85c58...` | Equal time is an estimate there |
-| **Rating at 3 minutes a move on a C64: between about 2160 and 2300, so over 2000**, 400 games, 174 and 177 s a move in the mean: 80.0% against Stockfish's level 4 (1923), 63.7% against level 5 (2204) | `42ea0bdf592d...`: evaluation, tables and search the same bytes at the same addresses as in the delivered one; it lacks the guard in take_back | **Always with the time a move, and on the scale of Stockfish's levels as its makers measured them: no FIDE rating, none among people.** Stockfish had the clock of that measurement, 120 s + 1 s a game. The two levels disagree (p = 0.0007), so the range is the result; the lower one alone has 2114 to 2225 at 3 minutes a move. The scale is good to about 100. With uneven time; a move may take 323 s. Seconds with the screen off; with it on 7 to 9% more |
+| **Rating at 3 minutes a move on a C64: between about 2160 and 2300, so over 2000**, 400 games, 174 and 177 s a move in the mean: 80.0% against Stockfish's level 4 (1923), 63.7% against level 5 (2204) | `42ea0bdf592d...`: evaluation, tables and search the same bytes at the same addresses as in `ef9447991953...`; it lacks the guard in take_back | **Always with the time a move, and on the scale of Stockfish's levels as its makers measured them: no FIDE rating, none among people.** Stockfish had the clock of that measurement, 120 s + 1 s a game. The two levels disagree (p = 0.0007), so the range is the result; the lower one alone has 2114 to 2225 at 3 minutes a move. The scale is good to about 100. With uneven time; a move may take 323 s. Seconds with the screen off; with it on 7 to 9% more |
 | **Rating at 14 million cycles (14 s) a move (13.94 against level 3, 14.04 against level 4): between about 1780 and 1890, 2000 not shown**, 400 games | `42ea0bdf592d...` | The same scale and reservations; the levels disagree here too (p = 0.001) |
 | Colossus at its default level, on the same scale: about 1530 (1479 to 1578), 200 games | none of ours | 10 s a move, 15 million cycles in the mean, without its book |
 | Older rating: about 1900 (1864 to 1936) by Stockfish's nominal `UCI_Elo`, about 1830 (1797 to 1868) by its makers' measured levels, 14 million cycles a move, 400 games | `110c19c6539c...` | Quote both. The two levels played disagree (p = 0.0007 and 0.004), so the intervals understate the doubt; the scale itself is good to about 100. The 1830 was worked out after play. The material rule favoured the core: partly corrected 1890 nominal, the rest not measured. No FIDE rating |
 | +24 Elo (+10 to +38) from spending the time unevenly, 2,000 games | `caed91651cd6...` | Against itself only. The rule is the host's (`says_stop` in `core_sim.c`), **not in the core**: a program has it only if it codes it. A move may take 25 million cycles |
 | The opening book: no measurable gain or loss, -4 Elo (-11 to +2), 32,000 games | the C model at 4,100 nodes a move, no 6502 image | In the model against itself. The time that it saves in the first moves is not counted |
 
-**Do not add these numbers up.** At 14 million cycles a move the core is 307 Elo (247 to 367) above Colossus by the ratings on Stockfish's levels, and 521 (460 to 610) by the direct match of the delivered engine at the default level, both with uneven time. For who beats whom the direct match is the better evidence. The "about 560" in the entry of the older rating is a sum, not a match.
+**Do not add these numbers up.** At 14 million cycles a move the core is 307 Elo (247 to 367) above Colossus by the ratings on Stockfish's levels, and 521 (460 to 610) by the direct match of `ef9447991953...` at the default level, both with uneven time. For who beats whom the direct match is the better evidence. The "about 560" in the entry of the older rating is a sum, not a match.
 
 ## Where the files are now
 
@@ -41,7 +45,7 @@ On 2026-12-26 the directories were set in order. The entries keep the paths and 
 
 | In an entry | Now |
 |---|---|
-| `core/6502/` | `src/`; `6502/sim/` is in `tools/sim/`, `6502/host/` in `examples/`, `EMBEDDING.md` in `docs/` |
+| `core/6502/` | `src/`; `6502/sim/` is in `tools/sim/`, `6502/host/` in `examples/`, `EMBEDDING.md` became `GETTING-STARTED.md`, `INTEGRATION.md`, `API.md` and `TROUBLESHOOTING.md` in `docs/` |
 | `core/model/`, `core/test/` | `model/`, `tests/` |
 | `core/match/`, `core/train/` | `tools/match/`, with the openings in `tools/match/openings/`, and `tools/train/` |
 | `tools/fast6502_bridge/`, `tools/fastcolossus/` and the Python files of `tools/` | `tools/sim/`, `tools/match/` |
@@ -2636,22 +2640,22 @@ Each match once, 40 games, 4 workers, no fault, no opening replaced, Stockfish n
 
 ### Change of machine, before any counted game of step 2
 
-The Mac is the user's workplace, so from here on everything is played on another machine: `beast`, AMD Ryzen 9 7950X3D, 16 cores, Linux.
+The Mac is the user's workplace, so from here on everything is played on another machine: a Linux server with an AMD Ryzen 9 7950X3D, 16 cores and 32 threads, below called the 32-thread server.
 
-**`core2-1800` was begun on the Mac and stopped after 14 games** (7 of 100 pairs), because of the machine and not because of its score, which stood at +8 =0 -6. Those games do not count and are not mixed in; they are kept as `core2-1800-mac-stopped`. The match is played once, complete, on `beast`.
+**`core2-1800` was begun on the Mac and stopped after 14 games** (7 of 100 pairs), because of the machine and not because of its score, which stood at +8 =0 -6. Those games do not count and are not mixed in; they are kept as `core2-1800-mac-stopped`. The match is played once, complete, on the 32-thread server.
 
 | | Machine | Workers |
 |---|---|---|
 | trial | Mac, M1 Max | 6 |
 | core, step 1 (chooses the levels, is not in the rating) | Mac | 4 |
-| core, step 2, both levels | `beast` | 12 |
-| `colossus`, step 1: four matches at once | `beast` | 3 each |
-| `colossus`, step 2: two matches at once | `beast` | 6 each |
+| core, step 2, both levels | the 32-thread server | 12 |
+| `colossus`, step 1: four matches at once | the 32-thread server | 3 each |
+| `colossus`, step 2: two matches at once | the 32-thread server | 6 each |
 
 - **The engine is the same file**, `core.bin` `110c19c6539c...`. The simulators are built there from the same source: `core_sim` `b086851478063e02...`, `fastcolossus` `02a45e051f2cbcfe...`.
 - **They do the same**: 40 games recorded on the Mac played again there, 1,795 searches of the core: every answer the recorded one, with move, score, nodes and cycles. Likewise 40 games of `colossus`, 1,751 replies: same moves, same cycles.
 - **Stockfish 19** is the official release, `stockfish-linux-x86-64-universal` of https://github.com/official-stockfish/Stockfish/releases/tag/sf_19 , archive sha256 `9defc0d4e55d...` as published, binary `0f83d24cc46d...`, `id name Stockfish 19`, running as x86-64-avx512icl. Same options.
-- **It is much faster there**: one alone 1,524 nodes/ms, twelve at once 1,317 in the mean and 1,305 the slowest, against 364 to 403 in step 1 on the Mac. So twelve do not starve each other, but **in the same 120 s + 1 s Stockfish has about 3.5 times the nodes**. If more time makes it stronger, as the trial hints, the rating comes out somewhat lower on `beast` than it would on the Mac.
+- **It is much faster there**: one alone 1,524 nodes/ms, twelve at once 1,317 in the mean and 1,305 the slowest, against 364 to 403 in step 1 on the Mac. So twelve do not starve each other, but **in the same 120 s + 1 s Stockfish has about 3.5 times the nodes**. If more time makes it stronger, as the trial hints, the rating comes out somewhat lower on the 32-thread server than it would on the Mac.
   The calibration names a time and, as far as was found, no machine. Core and Colossus meet the same Stockfish, so their difference is touched less.
 
 The runner took no more than 8 workers and refused both matches of core step 2 before their first game; it takes 12 now. So Colossus's step 1 is played first.
@@ -2660,7 +2664,7 @@ Everything runs with the lowest priority (`nice` 19), as the machine has other w
 
 ### Step 1 of Colossus, and the levels of its step 2
 
-`colossus` (10 s a move, no book) on `beast`, each match once, 40 games, no fault, stall or replaced opening, Stockfish never late, 1,305 to 1,422 nodes/ms:
+`colossus` (10 s a move, no book) on the 32-thread server, each match once, 40 games, no fault, stall or replaced opening, Stockfish never late, 1,305 to 1,422 nodes/ms:
 
 | `UCI_Elo` | Openings | W | D | L | Score | 95%, by pairs |
 |---|---|---|---|---|---|---|
@@ -2690,7 +2694,7 @@ Everything runs with the lowest priority (`nice` 19), as the machine has other w
 
 This takes the fraction of the level to have no effect; if it has some, the truth lies between the two readings. The levels fit better this way and still disagree. The makers give each of these ratings an error of 26 to 33 of its own, which is in no interval here.
 
-Played as fixed in the entry before, with the changes named there. Step 2 on `beast`, each match once, 120 s + 1 s for Stockfish 19.
+Played as fixed in the entry before, with the changes named there. Step 2 on the 32-thread server, each match once, 120 s + 1 s for Stockfish 19.
 
 | Step 2 | W | D | L | Score | 95%, by pairs | Wilson | As White | As Black | From this level alone |
 |---|---|---|---|---|---|---|---|---|---|
@@ -2749,24 +2753,24 @@ The load is that of our 12 workers and little else; Stockfish was never late on 
 ### Limits
 
 - **The scale is a staircase**: the nominal number moves by one, the opponent only at certain points. The nominal and the measured reading differ by 67 for the core and 36 for Colossus, about as much as the interval is wide.
-- Stockfish's hardware matters more than its clock says: `beast` gives it about 3.5 times the nodes of the Mac in the same time. More time makes it stronger, as the clean trial in the last entry shows (+53 for ten times the time, +8 to +99), so both ratings would come out somewhat higher on a slower machine: some 30 on the Mac, if the effect grows with the logarithm.
+- Stockfish's hardware matters more than its clock says: the 32-thread server gives it about 3.5 times the nodes of the Mac in the same time. More time makes it stronger, as the clean trial in the last entry shows (+53 for ten times the time, +8 to +99), so both ratings would come out somewhat higher on a slower machine: some 30 on the Mac, if the effect grows with the logarithm.
 - The scale was fitted in January 2023 with the Stockfish of that time. Whether it still holds for version 19 was not checked by us, and nothing was found about it.
 - The openings are random moves, balanced by Stockfish. No book on either side.
 - Stockfish's choice is random and seeded by the clock: the matches can be repeated only as a whole, not game by game.
 
-Files, not in the repository, under `core/build/rating/`: `trial`, `core1-*`, `core2-*`, `col1-*`, `col2-*`, each with `games.pgn` and `result.json`, beside them the log, load and times; `core2-1800-mac-stopped`; the scripts `play.sh`, `play-beast.sh`, `queue*-beast.sh`, `same.py`, `more.py`, `adjudicated.py`.
+Files, not in the repository, under `core/build/rating/`: `trial`, `core1-*`, `core2-*`, `col1-*`, `col2-*`, each with `games.pgn` and `result.json`, beside them the log, load and times; `core2-1800-mac-stopped`; the scripts that play the matches one after the other, `same.py`, `more.py`, `adjudicated.py`.
 
     python3 core/match/rating.py core/build/rating/core2-1800 core/build/rating/core2-2000
     python3 core/match/rating.py core/build/rating/col2-1400 core/build/rating/col2-1600
 
 ## 2026-12-25: does Stockfish's time matter at a set UCI_Elo? The rule, written before the first game
 
-The trial of the rating was invalid: a starved machine, 30 games lost on time. It is made once more on `beast`, once and cleanly; not repeated without a ruling.
+The trial of the rating was invalid: a starved machine, 30 games lost on time. It is made once more on the 32-thread server, once and cleanly; not repeated without a ruling.
 
 - **Match**: `stockfish:2000` at 120 s + 1 s against `stockfish:2000:12+0.1`, the same comparison; 200 games, openings 180 to 279 of `openings_rating.txt`, which no match has played; 12 workers, `nice` 19, Stockfish 19 `0f83d24cc46d...`. Late on the clock is logged and no loss, as in the rating.
 - **Valid** if there is no crash, illegal move or void, all 200 games are there, the long side has at least 1,200 nodes/ms in the mean (it had 1,311 to 1,386 in step 2), and what the clocks were overdrawn by is at most 1% of the time used, for each side. Otherwise it is reported as invalid and not read.
 - **Reading**: score of the long side, 95% by pairs. All above 50%: more time makes this level stronger. All below: weaker. If it holds 50%: no effect shown, and the ends of the interval say how large one may still be.
-- What it says of the machines: `beast` gave Stockfish about 3.5 times the nodes of the Mac, the trial gives 10 times the time. If the effect grows with the logarithm of the time, 3.5 times is 0.54 of the Elo measured here; that is an assumption.
+- What it says of the machines: the 32-thread server gave Stockfish about 3.5 times the nodes of the Mac, the trial gives 10 times the time. If the effect grows with the logarithm of the time, 3.5 times is 0.54 of the Elo measured here; that is an assumption.
 - **No rating is changed by it**, whatever comes out.
 
 ### The result: more time makes it stronger
@@ -2778,7 +2782,7 @@ Played once, `core/build/rating/trial2`, and valid by the rule: 200 games, no cr
 The interval lies above 50%, so the time matters at a set UCI_Elo, though the move is chosen at depth 5 within milliseconds. The likely way is the hash table and the statistics that the longer search leaves for the next move; that was not tested by itself.
 
 - **120 s + 1 s was the right choice**: a shorter time would have given a weaker opponent and too high a rating.
-- **The machine matters**: 3.5 times the nodes are worth about 29 Elo (4 to 54) if the effect grows with the logarithm of the time. By that much the ratings on `beast` would be lower than on the Mac. No rating is changed.
+- **The machine matters**: 3.5 times the nodes are worth about 29 Elo (4 to 54) if the effect grows with the logarithm of the time. By that much the ratings on the 32-thread server would be lower than on the Mac. No rating is changed.
 - The makers name a time but no machine, so it stays open which speed is the right one.
 - 144 of the 200 games ended by the material rule, 77 of 107 wins of the long side and 67 of 77 of the short one.
 
@@ -2843,7 +2847,7 @@ A first version in one piece moved the search by 35 bytes and cost 2 cycles a no
 2. **Trials set SHARE, nothing else.** Side A is `asm:IMAGE:14000000:uneven:SHARE`, side B `asm:IMAGE:14000000`, the same image, 300 openings, 600 games. SHARE begins at 0.907, from the model. Q is the mean cycles of a move of A over that of B. If Q is from 0.980 to 0.995, SHARE stands; if not, the next is SHARE x 0.9875 / Q, cut to three decimals, and the trial is played again, at most four times. The scores of trials are given and decide nothing.
 3. **The match**: once, the same two sides with that SHARE, 1,000 openings, both colours, 2,000 games, no SPRT, no early end. Equal time counts by total cycles, as the runner does: if A has used more than B in all, the result is given as not at equal time, with both numbers, and not played again.
 4. Given are score, 95% interval by pairs (`by_pairs` in `rating.py`), Elo, and the cycles of both, whatever comes out. It is no gate. A crash or an illegal move makes the match void as evidence; the cause is found first.
-5. On `sob` (Ryzen 3900X), 18 workers, `nice` 19. Cycles are counted, not timed, so the load of the machine changes nothing.
+5. On a Linux server with 12 cores and 24 threads (Ryzen 3900X), below called the 24-thread server, 18 workers, `nice` 19. Cycles are counted, not timed, so the load of the machine changes nothing.
 
 **The trials**, 300 openings, 600 games each, no crash or illegal move, the longest move under 2U; the scores decide nothing:
 
@@ -2906,7 +2910,7 @@ The rating above has two faults of method: the opponents stood between two whole
 | 3 | 4 | 1742.3 | 27.8 |
 | 4 | 5 | 1922.9 | 25.9 |
 
-**The matches, each once**, both colours, in this order, on `beast`, 12 workers, `nice` 19, openings of `openings_levels.txt` (new, seed 20261235, 320, none of which ends where a line of another set ends; 9 end in a position inside such a line):
+**The matches, each once**, both colours, in this order, on the 32-thread server, 12 workers, `nice` 19, openings of `openings_levels.txt` (new, seed 20261235, 320, none of which ends where a line of another set ends; 9 end in a position inside such a line):
 
 | | Match | Openings | Games |
 |---|---|---|---|
@@ -2933,7 +2937,7 @@ It is to read "about N on the scale of Stockfish's levels, as its makers measure
 
 **Trial**, after these rules are committed and before match 1: core v level 3, openings 280 to 291 of `openings_rating.txt`, which no match has used, 24 games, for the plumbing and the time. It decides nothing about the rules; it is not counted.
 
-**Done before**: 40 games of the core against `colossus` by `--play-on`, openings 0 to 19 of `openings_tune.txt`, recorded on `sob` (+38 =1 -1, plumbing, not a result) and played again on `beast` with the simulators built there (`core_sim` `5602fc1ed5eb...`, `fastcolossus` `5c51064a9a7e...`): 2,136 searches with the same move, score, nodes, depth and cycles, 2,118 replies of Colossus with the same moves and cycles.
+**Done before**: 40 games of the core against `colossus` by `--play-on`, openings 0 to 19 of `openings_tune.txt`, recorded on the 24-thread server (+38 =1 -1, plumbing, not a result) and played again on the 32-thread server with the simulators built there (`core_sim` `5602fc1ed5eb...`, `fastcolossus` `5c51064a9a7e...`): 2,136 searches with the same move, score, nodes, depth and cycles, 2,118 replies of Colossus with the same moves and cycles.
 
 **The trial and one change, before any counted game.** 24 games in 392 s, all ended by mate, no fault, Stockfish at 1,431 nodes/ms and never late; +16 =0 -8, not counted. **The core's mean was 14,085,298 cycles a move, over the 14,000,000 that it is to keep to**: played out to mate against another opponent it takes the longer time more often than against itself, where SHARE was set (13,658,179).
 So SHARE is lowered from 0.897 to **0.866** for both matches of the core. That is 0.897 x 13,600,000 / 14,085,298; the target lies 400,000 under the limit because a mean over 24 games may be off by some 200,000 (estimated). A move then takes 12,124,000 cycles as a rule and at most 24,248,000. The reason is the cycles alone, and less time can only make the core weaker. Side A is `asm:core/build/final2/core:14000000:uneven:0.866`; all other rules stand. No second trial. From this one a match of 200 games takes roughly 45 minutes.
@@ -2947,7 +2951,7 @@ Asked for while the matches of the entry before were running. When these rules w
 **The opponent** is that of match 2: Stockfish 19 `0f83d24cc46d...` at a whole `Skill Level`, `UCI_LimitStrength` false, 1 thread, 16 MB, no book, **120 s + 1 s a game. Its clock is not lengthened with ours**, because its makers measured the levels at that clock: the rating belongs to it. So the times are not equal and are not meant to be.
 Level 4 is 1922.9 (error 25.9), level 5 is 2203.7 (error 25.3) and draws its move after depth 6, from the same table of the makers' commit a08b8d4e9711c2.
 
-**The matches, each once**, both colours, `beast`, 12 workers, `nice` 19, `--play-on`, openings of `openings_tournament.txt` (new, seed 20261236, 240, none of which ends where a line of another set ends; 10 end in a position inside such a line):
+**The matches, each once**, both colours, the 32-thread server, 12 workers, `nice` 19, `--play-on`, openings of `openings_tournament.txt` (new, seed 20261236, 240, none of which ends where a line of another set ends; 10 end in a position inside such a line):
 
 | | Match | Openings | Games |
 |---|---|---|---|
@@ -3063,7 +3067,7 @@ No match above was played by the delivered image. Two are played now, each once,
 **Equal time**: the core's cycles in all are at most Colossus's, as the runner counts them: from the last key of our move to the reply. Colossus's thinking on our time is not charged. If the core uses more, the result is given as not at equal time, with both numbers, and not played again.
 
 **What counts**: all 200 and 400 games. A stall of Colossus replaces its opening by the next spare one, both games, and is reported; over 5% replaced and the match is void. An illegal move or a crash makes a match invalid as evidence; the cause is found first and nothing is repeated without a ruling. Adjudication as in all matches here: a side at least 500 ahead in material for 10 half-moves in a row wins, 300 half-moves are a draw. How many wins came that way is given for both sides.
-Given are score, 95% interval by pairs, Wilson's, Elo to Colossus, cycles of both sides. On `sob` (Ryzen 3900X), at most 18 workers, `nice` 19.
+Given are score, 95% interval by pairs, Wilson's, Elo to Colossus, cycles of both sides. On the 24-thread server (Ryzen 3900X), at most 18 workers, `nice` 19.
 
 **The trials, and SHARE** (before any counted game; no crash or illegal move):
 
@@ -3080,7 +3084,7 @@ Both stalls, played again, came again, and are Colossus's: its search stands sti
 
 ## 2026-12-25: the delivered image against Colossus: 97.25% at its strongest, 95.25% at its default level
 
-Played as fixed in the entry before, each match once, 18 workers on `sob`: 51 and 6 minutes. Both valid and at equal time by the rule. `core.bin` `ef9447991953...`.
+Played as fixed in the entry before, each match once, 18 workers on the 24-thread server: 51 and 6 minutes. Both valid and at equal time by the rule. `core.bin` `ef9447991953...`.
 
 | | W | D | L | Score | 95%, by pairs | Wilson | Elo to Colossus | Cycles, core / Colossus |
 |---|---|---|---|---|---|---|---|---|
@@ -3117,7 +3121,7 @@ Files, not in the repository, under `core/build/delivered/`: `match1/`, `match2/
 
 ## 2026-12-26: the finished core against whole levels: between about 1780 and 1890 at 14M cycles a move, 2000 not shown
 
-By the rules of "the finished core against whole levels of Stockfish", with SHARE 0.866. Each match once, on `beast`, 49 and 51 minutes, 200 distinct games each. Both valid: no crash, illegal move or void, Stockfish never late on its clock.
+By the rules of "the finished core against whole levels of Stockfish", with SHARE 0.866. Each match once, on the 32-thread server, 49 and 51 minutes, 200 distinct games each. Both valid: no crash, illegal move or void, Stockfish never late on its clock.
 
 | | W | D | L | Score | 95%, by pairs | As White | As Black | From this level alone |
 |---|---|---|---|---|---|---|---|---|
@@ -3140,7 +3144,7 @@ By the rules of "the finished core against whole levels of Stockfish", with SHAR
 
 ## 2026-12-26: at 3 minutes a move on a C64 the core is over 2000: between about 2160 and 2300 on the scale of Stockfish's levels
 
-By the rules of "the same core at tournament time", with SHARE 0.897. Each match once, on `beast`, 71 and 76 minutes, 200 distinct games each. Both valid: no crash, illegal move or void, Stockfish never late on its clock.
+By the rules of "the same core at tournament time", with SHARE 0.897. Each match once, on the 32-thread server, 71 and 76 minutes, 200 distinct games each. Both valid: no crash, illegal move or void, Stockfish never late on its clock.
 
 | Core at 3 minutes a move | W | D | L | Score | 95%, by pairs | As White | As Black | From this level alone |
 |---|---|---|---|---|---|---|---|---|
@@ -3164,14 +3168,14 @@ What belongs beside the number:
 - **The times are not equal.** The core has 3 minutes a move of a C64, Stockfish 120 s + 1 s a game, about 3 s a move of a modern machine, because its levels were measured at that clock. It is a rating on their scale, not a match at equal time.
 - **The scale has its own doubt**, in none of these intervals: 25 to 26 for each level, and +- 100 to the CCRL Blitz list by its makers' word. It was measured with the Stockfish of January 2023; that the levels are worth the same in version 19 was not checked by us, and nothing was found about it.
 - The scale fits the core badly at both times: in each the core loses fewer points against the higher level than it should.
-- `beast` gives Stockfish more nodes in its time than a slower machine would. Ten times the time was worth about +53 to it (+8 to +99), so on a slower machine these numbers would rather come out higher.
+- The 32-thread server gives Stockfish more nodes in its time than a slower machine would. Ten times the time was worth about +53 to it (+8 to +99), so on a slower machine these numbers would rather come out higher.
 - It is no FIDE rating and no rating among people.
 
     python3 core/match/rating.py core/build/rating/lev-t1 core/build/rating/lev-t2
 
 ## 2026-12-26: Colossus against whole levels: about 1530; the core is about 300 above it at 14M cycles a move
 
-By the rules of "the finished core against whole levels of Stockfish". `colossus` at its default level, 10 s a move, no book, each match once, on `beast`, 26 and 24 minutes, 100 distinct games each, valid by the same rules, no opening replaced.
+By the rules of "the finished core against whole levels of Stockfish". `colossus` at its default level, 10 s a move, no book, each match once, on the 32-thread server, 26 and 24 minutes, 100 distinct games each, valid by the same rules, no opening replaced.
 
 | | W | D | L | Score | 95%, by pairs | As White | As Black | From this level alone |
 |---|---|---|---|---|---|---|---|---|
@@ -3189,7 +3193,7 @@ The core's levels disagree in both rows, so these intervals understate the doubt
 
 **Beside the direct matches**: at equal time by total cycles the core had 93.6% (91.4% to 95.9%), about +466, against Colossus at its default level, and 92.75%, about +443, against it at its strongest. Those were two older images, both with even time: the first, `c3615ad85c58...`, some 90 to 100 weaker than `110c19c6539c...`, which played the second and has the evaluation and search rules of this one; this image has played no counted match against Colossus, but the delivered one, with the same evaluation and search, has: 95.25% at the default level and 97.25% at its strongest, see "the delivered image against Colossus". So the way over Stockfish again gives a smaller distance than the direct games. Differences do not add up exactly over a third engine, and the scale does not fit the core. For who beats whom the direct matches are the better evidence.
 
-Files of the six counted matches and the two trials, not in the repository: `core/build/rating/lev-*`, each with `games.pgn` and `result.json`, beside them log, load and times; `play-levels.sh`, `queue-levels.sh`, `queue-tournament.sh`, `levels.py`; the plumbing games `same-sob`. All 1,000 counted games are distinct.
+Files of the six counted matches and the two trials, not in the repository: `core/build/rating/lev-*`, each with `games.pgn` and `result.json`, beside them log, load and times; `play-levels.sh`, `queue-levels.sh`, `queue-tournament.sh`, `levels.py`; the plumbing games of the 24-thread server. All 1,000 counted games are distinct.
 
     python3 core/match/rating.py core/build/rating/lev-col-1 core/build/rating/lev-col-0
 
@@ -3239,7 +3243,7 @@ Quirkafleeg (Anders Strange, 2026, freeware) is a new chess program for an unexp
 **So match A is played with SHARE 0.859, U = 12,026,000.**
 
 The first trial was begun twice. In the first attempt one of its games could not begin: on the busy machine F2 (book off) reached the program as F1, and it played a move from its book. The driver saw a board that was not that of a new game, reported it, and the runner made the trial void. The fault is ours; SHIFT is now held before F1 (`3708472`), and a fault before a game begins starts VICE again and is logged. The attempt's scores, +13 =5 -4, are not used.
-`beast` has other work of its own; all is played there with 12 workers at `nice` 19. Cycles do not depend on the load.
+The 32-thread server has other work of its own; all is played there with 12 workers at `nice` 19. Cycles do not depend on the load.
 
 **Match A as first played is not at equal time** (openings 0 to 199, SHARE 0.859, 400 games, 53 minutes): our mean is 13,288,720 cycles a move, Quirkafleeg's 13,249,459, so we used 0.3% more. The margin of 3% from the trial was too small. The score was +220 =47 -133, 60.9%. By the rule it is reported and does not count as the result at equal time; the match is played once more, on openings 373 to 572, with SHARE by the same formula from this match: 0.859 x 0.97 x 13,249,459 / 13,288,720 = **0.830**, U = 11,620,000. Written before the first game of the repeat. The score has no part in it.
 
@@ -3310,7 +3314,7 @@ The first trial was begun twice. In the first attempt one of its games could not
 
 **Nearest to a mean of 15 s is level 15** (15.3 s with BROM 1.5), **and to 180 s, of those measured, level 244** (177.0 s with BROM 1.5; 248 gives 186.5 s). Level 180 gives 153 s, because of the forgotten carry. Above 63 s the mean does not simply grow with the level. The means from 8 games are rough.
 
-**BROM 1.5 against 3.6**, level 15, openings 0 to 99 of `openings_tune.txt`, both colours, played to the end, once, on `sob`, 16 minutes:
+**BROM 1.5 against 3.6**, level 15, openings 0 to 99 of `openings_tune.txt`, both colours, played to the end, once, on the 24-thread server, 16 minutes:
 
 | | W | D | L | Score | 95%, by pairs | Wilson | Elo | As White | As Black |
 |---|---|---|---|---|---|---|---|---|---|
@@ -3324,7 +3328,7 @@ The first trial was begun twice. In the first attempt one of its games could not
 
 **Plumbing, no evidence**: 8 games of the delivered core (`ef9447991953...`, 14,000,000 cycles, SHARE 0.934) against the card at level 15, 4 against each BROM, +6 =1 -1, no crash or illegal move. SHARE is not set for this opponent.
 
-Files, not in the repository, on `sob` under `task17/`: `run/P1` to `P10` with MAME's logs, `m/` with `games.pgn` and `result.json` of each level, `m/v15v36` and `m/plumb*`.
+Files, not in the repository, on the 24-thread server under `task17/`: `run/P1` to `P10` with MAME's logs, `m/` with `games.pgn` and `result.json` of each level, `m/v15v36` and `m/plumb*`.
 
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py chesscard:15:1.5 chesscard:15:3.6 --openings core/match/openings_tune.txt --offset 0 --count 100 --workers 8 --play-on --out DIR
 
@@ -3379,7 +3383,7 @@ The margin is 5% and not 3%: against Quirkafleeg k changed from one trial to the
 
 0.95 / 1.12605 = 0.8436. **So match A is played with SHARE 0.843, U = 11,802,000.** The runner marks the second trial as not at equal time because it compares the totals (we made four moves more, 0.16% more cycles in all); the rule here is the mean. Expected duration of match A, from the trials: 100 to 120 minutes with 12 workers, as the first trial for match B runs beside it with 6.
 
-**Match A, 15 s a move, LEO with its screen on, the core's uneven time kept by the host: the core scored 67.9% against LEO VIII.1, +248 =47 -105** (openings 0 to 199, SHARE 0.843, 400 games, 122 minutes on `sob`; 95% by pairs 63.6% to 72.2%; +130 Elo, +97 to +166). The whole interval is over 50% and our mean time is under LEO's: **at this level the core, with uneven time from its host, is stronger than LEO as it is used, with its screen on**. The screen takes about 5.5% of LEO's cycles (5.42% to 5.50% measured) and none of ours. Without them its mean would be about 12.92 million, still 0.5% to 0.6% over ours; without its sprites too, at most 2% more by arithmetic, it could be under ours.
+**Match A, 15 s a move, LEO with its screen on, the core's uneven time kept by the host: the core scored 67.9% against LEO VIII.1, +248 =47 -105** (openings 0 to 199, SHARE 0.843, 400 games, 122 minutes on the 24-thread server; 95% by pairs 63.6% to 72.2%; +130 Elo, +97 to +166). The whole interval is over 50% and our mean time is under LEO's: **at this level the core, with uneven time from its host, is stronger than LEO as it is used, with its screen on**. The screen takes about 5.5% of LEO's cycles (5.42% to 5.50% measured) and none of ours. Without them its mean would be about 12.92 million, still 0.5% to 0.6% over ours; without its sprites too, at most 2% more by arithmetic, it could be under ours.
 
 | Match A | Moves | Cycles in all | Mean | Median | Most |
 |---|---|---|---|---|---|
@@ -3414,7 +3418,7 @@ The margin is 5% and not 3%: against Quirkafleeg k changed from one trial to the
 
 0.95 / 1.0631 = 0.8936. **So match B is played with SHARE 0.893, U = 158,368,764 at most, on the clock 40/7200+20/3600.** That a control is reached with 0.1 s left is the rule at work: the last move before it may take all that there is. Expected duration, from the trials: 6 to 8 hours with 18 workers.
 
-**Match B, on the tournament clock 40/7200+20/3600 for both sides, LEO with its screen on, the core's uneven time and clock kept by the host: the core scored 71.5% against LEO VIII.1, +130 =26 -44** (openings 215 to 314, SHARE 0.893, 200 games on `sob`; 95% by pairs 65.6% to 77.4%; +160 Elo, +112 to +214). The whole interval is over 50% and our mean time is under LEO's: **at this level the core, with uneven time and a clock from its host, is stronger than LEO as it is used, with its screen on**. The screen takes about 5.5% of LEO's cycles (5.42% to 5.50% measured) and none of ours. Without them its mean would be 164.5 to 164.6 million, 0.1% to 0.2% over ours; without its sprites too, at most 2% more by arithmetic, it could be under ours.
+**Match B, on the tournament clock 40/7200+20/3600 for both sides, LEO with its screen on, the core's uneven time and clock kept by the host: the core scored 71.5% against LEO VIII.1, +130 =26 -44** (openings 215 to 314, SHARE 0.893, 200 games on the 24-thread server; 95% by pairs 65.6% to 77.4%; +160 Elo, +112 to +214). The whole interval is over 50% and our mean time is under LEO's: **at this level the core, with uneven time and a clock from its host, is stronger than LEO as it is used, with its screen on**. The screen takes about 5.5% of LEO's cycles (5.42% to 5.50% measured) and none of ours. Without them its mean would be 164.5 to 164.6 million, 0.1% to 0.2% over ours; without its sprites too, at most 2% more by arithmetic, it could be under ours.
 
 | Match B | Moves | Cycles in all | Mean | Median | Most |
 |---|---|---|---|---|---|
@@ -3472,7 +3476,7 @@ The core used 3.4% less time a move in A and 1.7% less in B.
 
 **Checks**: wins, draws and losses counted again from the PGN files, the same; all games of each match are distinct; every mate in the PGN is one. `core.bin` `ef9447991953...`, `core_sim` `5b3cc9fd2bc4...`, the program's file MD5 `11171eef80f3...` before and after.
 
-All on `beast`, 12 workers at `nice` 19: 53 minutes for the first A, 50 for A, 3 hours 40 for B. While the driver was tried out, before the trials, some games ran at a higher priority than `nice` 19, because the shells there start at -5.
+All on the 32-thread server, 12 workers at `nice` 19: 53 minutes for the first A, 50 for A, 3 hours 40 for B. While the driver was tried out, before the trials, some games ran at a higher priority than `nice` 19, because the shells there start at -5.
 
 Files, not in the repository, under `core/build/quirkafleeg/`: `match-a/` (the first), `match-a2/`, `match-b/`, the trials, each with `games.pgn` and `result.json`; `checks/` and `scripts/`. The clock of both sides is recounted from a `result.json` by `core/match/clock.py`, which is in the repository.
 
@@ -3564,11 +3568,11 @@ The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, wh
 | 650 to 661 | 0.897 | +15 =4 -5 | 16,444,819 | 17,067,069 | 1.0742 |
 | 662 to 673 | 0.884 | +19 =2 -3 | 15,983,376 | 17,131,578 | 1.0554 |
 
-0.95 / 1.0648 = 0.8922. **So match A is played with SHARE 0.892, U = 15,164,000.** Expected duration, from the trials (125 s a game and worker): 105 minutes with 8 workers on `beast`.
+0.95 / 1.0648 = 0.8922. **So match A is played with SHARE 0.892, U = 15,164,000.** Expected duration, from the trials (125 s a game and worker): 105 minutes with 8 workers on the 32-thread server.
 
 **The first trial at level 10 (3 MIN) is begun again** (openings 674 to 685, SHARE 0.897). Its first attempt was made void after 3 pairs, +3 =0 -3, by a fault of our driver: our core took a rook on b8, the position was set up in Chess XL's editor, and the driver then pressed M; but Chess XL goes on with the side that it had, and M gave it the other one. The driver saw that the board was not ours and reported it. It is mended, with a test; the trials at level 4 had no such promotion. The attempt's numbers are not used.
 
-**Match A, about 16.5 s a move, Chess XL without an REU, no tournament clock: the core scored 75.1%, +279 =43 -78** (openings 0 to 199, SHARE 0.892, 400 games, 106 minutes on `beast` with 8 workers; 95% by pairs 71.3% to 78.9%; +192 Elo, +158 to +229). The whole interval is over 50% and our mean time is under Chess XL's: **at this level the core, with its time spread unevenly by the host, is stronger than the form of Chess XL for an unexpanded C64**. The form for an REU, stronger by its author's word, was not played in this match; see match C.
+**Match A, about 16.5 s a move, Chess XL without an REU, no tournament clock: the core scored 75.1%, +279 =43 -78** (openings 0 to 199, SHARE 0.892, 400 games, 106 minutes on the 32-thread server with 8 workers; 95% by pairs 71.3% to 78.9%; +192 Elo, +158 to +229). The whole interval is over 50% and our mean time is under Chess XL's: **at this level the core, with its time spread unevenly by the host, is stronger than the form of Chess XL for an unexpanded C64**. The form for an REU, stronger by its author's word, was not played in this match; see match C.
 
 | Match A | Moves | Cycles in all | Mean | Median | Most |
 |---|---|---|---|---|---|
@@ -3584,7 +3588,7 @@ The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, wh
 - Depth: Chess XL 4.6 in the mean, median 5, from its panel; our core 5.1, median 5. The two count differently.
 - Unequal: our time is spread unevenly by the host and not by the core. A move of Chess XL ends at 20.8 s at the latest, one of ours at 30.7 s.
 
-**VICE with one drawing thread, from here on.** `beast` was overloaded: each `x64sc` drew with 32 threads of Mesa's llvmpipe. Match A was played so throughout. The trials at 3 minutes a move and all of match B run with `LP_NUM_THREADS=1`: 11 threads instead of 73, and 105% of a core instead of 127% to 155%. Checked before with 8 finished games of the first trial (openings 650 to 653), played again with the variable and once more without it. All three times they have the same moves and the same cycles of our core. Chess XL's cycles differ from run to run by up to 5,400 a search, or 6,500 once, because our keys do not come at the same moment; a few searches differ by 85,000 to 470,000 (2.4% at most), and that as much between the two runs without the variable as between one with it and one without.
+**VICE with one drawing thread, from here on.** The 32-thread server was overloaded: each `x64sc` drew with 32 threads of Mesa's llvmpipe. Match A was played so throughout. The trials at 3 minutes a move and all of match B run with `LP_NUM_THREADS=1`: 11 threads instead of 73, and 105% of a core instead of 127% to 155%. Checked before with 8 finished games of the first trial (openings 650 to 653), played again with the variable and once more without it. All three times they have the same moves and the same cycles of our core. Chess XL's cycles differ from run to run by up to 5,400 a search, or 6,500 once, because our keys do not come at the same moment; a few searches differ by 85,000 to 470,000 (2.4% at most), and that as much between the two runs without the variable as between one with it and one without.
 
 **Trials at level 10 (3 MIN), and SHARE for match B** (before any counted game of it; no crash, illegal move, fault or replaced opening; `LP_NUM_THREADS=1`):
 
@@ -3593,7 +3597,7 @@ The 254 are Chess XL's own limit: after 127 moves of both sides it says DRAW, wh
 | 674 to 685 | 0.897 | +12 =7 -5 | 133,787,780 | 152,183,652 | 0.9801 |
 | 686 to 697 | 0.969 | +16 =2 -6 | 145,729,954 | 150,210,653 | 1.0012 |
 
-0.95 / 0.9906 = 0.9589. **So match B is played with SHARE 0.958, U = 140,826,000.** Expected duration, from the trials (950 s a game and worker): 4.4 hours with 12 workers on `beast`, 6.6 with 8. Neither side has a tournament clock there: Chess XL has none, so our core gets none, and the result is one at equal mean time, not one under tournament rules.
+0.95 / 0.9906 = 0.9589. **So match B is played with SHARE 0.958, U = 140,826,000.** Expected duration, from the trials (950 s a game and worker): 4.4 hours with 12 workers on the 32-thread server, 6.6 with 8. Neither side has a tournament clock there: Chess XL has none, so our core gets none, and the result is one at equal mean time, not one under tournament rules.
 
 ## 2026-12-26: the delivered core against The Final ChessCard, a cartridge with its own 5 MHz processor, at equal time, without the card's time credit: rules, written before any counted game
 
@@ -3646,7 +3650,7 @@ Two matches against the card of the entry before. No pass mark: the results stan
 
 **So match A is played with SHARE 0.861, U = 12,054,000, and match B with SHARE 0.878, U = 155,708,594.** The scores of the trials have no part in it.
 
-**Where**: the trials and match A on `sob`, 8 workers at `nice` 19, match B on `beast`, at most 12 workers. Before match B one finished pair of match A is played again on `beast`; its moves and cycles have to be those of `sob`.
+**Where**: the trials and match A on the 24-thread server, 8 workers at `nice` 19, match B on the 32-thread server, at most 12 workers. Before match B one finished pair of match A is played again on the 32-thread server; its moves and cycles have to be those of the 24-thread server.
 
 ## 2026-12-26: match C, the delivered core against The Final ChessCard with its time credit, at UNEQUAL time in the card's favour: rules, written before any counted game
 
@@ -3660,7 +3664,7 @@ Matches A and B leave out the time that the C64's program gives the card on top 
 - **Our engine**: as in match A, with the same SHARE, 0.861. It gets nothing for the card's longer time.
 - **Openings** 215 to 414 of `openings_chesscard.txt`, kept for a repeat of match A, which is not due; both colours, 400 games; spare 415 to 429. There is no trial for the time, since none is to be made equal. Openings 750 to 753 are played first to see that the option works, and count for nothing.
 - **Reported besides**: the mean time of both, the seconds that the card was told to aim at, and the difference to match A with its interval, the two taken as independent. **"Stronger" is said only if the whole interval is over 50%, and with the words "at unequal time in the card's favour".**
-- It is played on `beast`, 16 workers at `nice` 19, by the code of `74ea419`; match B follows there. Before it four finished pairs of match A were played again there, two by the code of match A and two by this one without the option: all 8 games the same as on `sob` in moves, cycles and answers. The 8 games of openings 750 to 753 with the option had no fault.
+- It is played on the 32-thread server, 16 workers at `nice` 19, by the code of `74ea419`; match B follows there. Before it four finished pairs of match A were played again there, two by the code of match A and two by this one without the option: all 8 games the same as on the 24-thread server in moves, cycles and answers. The 8 games of openings 750 to 753 with the option had no fault.
 
     CHESSCARD_ROMS=DIR python3 core/match/run_match.py asm:IMAGE:14000000:uneven:0.861 chesscard:15:1.5:credit --openings core/match/openings_chesscard.txt --offset 215 --count 200 --workers 16 --play-on --out DIR
 
@@ -3698,7 +3702,7 @@ The core completed 7.44 plies and 47,026 nodes a move in the mean.
 
 **Checks**: wins, draws and losses counted again from the PGN file, the same; 200 distinct games; every mate in the PGN is one; the clock figures by `clock.py` and by a second script, the same. `core.bin` `ef9447991953...`, `core_sim` `5b3cc9fd2bc4...`.
 
-On `beast`, 12 workers at `nice` 19, 4 hours 32; another job of this project ran beside it. Files, not in the repository, under `core/build/quirkafleeg/`: `trial-c/`, `match-c/`.
+On the 32-thread server, 12 workers at `nice` 19, 4 hours 32; another job of this project ran beside it. Files, not in the repository, under `core/build/quirkafleeg/`: `trial-c/`, `match-c/`.
 
 ## 2026-12-26: the delivered core against The Final ChessCard, which has its own 5 MHz processor: 73.1% at level 15 and 86.75% at level 244, at equal time, without the card's time credit; 61.1% at level 15 with it, at unequal time in the card's favour
 
@@ -3746,9 +3750,9 @@ The core used 6.5% less time a move than the card in A and 4.5% less in B, so ne
 
 **Faults**: none in the 1,000 games: no illegal move of either side, no crash, no opening replaced. The card's fault with castling did not occur, so there is only one score for each match.
 
-**Checks**: wins, draws and losses counted again from the PGN files, the same; all games of each match are distinct; every mate in the PGN is one. Eight games of match A were played again on `beast`, the same as on `sob` in moves, cycles and answers. In C the seconds that the card was told, by the rule as played, were worked out again from the core's times by another program, in fractions and not in whole seconds: 25,300 of 25,351 within one second, the others two apart. `core.bin` `ef9447991953...`, `core_sim` `5b3cc9fd2bc4...` in all three; the card's simulator was built on each machine from the same source.
+**Checks**: wins, draws and losses counted again from the PGN files, the same; all games of each match are distinct; every mate in the PGN is one. Eight games of match A were played again on the 32-thread server, the same as on the 24-thread server in moves, cycles and answers. In C the seconds that the card was told, by the rule as played, were worked out again from the core's times by another program, in fractions and not in whole seconds: 25,300 of 25,351 within one second, the others two apart. `core.bin` `ef9447991953...`, `core_sim` `5b3cc9fd2bc4...` in all three; the card's simulator was built on each machine from the same source.
 
-A on `sob`, 8 workers, 26 minutes; C and B on `beast`, 16 workers, 13 and 47 minutes, all at `nice` 19.
+A on the 24-thread server, 8 workers, 26 minutes; C and B on the 32-thread server, 16 workers, 13 and 47 minutes, all at `nice` 19.
 
 Files, not in the repository, under `core/build/chesscard/`: `match-a/`, `match-b/`, `match-c/`, the trials, the games played again, each with `games.pgn` and `result.json`; `scripts/`.
 
@@ -3785,7 +3789,7 @@ Match C stands beside match A above, which was against the form for an unexpande
 
     CHESSXL_REU=PATH/chess64_REU.prg python3 core/match/run_match.py asm:IMAGE:17000000:uneven:SHARE chessxl:20:reu --openings core/match/openings_chessxl_reu.txt --offset 0 --count 200 --workers N --play-on --out DIR
 
-`beast` plays it from an exported copy of the commit, with `LP_NUM_THREADS=1`, beside match B.
+The 32-thread server plays it from an exported copy of the commit, with `LP_NUM_THREADS=1`, beside match B.
 
 **Trials at level 4 (20 SEC) with the REU, and SHARE for match C** (before any counted game of it; no crash, illegal move, fault or replaced opening, no book move):
 
@@ -3794,9 +3798,9 @@ Match C stands beside match A above, which was against the form for an unexpande
 | 430 to 441 | 0.892 | +18 =3 -3 | 15,956,326 | 16,826,814 | 1.0631 |
 | 442 to 453 | 0.893 | +13 =3 -8 | 16,491,330 | 16,957,055 | 1.0891 |
 
-0.95 / 1.0761 = 0.8828. **So match C is played with SHARE 0.882, U = 14,994,000.** Expected duration, from the trials (about 150 s a game and worker): 70 to 80 minutes with 14 workers on `beast`.
+0.95 / 1.0761 = 0.8828. **So match C is played with SHARE 0.882, U = 14,994,000.** Expected duration, from the trials (about 150 s a game and worker): 70 to 80 minutes with 14 workers on the 32-thread server.
 
-**Match C, about 17 s a move, Chess XL with a 16 MB REU and the core on an unexpanded C64, no tournament clock: the core scored 76.6%, +279 =55 -66** (openings 0 to 200 without 28, SHARE 0.882, 400 games, 68 minutes on `beast` with 14 workers; 95% by pairs 73.1% to 80.2%; +206 Elo, +174 to +243). The whole interval is over 50% and our mean time is under Chess XL's: **at this level the core, with its time spread unevenly by the host, is stronger than Chess XL with a 16 MB REU, its big book and its endgame tables, although the hardware is unequal in Chess XL's favour**.
+**Match C, about 17 s a move, Chess XL with a 16 MB REU and the core on an unexpanded C64, no tournament clock: the core scored 76.6%, +279 =55 -66** (openings 0 to 200 without 28, SHARE 0.882, 400 games, 68 minutes on the 32-thread server with 14 workers; 95% by pairs 73.1% to 80.2%; +206 Elo, +174 to +243). The whole interval is over 50% and our mean time is under Chess XL's: **at this level the core, with its time spread unevenly by the host, is stronger than Chess XL with a 16 MB REU, its big book and its endgame tables, although the hardware is unequal in Chess XL's favour**.
 
 | Match C | Moves | Cycles in all | Mean | Median | Most |
 |---|---|---|---|---|---|
@@ -3816,7 +3820,7 @@ Match C stands beside match A above, which was against the form for an unexpande
 
 **Opening 28 played again** (commit `40ca1dd`, the same SHARE): the core won both games by mate, in 113 and 184 half-moves, the second one through the same rook on a1 that had stopped the driver. The spare opening 200 had also been two wins, so **with 28 in its place the result is the same, +279 =55 -66, 76.6%**, with means of 16,103,292 cycles for the core and 17,001,833 for Chess XL. A first start of these two games was cut off after under three minutes by a time limit in our own command, before either was finished; nothing of it was seen or used.
 
-**Match B, about 2.5 minutes a move, Chess XL without an REU at its level of 3 minutes, no tournament clock on either side: the core scored 74.25%, +131 =35 -34** (openings 215 to 314, SHARE 0.958, 200 games, 3.9 hours on `beast` with 12 workers; 95% by pairs 69.3% to 79.2%; +184 Elo, +141 to +233). The whole interval is over 50% and our mean time is under Chess XL's: **at this level too the core, with its time spread unevenly by the host, is stronger than the form of Chess XL for an unexpanded C64**.
+**Match B, about 2.5 minutes a move, Chess XL without an REU at its level of 3 minutes, no tournament clock on either side: the core scored 74.25%, +131 =35 -34** (openings 215 to 314, SHARE 0.958, 200 games, 3.9 hours on the 32-thread server with 12 workers; 95% by pairs 69.3% to 79.2%; +184 Elo, +141 to +233). The whole interval is over 50% and our mean time is under Chess XL's: **at this level too the core, with its time spread unevenly by the host, is stronger than the form of Chess XL for an unexpanded C64**.
 
 | Match B | Moves | Cycles in all | Mean | Median | Most |
 |---|---|---|---|---|---|
@@ -3854,7 +3858,7 @@ It was found by the review of these matches, not by us, and what we had written,
 - They are played once. Only a game that ends without a result, by a fault, is begun again, and that is told.
 - The corrected score is the result of each match; the score as first played stands beside it. Intervals, mean times and verdicts are worked out anew. If our mean time is over Chess XL's in a corrected match, that is said and it does not count as at equal time.
 
-**Played again, and the corrected results** (commit `253ea16`, `beast`, all games valid, no fault). Every search after a set-up was whole: A 20 h5h4 13,375,444 cycles, A 112 e5b8 19,920,501, A 161 a6a5 17,110,230, B 312 g8b8 177,296,362, C 28 g8d8 19,192,969.
+**Played again, and the corrected results** (commit `253ea16`, the 32-thread server, all games valid, no fault). Every search after a set-up was whole: A 20 h5h4 13,375,444 cycles, A 112 e5b8 19,920,501, A 161 a6a5 17,110,230, B 312 g8b8 177,296,362, C 28 g8d8 19,192,969.
 
 | Opening | As played, core White and core Black | Played again |
 |---|---|---|

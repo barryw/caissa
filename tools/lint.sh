@@ -29,4 +29,5 @@ report "tracked, but .gitignore covers it" "$(git ls-files --cached --ignored --
 # In the database of make "# Not a target:" stands before a file that is only read.
 targets=$(${MAKE:-make} -npq help 2>/dev/null | awk '/^# Not a target/ { getline; next } /^[^#.\t ][^=]*:/ { sub(/:.*/, ""); print }')
 report "tracked, but make builds it" "$(echo "$tracked" | grep -Fx "$targets")"
+report "VERSION is not MAJOR.MINOR.PATCH" "$(grep -vE '^[0-9]+\.[0-9]+\.[0-9]+$' VERSION)"
 exit $failed

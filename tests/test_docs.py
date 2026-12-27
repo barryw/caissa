@@ -125,8 +125,6 @@ def test_every_command_works(released, document, line, mark, text):     # noqa: 
     if missing:
         pytest.skip(f"not here: {', '.join(missing)}")
     where = released / "unpacked" / f"caissa-{VERSION}" if place == "archive" else released
-    if not (where / "build/6502").exists():
-        pytest.skip("the archive does not have the paths of the repository yet")
     started = [where / name for name in re.findall(r"-autostart ([\w.]+)", text)]
     for path in started:
         path.unlink(missing_ok=True)
