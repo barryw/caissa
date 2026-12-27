@@ -128,10 +128,10 @@ header:
 ; one instruction sets the flag. Changes C, N and Z.
 ;
 ; The flag is cleared by search when it returns, whatever its status, and by any call that is refused with
-; status 4, which init, set_fen and set_board never are. Nothing else clears it: a stop that comes when no
-; search runs ends the next one as soon as that knows a legal move, also in a new game. So a host that stops by a
-; timer's interrupt has to disarm the timer when search has returned, and then may write 0 to
-; PARAMETERS+34, to drop a stop that came too late.
+; status 4, which init, set_fen and set_board never are. go, hint and reset of game.s clear it, too, and
+; nothing else does: a stop that comes when no search runs ends the next one of the bare core as soon as that
+; knows a legal move, also in a new game. So a host that stops by a timer's interrupt has to disarm the timer
+; when search has returned, and then may write 0 to PARAMETERS+34, to drop a stop that came too late.
 stop:
         sec
         ror STOPPED

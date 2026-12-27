@@ -39,7 +39,6 @@
         .set STAGE_HASH, stage_hash-stage_from
         .set STAGE_MAKE_CAPTURES, stage_make_captures-stage_from
         .set STAGE_CAPTURES, stage_captures-stage_from
-        .set STAGE_KILLER_1, stage_killer_1-stage_from
         .set STAGE_KILLER_2, stage_killer_2-stage_from
         .set STAGE_MAKE_QUIETS, stage_make_quiets-stage_from
         .set STAGE_KNOWN_QUIETS, stage_known_quiets-stage_from

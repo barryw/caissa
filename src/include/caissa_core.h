@@ -126,7 +126,7 @@ enum {
     CAISSA_WHY_CANCEL = 6
 };
 
-/* piece, taken and promotion; 0 is none. A black one has 8 more. */
+/* piece, taken and promotion; 0 is none. A black piece or taken has 8 more; promotion has no colour. */
 enum {
     CAISSA_P = 1,
     CAISSA_N = 2,

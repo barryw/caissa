@@ -44,7 +44,8 @@
         .set LOG_COUNT, PARAMETERS+32   ; moves in LOG
         .set STOPPED, PARAMETERS+34     ; not 0: the search has to end, or the next one if none runs. Cleared
                                         ;   by search on return and by a call refused with status 4, not
-                                        ;   by init, set_fen or set_board; a host may write 0 when no call runs
+                                        ;   by init, set_fen or set_board, but by go, hint and reset of game.s;
+                                        ;   a host may write 0 when no call runs
         .set VALID, PARAMETERS+35       ; 0: there is no position; 1: there is one, and LOG has all moves that
                                         ;   led to it; bit 7 set: there is one, but LOG has not
 ; An answer again, and no part of a game:
@@ -52,8 +53,9 @@
                                         ;   0 when no search runs
 
 ; The rest is that of game.s. Written by the host:
-        .set HOOK, PARAMETERS+37        ; address of what hears the events; none if the high byte is 0. If it is
-                                        ;   made 0 while a command runs, nothing more is heard
+        .set HOOK, PARAMETERS+37        ; address of what hears the events; none if the high byte is 0. If the
+                                        ;   hook makes it 0 while a command runs, nothing more is heard; an
+                                        ;   interrupt must not: it may come right before the jump
 ; By the core:
         .set SIDE, PARAMETERS+39        ; to move: 0 White, 8 Black; for resign and flag the side that loses
         .set RESULT, PARAMETERS+40      ; 0 while the game goes on, then WHITE_WON, BLACK_WON or DRAWN
