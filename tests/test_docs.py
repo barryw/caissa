@@ -16,7 +16,7 @@ from test_release import VERSION, released    # noqa: F401, a fixture
 from test_shadow import BUILD, ROOT, make
 
 DOCUMENTS = [ROOT / "docs" / f"{name}.md" for name in ("GETTING-STARTED", "INTEGRATION", "API", "TROUBLESHOOTING")]
-# What runs each program that a block may come from.
+# What runs each program that a block may come from. tests/vice_check.py needs VICE and the ROMs: only `make test-vice` starts it.
 PROGRAMS = {
     "examples/first.a": "here", "examples/first.asm": "here", "examples/first.s": "here", "examples/first.c": "here",
     "examples/game.a": "here", "examples/placed.a": "here", "examples/chess/chess.c": "tests/test_chess.py",
@@ -62,6 +62,7 @@ def wrong_blocks(document):
 @pytest.mark.parametrize("document", DOCUMENTS, ids=lambda path: path.stem)
 def test_every_block_is_cut_from_a_program_that_is_run(document):
     assert not wrong_blocks(document)
+    assert not re.search(r"^[ \t>]+```", document.read_text(), re.M), "a block that is not at the start of a line is not seen"
     text = re.sub(r"^```.*?^```$", "", document.read_text(), flags=re.M | re.S)
     assert "~~~" not in text and not re.search(r"\n\n    \S", text), "a block without a mark"
 
@@ -105,6 +106,27 @@ def test_the_tables_have_every_name_of_the_header():
     for name, value in re.findall(r"^    CAISSA_(?:EVENT_)?([A-Z_]+) = (\d+)", header, re.M):
         if name not in "PNBRQK" and name != "BLACK":
             assert re.search(rf"\| {value} \| `(CAISSA_)?(EVENT_)?{name}` \|", api), name
+
+
+def test_the_bounds_and_statuses_of_the_calls():
+    """The bounds are those that the simulator holds the core to. The statuses that a command shares with others are what its
+    call of `begin` tests: is there a position, and does the game go on."""
+    api = (ROOT / "docs/API.md").read_text()
+    bounds = re.findall(r'\{ "(\w+)", (\d+) \}', (ROOT / "tools/sim/core_sim.c").read_text())
+    assert len(bounds) == 6
+    for name, bound in bounds:
+        assert re.search(rf"^\|[^|]*`{name}`[^|]*\| {int(bound):,} \|", api, re.M), name
+    source = (ROOT / "src/game.s").read_text()
+    own = {"from_fen": {1}, "from_board": {1}, "play": {2, 7}, "back": {3}, "go": {5}, "hint": {5}, "move_now": {9}, "cancel": {9},
+           "read_text": {2}}
+    rows = re.findall(r"^\| `\$58\w\w` \| `(\w+)` \|.*\| ([\d ]+) \|$", api, re.M)
+    assert len(rows) == 16
+    for name, statuses in rows:
+        shared = set()
+        if name not in ("move_now", "cancel", "write_text", "read_text", "reset"):
+            tests = re.search(rf"^{name}:.*?ldx #(\d)\n        jsr begin$", source, re.M | re.S)[1]
+            shared = {8} | [set(), {4}, {4, 6}][int(tests)]
+        assert set(map(int, statuses.split())) == {0} | shared | own.get(name, set()), name
 
 
 # ---- the commands ----
@@ -179,14 +201,19 @@ def begin(library, program, others=()):
     return memory
 
 
-def printed(library, program, others=()):
-    """What it prints, up to its RTS to BASIC, which is a loop at $0400 here."""
-    memory = begin(library, program, others)
+def begin_from_basic(library, program):
+    """Its RTS to BASIC leads to a store at $03F0 here, and then to a loop."""
+    memory = begin(library, program)
     memory[0x01FE], memory[0x01FF] = 0xFF, 0x03
     memory[0x0400:0x0406] = [0x8D, 0xF0, 0x03, 0x4C, 0x03, 0x04]
     library.stack(0xFD)
+    return memory
+
+
+def printed(library, program):
+    begin_from_basic(library, program)
     assert library.run(0x03F0, 100_000_000), library.output()
-    return library.output().decode(), memory
+    return library.output().decode()
 
 
 @pytest.mark.parametrize("assembler", ["acme", "kickass", "ca65"])
@@ -208,7 +235,7 @@ def test_the_first_program(built, library, tmp_path, assembler):
                         BUILD, "-o", out, tmp_path / "first.s"], check=True)
         assert out.read_bytes() == usual
     else:
-        text, _ = printed(library, usual)
+        text = printed(library, usual)
         assert chess.Move.from_uci(text.lower()) in chess.Board().legal_moves
 
 
@@ -238,13 +265,19 @@ def test_the_first_program_in_c_and_the_two_calls_that_end_a_search(built, libra
 
 
 def test_the_engine_placed_by_a_program(built, library, tmp_path):
-    program, _ = assemble("examples/placed.a", tmp_path)
-    files = [(0xC000, (BUILD / "place.bin").read_bytes()), (0x1000, (BUILD / "caissa.rel").read_bytes())]
-    text, memory = printed(library, program, files)
-    assert chess.Move.from_uci(text.lower()) in chess.Board().legal_moves
-    assert memory[0x01] == 0x37 and any(value != 0xAA for value in memory[0xE000:0xF000])       # its table
-    text, _ = printed(library, program, [files[0], (0x1000, files[1][1][2:])])
-    assert text == "?"                  # no engine there
+    """In the map of the document: its table and working memory under BASIC, and the clock of an interrupt ends the search."""
+    program, labels = assemble("examples/placed.a", tmp_path)
+    assert labels["place"] + 376 < 0x4000 and len(program) - 2 + 0x0801 == 0x4000 + (BUILD / "caissa.rel").stat().st_size
+    memory = begin_from_basic(library, program)
+    memory[0xC000:0xD000] = [0xAA] * 0x1000
+    library.interrupts_after(9000)
+    assert library.run(labels["time"], 100_000_000)     # placed
+    began = library.cycles()
+    assert library.run(0x03F0, 100_000_000), library.output()
+    assert 119 * 16421 < library.cycles() - began < 120 * 16421 + 400_000
+    assert chess.Move.from_uci(library.output().decode().lower()) in chess.Board().legal_moves
+    assert memory[0x4040 + 41] == 4 and memory[0x01] == 0x37    # move_now has ended it
+    assert bytes(memory[0xC000:0xD000]) == b"\xAA" * 0x1000
 
 
 def test_the_sizes_that_the_documents_name(built):

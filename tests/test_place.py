@@ -2,6 +2,7 @@
 table; and the engine that plays at the places. vice_place.py runs it in VICE."""
 import itertools
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -135,10 +136,10 @@ def test_a_wrong_file_or_command_is_no_refused_place(made, tmp_path):
 
 
 def test_the_file_fits_where_the_document_says_to_load_it(made, machine):
-    """At BASE, but no higher than so that it ends before the BASIC ROM or the I/O; and it is placed from there."""
+    """No higher than so that it ends before the BASIC ROM or the I/O; and it is placed from there."""
     files, routine = made
     document = (ROOT / "docs/INTEGRATION.md").read_text()
-    rule, = [line for line in document.splitlines() if line.startswith("1. Load `caissa.rel` at BASE")]
+    rule, = [line for line in document.splitlines() if line.startswith("1. Bring `caissa.rel` into memory")]
     for end, when in (0xA000, "while BASIC is switched in"), (0xD000, "while only BASIC is out"):
         without, with_it = (min(end - len(files[book, size]) & 0xFF00 for size in (4, 2, 0)) for book in (0, 1))
         assert f"no higher than `${without:04X}`, with the book `${with_it:04X}`, {when}" in rule
@@ -153,6 +154,23 @@ def test_the_file_fits_where_the_document_says_to_load_it(made, machine):
     where = 0x3800, 0x2800, 0xC000, 0x02
     assert "`$2800` to `$9E72`" in rule and 0x2800 + len(files[1, 4]) - 1 == 0x9E72
     assert machine.place(routine, 0x0301, files[1, 4], 0x2800, *where)[:2] == python(files[1, 4], *where)
+
+
+def test_the_maps_of_the_document(made):
+    """They are possible, lie where the processor sees RAM, and leave free what they say."""
+    files, _ = made
+    document = (ROOT / "docs/INTEGRATION.md").read_text()
+    maps = re.findall(r"^\|(.+)\| `\$(3[567])` \| `\$(\w+)` \| `\$(\w+)` \| `\$(\w+)` \| (.+) \|$", document, re.M)
+    assert len(maps) == 4
+    seen = {"37": {*range(0x02, 0xA0), *range(0xC0, 0xD0)}, "36": set(range(0x02, 0xD0)), "35": places.OPEN}
+    for name, port, *where, yours in maps:
+        variant = int("book" in name), 4
+        where = [int(at, 16) for at in where]
+        assert not python(files[variant], *where, 0x02)[0], name
+        taken = set.union(*(places.pages(at >> 8, count) for at, count in zip(where, places.sizes(variant))))
+        assert taken <= seen[port], name
+        for first, last in re.findall(r"`\$(\w+)`-`\$(\w+)`", yours):
+            assert not taken & set(range(int(first, 16) >> 8, (int(last, 16) >> 8) + 1)), name
 
 
 # ---- the maker of the table ----

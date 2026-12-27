@@ -2,7 +2,7 @@
 
 Every call, every field and every number. [INTEGRATION.md](INTEGRATION.md) shows how they work together. The contract in the sources is `src/game.s` for the commands and `src/api.s` for the bare core.
 
-In assembly an address is `caissa_` and the name in small letters, `caissa_go`, and a number is `CAISSA_` and the name in capitals, `CAISSA_BAD_MOVE`. An event has `CAISSA_EVENT_` before it. In C a call is a function, `caissa_go()`, a field is `CAISSA->depth`, and the numbers have the same names. In BASIC add the place of a call to 8192, the usual BASE, and that of a field to 8256.
+In assembly an address is `caissa_` and the name in small letters, `caissa_go`, and a number is `CAISSA_` and the name in capitals, `CAISSA_BAD_MOVE`. An event has `CAISSA_EVENT_` before it. The header for C was tried with llvm-mos and no other compiler. There a call is a function, `caissa_go()`, a field is `CAISSA->depth`, and the numbers have the same names. In BASIC add the place of a call to 8192, the usual BASE, and that of a field to 8256.
 
 ## Rules for every call
 
@@ -17,7 +17,7 @@ In assembly an address is `caissa_` and the name in small letters, `caissa_go`, 
 
 They send events to your hook, and they know when a game is over. They return the status in A, with Z set if it is 0. X, Y, C and V hold anything, and D is clear.
 
-| Entry | Name | Reads | Does | Statuses |
+| BASE + | Name | Reads | Does | Statuses |
 |---|---|---|---|---|
 | `$5800` | `new_game` | | new game, usual position | 0 8 |
 | `$5803` | `from_fen` | `in` | new game from [a text](#positions) | 0 1 8 |
@@ -32,12 +32,12 @@ They send events to your hook, and they know when a game is over. They return th
 | `$581E` | `draw` | | a draw is agreed | 0 4 6 8 |
 | `$5821` | `flag` | `side` | the side in `side` has lost on time | 0 4 6 8 |
 | `$5824` | `targets` | `from` | where the piece on this square can go: `count` squares, 1 byte each, at `list` | 0 4 6 8 |
-| `$5827` | `write_text` | `from`, `to`, `promotion` | writes the move to `text`, as `e7e8q` | 0 |
+| `$5827` | `write_text` | `from`, `to`, `promotion` | writes the move to `text`, as `e2e4` or `e7e8q`: small letters in ASCII | 0 |
 | `$582A` | `read_text` | `text` | the other way, small or capital letters. More than a move is none | 0 2 |
 | `$582D` | `reset` | | makes the engine ready after [a command that never returned](INTEGRATION.md#if-your-program-is-broken-off) | 0 |
 
 - `resign` and `flag` are for the side to move, unless you write the other one to `side`: 0 White, 8 Black.
-- `move_now` and `cancel` change A and flags only. They may come at any moment.
+- `move_now` and `cancel` change A and flags only. They may come at any moment. If a search gets both, `cancel` wins. `go` and `hint` answer 0 after either, and `why` tells which.
 - `move_now`, `cancel`, `write_text` and `read_text` do not write the field `status`: go by A.
 - `targets` answers `count` = 0 for a square without a piece that can move. That is no error.
 
@@ -52,7 +52,7 @@ If the high byte of `hook` is not 0, the commands call that address by `JSR` wit
 | 4 | `INFO` | the best move or the depth is another one: `from`, `to`, `promotion`, `score`, `depth_done`, `nodes_done` |
 | 6 | `BESTMOVE` | the search of `go` has ended: the same, and `why` |
 | 8 | `HINT` | that of `hint` has ended: the same. After `cancel` both say the best found by then |
-| 10 | `MOVE` | a move has been played, by whomever: `from`, `to`, `promotion`, `piece`, `taken`, `taken_at`, `rook_from`, `rook_to`, and `text`, the move as `Nbxd2+` or `O-O` |
+| 10 | `MOVE` | a move has been played, by whomever: `from`, `to`, `promotion`, `piece`, `taken`, `taken_at`, `rook_from`, `rook_to`, and `text`, the move in the usual notation: `Nbxd2+`, `O-O-O`, `bxc8=Q#` |
 | 12 | `UNMOVE` | a move has been taken back: the same without `text` |
 | 14 | `POSITION` | another position: draw all 64 squares |
 | 16 | `TURN` | `side` is to move, `game_state` is 1 if it is in check, `count` is how many moves it has |
@@ -210,7 +210,7 @@ With `NO_TICK` in `flags` a search takes as many cycles as without a hook. All e
 
 ### The callback
 
-An older and simpler way than the hook, for the bare core and for `NO_TICK`. The engine calls it by `JSR` when a search begins and at least every 50,000 cycles, with nothing in A, and once for each move that `back` or `take_back` plays again. It returns A = 0, or anything else to end the search, and in X and Y the time in jiffies if `jiffies` is set. It may change A, X, Y and all flags but I, and D is clear when it is called. The zero page is the engine's.
+An older and simpler way than the hook, for the bare core and for `NO_TICK`. The engine calls it by `JSR` when a search begins and at least every 50,000 cycles, with nothing in A, and once for each move that `back` or `take_back` plays again. It returns A = 0, or anything else to end the search, and in X and Y the time in jiffies if `jiffies` is set. It may change A, X, Y and all flags but I, and D is clear when it is called. One that returns at once makes a search 5.7% longer. The zero page is the engine's.
 
 ## The log
 
@@ -234,7 +234,7 @@ Both correct castling rights without king and rook at home, an en passant square
 
 Nine calls below the commands, for a program that wants to do the rest itself. They send no events and do not know that a game is over. **Do not mix them with the commands in one game**, but for `stop`. A, X and Y hold anything on return, and the flags are as they were: the status is only in `status`.
 
-| Entry | Name | Reads | Does |
+| BASE + | Name | Reads | Does |
 |---|---|---|---|
 | `$00` | `init` | | new game, usual position |
 | `$03` | `set_fen` | `in` | new game from a text |
@@ -277,6 +277,7 @@ In cycles; a C64 has 985,248 in a second as PAL and 1,022,727 as NTSC. The round
 |---|---|---|
 | from games | 50,261 | 9,600 orders at any moment |
 | the same, with the opening book in use | 64,383 | the look into the book comes first |
+| rare opening lines, crowded, with the book | 108,178 | 94,049 without the book |
 | made so that the first legal move comes late | 340,144 | 0.35 seconds |
 
 [RESULTS.md](RESULTS.md) says how these were found.

@@ -15,13 +15,32 @@ How to build a program that plays chess with Caissa, one part after the other. B
 
 It draws nothing, reads no keys and no clock, calls neither KERNAL nor BASIC, and has no interrupt.
 
-The assembly here is ACME, and comes from two programs that you can run: `examples/game.a`, a whole game with the plainest screen that will do, and `examples/placed.a`, which moves the engine. The C comes from `examples/chess/chess.c`, the game `CHESS` on the disk.
+The assembly here is ACME, and comes from two programs that you can run: `examples/game.a`, a whole game with the plainest screen that will do, and `examples/placed.a`, which has the engine higher up, so that more room is left. The C comes from `examples/chess/chess.c`, the game `CHESS` on the disk.
 
 <!-- archive acme x64sc -->
 ```sh
 acme -I build/6502 -f cbm -o game.prg examples/game.a
 x64sc -autostartprgmode 1 -autostart game.prg
 ```
+
+In the parts from `game.a` every name that does not begin with `caissa_` or `CAISSA_` is its own. These are its constants:
+
+<!-- examples/game.a -->
+```
+GETIN   = $ffe4                         ; of the KERNAL
+SETLFS  = $ffba
+SETNAM  = $ffbd
+LOAD    = $ffd5
+SAVE    = $ffd8
+KEYS    = $c6                           ; how many keys wait
+IRQ     = $0314
+
+SCREEN  = $0400
+F1      = $85                           ; F1 F3 F5 F7 F2 F4 F6 F8, in this order
+NONE    = $ff
+```
+
+Its variables are at its end. `obey`, `set_level`, `take_key`, `message`, which prints a text, and `show_move`, which prints `caissa_text`, are routines.
 
 For another assembler the code differs in this:
 
@@ -47,7 +66,7 @@ The engine needs an NMOS 6502, 6510 or 8500, for it uses undocumented opcodes, a
 | `$8000`-`$8FFF` | 4,096 | working memory. It holds the game between calls |
 | `$9000`-`$9FFF` | 4,096 | table of positions already searched. 2 KB or none is possible |
 
-So with the usual addresses `$0801` to `$1FFF` and `$C000` to `$CFFF` are yours, and the KERNAL stays where it is. To have it elsewhere, see [At other addresses](#at-other-addresses).
+So with the usual addresses `$0801` to `$1FFF` and `$C000` to `$CFFF` are yours, and the KERNAL stays where it is. If your program needs more, [another map](#at-other-addresses) leaves it `$0801` to `$3FFF`.
 
 - **All of it must be RAM that the processor sees during a call**: not under BASIC, KERNAL or I/O while these are switched in. The engine never touches `$01`.
 - **It cannot run from a ROM or a cartridge**: it writes into its own image, that is the parameter block, operands of its own instructions, and 128 bytes at BASE + `$3800`. Nothing of that but the parameter block has to be kept between calls.
@@ -113,21 +132,7 @@ Then `jsr caissa_new_game`. In C, from `chess.c`:
     caissa_new_game();
 ```
 
-If you have loaded the engine from a file of its own, look for its name before the first call. That is `caissa_is_loaded()` in C, and in assembly, from `placed.a`:
-
-<!-- examples/placed.a -->
-```
-is_there:
-        ldx #6
--       lda CAISSA_BASE + $20,x
-        cmp name,x
-        bne +
-        dex
-        bpl -
-        lda #0
-+       rts
-name:   !byte $43, $41, $49, $53, $53, $41, 2   ; CAISSA in ASCII, and the version of the interface
-```
+If you have loaded the engine from a file of its own, look for its name before the first call. The 7 bytes at BASE + `$20` have to be `$43 $41 $49 $53 $53 $41 $02`: CAISSA in ASCII, and the version of the interface. In C that is `caissa_is_loaded()`.
 
 **Another position** than the usual one: write the address of a FEN to `caissa_in` and call `caissa_from_fen`, or that of 70 bytes and call `caissa_from_board`. [Both formats](API.md#positions) have their rules; mind that a FEN is ASCII with small letters. Status 1 means that the position is refused, and then there is none.
 
@@ -190,7 +195,7 @@ draw_move:
         rts
 ```
 
-`draw_square` looks up the piece in the engine's board. Its address is in the header, and stays the same:
+`draw_square` looks up the piece in the engine's board. The address of the board is at BASE + `$3d`, which has no name in `caissa.a`, and stays the same:
 
 <!-- examples/game.a -->
 ```
@@ -227,7 +232,7 @@ In the event `position` draw all 64. In C a piece is `caissa_piece_at(square)`:
 
 ### The move as text
 
-In the event `move` the text is `Nbxd2+` or `O-O`. It needs small letters on the screen: `bxc3` is a move of a pawn, `Bxc3` one of a bishop. With capitals only, as the C64 begins, call `caissa_write_text`, and show what it makes, `E2E4`. It is ASCII: for the screen `game.a` clears the upper bits of the letters.
+In the event `move` the text is the usual notation: `Nbxd2+`, `O-O-O`, `bxc8=Q#`. It needs small letters on the screen: `bxc3` is a move of a pawn, `Bxc3` one of a bishop. With capitals only, as the C64 begins, call `caissa_write_text`. It writes `e2e4` or `e7e8q`, small letters in ASCII, and `show_move` of `game.a` clears the upper bits of the letters: on the screen that is `E2E4`.
 
 ### Whose turn, and how it ends
 
@@ -365,7 +370,13 @@ Write the [limits](API.md#limits) and call `caissa_go`. The move is played when 
         cli
 ```
 
-Before each `go` it writes the time for the move, in jiffies, to `time`, a variable of its own outside the zero page. First it drops what is left of the last search:
+The interrupt works with three variables of the program, none in the zero page:
+
+- `time`: the jiffies that are left for this move, or 0 if nobody counts;
+- `now`: not 0 if the search has to move;
+- `wish`: what the loop has to do next, a function key or a clock that has fallen, or 0.
+
+Before each `go` the program writes `time`. First it drops what is left of the last search:
 
 <!-- examples/game.a -->
 ```
@@ -410,7 +421,8 @@ The interrupt counts `time` down, and gives the order:
 - **Repeat `move_now` until it answers 0.** In the first moments of `go` it answers 9: too early for this search.
 - **Clear an old order before each `go`**, as `no_time` does. `move_now` itself leaves nothing behind when no search runs.
 - The interrupt changes nothing in the zero page. `move_now` and `cancel` change A and flags only.
-- `caissa_cancel` for a wish may be called in every interrupt. If no search runs it does nothing.
+- `caissa_cancel` for a wish may be called in every interrupt. If no search runs it does nothing. If a search gets both orders, `cancel` wins, in whatever order they come.
+- **`go` answers 0 if it was cancelled, too.** `caissa_why` is 6 then, and no move was played.
 
 In 200 positions from games, without screen and interrupts:
 
@@ -507,35 +519,6 @@ flag_fell:
         sta caissa_side
         jmp caissa_flag
 ```
-
-### Uneven time
-
-A program can stop early when nothing changes and think longer when the score falls. In 2,000 games against the same engine with even time this rule won 24 Elo (+10 to +38), with slightly less time in all. The rule, as `tools/sim/core_sim.c` in the repository has it, asked in every interrupt while a search runs:
-
-<!-- tools/sim/core_sim.c -->
-```c
-static bool says_stop(uint64_t time)
-{
-    uint8_t depth = cpu.mem[image_start + DEPTH_DONE];
-
-    if (depth && depth != uneven.depth) {
-        uint16_t best = get(image_start + BEST, 2);
-        int16_t score = get(image_start + SCORE, 2);
-
-        uneven.same = best == uneven.best ? uneven.same + 1 : 0;
-        uneven.limit = uneven.usual;
-        if (depth > 2 && (!uneven.same || score < uneven.score - SCORE_FELL)) uneven.limit = 2 * uneven.usual;
-        else if (uneven.same >= 2 && time >= uneven.usual / 2) return true;
-        uneven.best = best;
-        uneven.score = score;
-        uneven.depth = depth;
-    }
-    if (cpu.mem[image_start + TROUBLE]) uneven.limit = 2 * uneven.usual;
-    return time >= uneven.limit;
-}
-```
-
-`cpu.mem[...]` and `get` read [what the search reports](API.md#what-a-search-reports); `SCORE_FELL` is 30, `time` is the time since the search began and what it needs to end. `usual` is the time for a move, and `limit` begins as the same, all else as 0. A move takes up to twice the usual time; with `usual` at 0.897 of the even time both used about the same. This is C to be read: in an interrupt it has to be assembly.
 
 ### With the opening book
 
@@ -879,28 +862,39 @@ A command that never returns, because of RUN/STOP with RESTORE or because the ho
 
 ## At other addresses
 
-The usual image is for `$2000`. For another place there are three ways, and all make the same bytes. A search takes the same number of cycles everywhere. BASE, WORK, the working memory, and TT, the table, each begin a page.
+The usual image is for `$2000`. At another place a search takes the same number of cycles. BASE is the image, WORK the working memory, TT the table, and each begins a page. These maps are ready to use:
 
-### On your computer
+| Switched in during a call | `$01` | BASE | WORK | TT | Yours |
+|---|---|---|---|---|---|
+| BASIC and KERNAL, the usual image | `$37` | `$2000` | `$8000` | `$9000` | `$0801`-`$1FFF`, `$C000`-`$CFFF` |
+| **KERNAL** | `$36` | `$4000` | `$A000` | `$B000` | `$0801`-`$3FFF`, `$C000`-`$CFFF` |
+| KERNAL, engine with the book | `$36` | `$3800` | `$A000` | `$B000` | `$0801`-`$37FF`, `$C000`-`$CFFF` |
+| [neither](#ram-under-the-kernal) | `$35` | `$6000` | `$C000` | `$E000` | `$0801`-`$5FFF` |
 
-<!-- archive python3 -->
+**The second is the one for a larger game.** Only BASIC is out, so the KERNAL's interrupt, `GETIN`, the disk and a clock of your own work as before.
+
+### Placed by your program
+
+`caissa.rel` is the engine for any address, and `place.bin` a routine of 376 bytes that puts it there. It works at any address itself, and is of no use any more when it has returned. `examples/placed.a` has both in its own file, and uses the second map:
+
+<!-- archive acme x64sc -->
 ```sh
-python3 tools/place.py build/6502/caissa.rel engine.bin 0x1000 0x7000 0x8000 0x02
+acme -I build/6502 -f cbm -o placed.prg examples/placed.a
+x64sc -autostartprgmode 1 -autostart placed.prg
 ```
 
-The numbers are BASE, WORK, TT and the first byte of the zero page. Use `engine.bin` instead of `core.bin`, and define `CAISSA_BASE` as your BASE before the include. If the addresses are not possible, it says why, and the exit code is that of the table below, or 5 for a file, number or path that is wrong.
-
-### In the C64, when it is loaded
-
-`place.bin` is a routine of 376 bytes that works at any address, and is of no use any more when it has returned.
-
-1. Load `caissa.rel` at BASE, but no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out: the file is longer than the image, 28,246 bytes, with the book 30,323, and must end before the ROM or the I/O. For a higher BASE load it lower, and the routine moves the image: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9E72`. All that it covers must be free until the routine has returned. The two files have no load address; those on `caissa.d64` have one, `$2000`, and `$C000` for `PLACE`.
-2. See that it is there: no error from `LOAD`, and `CAISSA` at `$20` from where the file begins. **The routine does not look**, and with a file that is damaged, cut short or two bytes off it writes anywhere and still says 0.
-3. Fill in 16 bytes of zero page, anywhere from `$02` to `$FF`: where the file lies, BASE, WORK, TT, 2 bytes each, and ZP, 1 byte. The other 7 are the routine's.
+1. Bring `caissa.rel` into memory, at BASE if it fits there, by `!binary` as here or by a `LOAD` of its own. **While `place` runs, the file must be RAM that the processor sees.** It has 28,246 bytes, with the book 30,323. So it begins no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out. For a higher BASE put it lower, and the routine moves it: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9E72`.
+2. Switch BASIC out, if the map says so. That may come after loading: `LOAD` writes to the RAM under BASIC in any case. Here the file reaches to `$AE55`, and is loaded and started from BASIC like any other.
+3. Fill in 16 bytes of zero page, anywhere from `$02` to `$FF`: where the file lies, BASE, WORK, TT, 2 bytes each, and ZP, the first of the engine's 89 bytes, 1 byte. The other 7 are the routine's.
 4. `JSR` to it with the address of these bytes in X. A is 0 if the addresses are possible, and then the image is there.
 
 <!-- examples/placed.a -->
 ```
+        lda #$36                        ; BASIC out, KERNAL and I/O in
+        sta $01
+
+; ---- placing ----
+
         ldx #where_end - where - 1
 -       lda where,x
         sta $57,x                       ; $57 to $66: 16 bytes that nothing else uses now, an interrupt neither
@@ -914,11 +908,35 @@ The numbers are BASE, WORK, TT and the first byte of the zero page. Use `engine.
 
 <!-- examples/placed.a -->
 ```
+place:  !binary "place.bin"             ; of no use any more when it has returned
+
 where:  !word CAISSA_BASE               ; the file lies there
         !word CAISSA_BASE, WORK, TT
         !byte ZP
 where_end:
 ```
+
+<!-- examples/placed.a -->
+```
+        * = CAISSA_BASE
+        !binary "caissa.rel"
+```
+
+From here on all is as with the usual image. An interrupt of the program ends the search, with no hook at all:
+
+<!-- examples/placed.a -->
+```
+; 60 times a second. When the time is up it repeats the order until the search has ended.
+interrupt:
+        lda time
+        beq +
+        dec time
+        bne ++
++       jsr caissa_move_now             ; does nothing if no search runs
+++      jmp (old_irq)
+```
+
+**The routine does not look at the file.** If it is damaged, cut short or two bytes off, the routine writes anywhere and still says 0. So after a `LOAD` of its own see that there was no error, and that `CAISSA` is at `$20` from where the file begins. `caissa.rel` and `place.bin` have no load address; `CAISSA.REL` and `PLACE` on `caissa.d64` have one, `$2000` and `$C000`.
 
 | A | Refused, and nothing has changed but the 16 bytes |
 |---|---|
@@ -927,7 +945,51 @@ where_end:
 | 3 | something would touch `$0000`-`$01FF`, `$D000`-`$DFFF` or `$FF00`-`$FFFF` |
 | 4 | image, working memory and table overlap |
 
-It takes up to 1.5 seconds. Interrupts may go on, but must leave the 16 bytes, the file and the image alone, and must not call the engine. Keep the routine and your program apart from the file and the new place. The file must be RAM that the processor sees; the new place may lie under a ROM, for it is only written to. Load the file again before you place it another time.
+It takes up to 1.5 seconds. Interrupts may go on, but must leave the 16 bytes, the file and the image alone, and must not call the engine. Keep the routine and your program apart from the file and the new place. The file and the new place may overlap each other. The new place may lie under a ROM, for it is only written to. Load the file again before you place it another time.
+
+### On your computer
+
+<!-- archive python3 -->
+```sh
+python3 tools/place.py build/6502/caissa.rel engine.bin 0x1000 0x7000 0x8000 0x02
+```
+
+If the engine is a file of its own or has its final place in your program, this saves the routine. The numbers are BASE, WORK, TT and the first byte of the zero page. Use `engine.bin` instead of `core.bin`, and define `CAISSA_BASE` as your BASE before the include. If the addresses are not possible, it says why, and the exit code is that of the table above, or 5 for a file, number or path that is wrong.
+
+### Where it may lie
+
+What counts is what the processor sees **while a call runs**:
+
+| Your program has switched in | `$01` | Image | WORK and TT |
+|---|---|---|---|
+| BASIC and KERNAL | `$37` | `$0200`-`$9FFF` | `$0200`-`$9FFF`, `$C000`-`$CFFF` |
+| KERNAL | `$36` | `$0200`-`$CFFF` | `$0200`-`$CFFF` |
+| neither | `$35` | `$0200`-`$CFFF` | `$0200`-`$CFFF`, `$E000`-`$FEFF` |
+
+**`place.py` and `place.bin` do not know your ROMs, so the first two lines are for you to keep**, and so is a cartridge at `$8000`.
+
+- BASE goes up to `$7000`, with the book to `$6800`. Low down mind what KERNAL and BASIC keep up to `$03FF`, and the screen at `$0400`.
+- The image cannot lie under the KERNAL: it is one piece of 24 KB, and there are 8. WORK and TT can, both together only with a table of 2 KB or none: `$E000` and `$F000`, for example.
+- Nothing lies in `$D000`-`$DFFF`, where an interrupt needs the chips, nor in the page `$FF00`, where the vectors are.
+
+### RAM under the KERNAL
+
+Switch the ROMs out before a call, `$01` = `$35`, and in again after it. Without the KERNAL the processor takes its vectors from the RAM:
+
+- **RESTORE** cannot be kept off. Write the address of an `RTI` of your own to `$FFFA`.
+- **Interrupts**: `SEI` before the call and `CLI` after it is the simplest way. The KERNAL's clock stands still meanwhile, and only the tick or a limit ends a search. Or write the address of your own handler to `$FFFE`. It must not switch a ROM in over the engine and call `move_now` then.
+
+The way with `SEI` was tried in VICE, the other was not.
+
+### Another zero page
+
+Nothing that runs during a call may use the 89 bytes:
+
+| During a call | Free, in one piece | ZP |
+|---|---|---|
+| The KERNAL's interrupt goes on, BASIC waits | `$02`-`$8F` | `$02` to `$37` |
+| Only your own interrupt | all that it leaves alone, from `$02` on | up to `$A7` |
+| BASIC and KERNAL both work | nothing: BASIC has `$02`-`$8F`, the KERNAL the rest but for `$FB`-`$FE` | |
 
 ### With make
 
@@ -963,58 +1025,38 @@ The linker refuses whatever overlaps or lies under ROM or I/O. With the defaults
 
 At `$C000` there is room for only one of WORK and a table of 4 KB. `make relocatable` takes `BOOK` and `TT_KB` for another `caissa.rel`.
 
-### Where it may lie
-
-What counts is what the processor sees **while a call runs**:
-
-| Your program has switched in | `$01` | Image | WORK and TT |
-|---|---|---|---|
-| BASIC and KERNAL | `$37` | `$0200`-`$9FFF` | `$0200`-`$9FFF`, `$C000`-`$CFFF` |
-| KERNAL | `$36` | `$0200`-`$CFFF` | `$0200`-`$CFFF` |
-| neither | `$35` | `$0200`-`$CFFF` | `$0200`-`$CFFF`, `$E000`-`$FEFF` |
-
-**`place.py` and `place.bin` do not know your ROMs, so the first two lines are for you to keep**, and so is a cartridge at `$8000`.
-
-- BASE goes up to `$7000`, with the book to `$6800`. Low down mind what KERNAL and BASIC keep up to `$03FF`, and the screen at `$0400`.
-- The image cannot lie under the KERNAL: it is one piece of 24 KB, and there are 8. WORK and TT can, both together only with a table of 2 KB or none: `$E000` and `$F000`, for example.
-- Nothing lies in `$D000`-`$DFFF`, where an interrupt needs the chips, nor in the page `$FF00`, where the vectors are.
-
-### RAM under the KERNAL
-
-Switch the ROMs out before a call and in again after it. `placed.a` has its table at `$E000`, and calls the engine by this routine:
-
-<!-- examples/placed.a -->
-```
-; Calls the engine at X, Y with the ROMs switched out. Out: its answer in A, and Z.
-engine: stx entry+1
-        sty entry+2
-        sei                             ; there is no handler for interrupts without the KERNAL here
-        lda #$35                        ; RAM but for the I/O
-        sta $01
-entry:  jsr $ffff
-        ldx #$37
-        stx $01
-        cli
-        cmp #0
-        rts
-return: rti
-```
-
-It keeps interrupts off during a call, which is the simplest way, and the KERNAL's clock stands still meanwhile. RESTORE cannot be kept off, so its vector in the RAM at `$FFFA` points to `return`. If your interrupts shall go on, put the address of your handler at `$FFFE`, in RAM, before you switch the ROM out. An interrupt must not switch a ROM in over the engine and call `move_now` then.
-
-### Another zero page
-
-Nothing that runs during a call may use the 89 bytes:
-
-| During a call | Free, in one piece | ZP |
-|---|---|---|
-| The KERNAL's interrupt goes on, BASIC waits | `$02`-`$8F` | `$02` to `$37` |
-| Only your own interrupt | all that it leaves alone, from `$02` on | up to `$A7` |
-| BASIC and KERNAL both work | nothing: BASIC has `$02`-`$8F`, the KERNAL the rest but for `$FB`-`$FE` | |
-
 ### BOS64
 
 BOS64 has neither BASIC nor KERNAL. The plan for it: engine with book `$1000` to `$77FE`, working memory `$7800`, table `$8800`. Its disk code has variables nearly everywhere from `$04` to `$FE`. By its documents of 2026-12-26 the longest piece that it leaves alone is 25 bytes, `$21`-`$39`, or 30, `$AB`-`$C8`, in a program that does not save files. So no ZP lets the disk code run during a search: it has to rest, and finds its bytes unchanged afterwards. ZP = `$78` (`$78`-`$D0`) is better there than `$02`: it leaves alone `$02`-`$3F`, `$70`-`$75` and `$FA`-`$FB`, where screen, keys and compiled programs have theirs, so an interrupt with those may go on. This section is read, not tried.
+
+## Uneven time
+
+A program can stop early when nothing changes and think longer when the score falls. In 2,000 games against the same engine with even time this rule won 24 Elo (+10 to +38), with slightly less time in all. The rule, as `tools/sim/core_sim.c` in the repository has it, asked in every interrupt while a search runs:
+
+<!-- tools/sim/core_sim.c -->
+```c
+static bool says_stop(uint64_t time)
+{
+    uint8_t depth = cpu.mem[image_start + DEPTH_DONE];
+
+    if (depth && depth != uneven.depth) {
+        uint16_t best = get(image_start + BEST, 2);
+        int16_t score = get(image_start + SCORE, 2);
+
+        uneven.same = best == uneven.best ? uneven.same + 1 : 0;
+        uneven.limit = uneven.usual;
+        if (depth > 2 && (!uneven.same || score < uneven.score - SCORE_FELL)) uneven.limit = 2 * uneven.usual;
+        else if (uneven.same >= 2 && time >= uneven.usual / 2) return true;
+        uneven.best = best;
+        uneven.score = score;
+        uneven.depth = depth;
+    }
+    if (cpu.mem[image_start + TROUBLE]) uneven.limit = 2 * uneven.usual;
+    return time >= uneven.limit;
+}
+```
+
+`cpu.mem[...]` and `get` read [what the search reports](API.md#what-a-search-reports); `SCORE_FELL` is 30, `time` is the time since the search began and what it needs to end. `usual` is the time for a move, and `limit` begins as the same, all else as 0. A move takes up to twice the usual time; with `usual` at 0.897 of the even time both used about the same. This is C to be read: in an interrupt it has to be assembly.
 
 ## How long it takes
 
