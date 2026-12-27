@@ -42,6 +42,7 @@ On 2026-12-26 everything went that the delivered engine does not need. Commit `b
 - **Training of the evaluations before `curve`**: `fit_hand.py`, `fit_net.py` with `gradient.c`, `tune_net.py` with `duel.c` and `duel_weights.h`, all in `core/train/`, and their tests, `test_hand.py` and `test_net.py`. What `fit_curve.py` took from them is in `fit_curve.py` and `dataset.py`.
 - **The evaluations that lost to `curve`**: `eval_seed`, `eval_hand` and `eval_net` with their weights in `core/model/`, the timing kernels in `core/6502/timing/` with `test_timing.py`, and the switch `EVAL=` of `core/Makefile`; every build is `curve` now. The positions of the measurements, `core/6502/timing/positions.txt`, are `core/test/positions.txt`.
 - **Match files**: the games of the first gate, `core/match/gate1/`, and `core/match/common_openings.txt`, the 53 openings of one match against Colossus with its book. The openings of every other match are in `core/match/`.
+- **Tools for Colossus**: `extract_colossus_disk.py`, `probe_colossus_vice.py` and `fastcolossus/vice_diff.py` in `tools/`, and what `fastcolossus` did besides serving a match: its run from the command line and its traces. The simulation is the same: from the same moves it gives the same memory.
 
 ## 2026-12-22: baseline, old Caissa against Colossus Chess 4.0
 

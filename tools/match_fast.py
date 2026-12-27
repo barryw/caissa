@@ -1,4 +1,4 @@
-"""Colossus Chess 4.0 on the fast 6502 simulator, tools/fastcolossus/fastcolossus in `server` mode: a process that
+"""Colossus Chess 4.0 on the fast 6502 simulator, tools/fastcolossus/fastcolossus: a process that
 holds a running Colossus. Moves go into its KERNAL keyboard buffer, and its answers are read from the screen at $0400.
 core/match/colossus.py plays games with it.
 """
@@ -14,11 +14,11 @@ FASTCOLOSSUS = REPO / "tools" / "fastcolossus" / "fastcolossus"
 
 
 class FastColossus:
-    """Persistent Colossus on the fast core, talking the server line protocol."""
+    """Persistent Colossus on the fast core, talking its line protocol."""
 
     def __init__(self) -> None:
         self.proc = subprocess.Popen(
-            [str(FASTCOLOSSUS), "server"],
+            [str(FASTCOLOSSUS)],
             cwd=str(REPO),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

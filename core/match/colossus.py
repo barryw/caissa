@@ -111,7 +111,7 @@ class KeyedColossus(FastColossus):
 
     def __init__(self) -> None:     # as FastColossus, but for the program
         self.proc = subprocess.Popen(
-            [str(KEYCOLOSSUS), "server"], cwd=str(REPO), stdin=subprocess.PIPE,
+            [str(KEYCOLOSSUS)], cwd=str(REPO), stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
         self._expect("READY")
 

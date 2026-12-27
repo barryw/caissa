@@ -1,177 +1,125 @@
 #!/usr/bin/env python3
-"""Boot Colossus in VICE and dump a raw 64K runtime RAM image."""
+"""Boot Colossus in VICE and dump the 64K memory of it waiting for input. VICE needs an MCP server (--vice-url).
+
+    dump_colossus_runtime.py --d64 COLOSSUS.D64                     ready.ram.bin, from the disk image
+    dump_colossus_runtime.py --bank cpu --tag ready_cpu --no-boot   ready_cpu.ram.bin, then, as the CPU sees it
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from probe_colossus_vice import (  # noqa: E402
-    DEFAULT_D64,
-    DEFAULT_PROGRAM_INDEX,
-    DEFAULT_VICE_MCP_URL,
-    ViceMCPClient,
-    decode_screen,
-    send_colossus_move,
-)
+from vice_colossus import decode_screen_bytes  # noqa: E402
 
-
-DEFAULT_OUTPUT_DIR = Path("build") / "colossus_extract" / "runtime"
+OUTPUT_DIR = Path(__file__).resolve().parents[1] / "build" / "colossus_extract" / "runtime"
+WARP_SPEED = 10000
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--vice-url", default=os.environ.get("VICE_MCP_URL", DEFAULT_VICE_MCP_URL))
-    parser.add_argument("--d64", type=Path, default=Path(os.environ.get("COLOSSUS_D64", DEFAULT_D64)))
-    parser.add_argument("--program-index", type=int, default=DEFAULT_PROGRAM_INDEX)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
-    parser.add_argument("--tag", default="ready", help="Tag used in output filenames.")
-    parser.add_argument("--no-boot", action="store_true", help="Dump the current VICE state without rebooting.")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--vice-url", default="http://localhost:6510/mcp")
+    parser.add_argument("--d64", type=Path, help="disk image of Colossus Chess 4; needed but with --no-boot")
+    parser.add_argument("--program-index", type=int, default=4, help="of Colossus on the disk")
+    parser.add_argument("--tag", default="ready", help="name of the file, TAG.ram.bin")
+    parser.add_argument("--no-boot", action="store_true", help="dump what VICE runs now")
     parser.add_argument("--boot-timeout-seconds", type=float, default=120.0)
-    parser.add_argument("--poll-seconds", type=float, default=1.0)
-    parser.add_argument("--warp-speed", type=int, default=10000)
-    parser.add_argument("--bank", default="ram", help="VICE memory bank to dump; pass empty string for default CPU view.")
-    parser.add_argument("--move", help="Optional UCI-like move to enter before dumping, e.g. e2e4.")
-    parser.add_argument("--move-input", default="safe-petscii")
-    parser.add_argument("--post-move-wait-seconds", type=float, default=2.0)
-    return parser.parse_args()
+    parser.add_argument("--bank", default="ram", help="memory bank of VICE to dump")
+    args = parser.parse_args()
+    if not args.no_boot and not (args.d64 and args.d64.is_file()):
+        parser.error("--d64 must name the disk image, unless --no-boot is given")
+    return args
 
 
-def set_warp(vice: ViceMCPClient, speed: int) -> None:
-    vice.call("vice.machine.config.set", {"resources": {"WarpMode": 1, "Speed": speed}})
+class ViceMCPClient:
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.next_id = 1
+
+    def call(self, tool: str, arguments: dict[str, Any] | None = None) -> Any:
+        payload = {
+            "jsonrpc": "2.0",
+            "id": self.next_id,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments or {}},
+        }
+        self.next_id += 1
+        request = urllib.request.Request(
+            self.url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                body = json.loads(response.read().decode("utf-8"))
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"could not reach VICE MCP at {self.url}: {exc}") from exc
+
+        if body.get("error"):
+            raise RuntimeError(f"{tool} failed: {body['error']}")
+
+        content = body.get("result", {}).get("content", [])
+        if content and content[0].get("type") == "text":
+            text = content[0].get("text", "")
+            try:
+                return json.loads(text)
+            except json.JSONDecodeError:
+                return text
+        return body.get("result")
+
+    def read(self, address: int, size: int, **bank: str) -> bytes:
+        data = self.call("vice.memory.read", {"address": f"${address:04x}", "size": size, **bank}).get("data", [])
+        values = bytes((int(v, 16) if isinstance(v, str) else int(v)) & 0xFF for v in data)
+        if len(values) != size:
+            raise RuntimeError(f"memory read at ${address:04x} returned {len(values)} bytes, expected {size}")
+        return values
+
+
+def set_warp(vice: ViceMCPClient) -> None:
+    vice.call("vice.machine.config.set", {"resources": {"WarpMode": 1, "Speed": WARP_SPEED}})
     vice.call("vice.execution.run")
 
 
-def read_screen(vice: ViceMCPClient) -> tuple[bytes, str]:
-    screen_ram = vice.call("vice.memory.read", {"address": "$0400", "size": 1000})
-    screen_bytes = bytes_from_mcp_data(screen_ram.get("data", []))
-    return screen_bytes, decode_screen(screen_ram.get("data", []))
-
-
-def wait_for_ready(vice: ViceMCPClient, timeout_seconds: float, poll_seconds: float, warp_speed: int) -> str:
-    deadline = time.monotonic() + timeout_seconds
-    last_screen = ""
-    while time.monotonic() < deadline:
-        set_warp(vice, warp_speed)
-        _, last_screen = read_screen(vice)
-        upper = last_screen.upper()
-        if "COLOSSUS 4.0" in upper and "LOADING" not in upper:
-            return last_screen
-        time.sleep(poll_seconds)
-    raise TimeoutError(f"Colossus did not reach the board within {timeout_seconds:.1f}s\n{last_screen}")
-
-
-def bytes_from_mcp_data(data: list[Any]) -> bytes:
-    values: list[int] = []
-    for value in data:
-        if isinstance(value, str):
-            values.append(int(value, 16) & 0xFF)
-        else:
-            values.append(int(value) & 0xFF)
-    return bytes(values)
-
-
-def read_memory(vice: ViceMCPClient, bank: str | None) -> bytes:
-    chunks: list[bytes] = []
-    for address in range(0, 0x10000, 0x1000):
-        args: dict[str, Any] = {"address": f"${address:04x}", "size": min(0x1000, 0x10000 - address)}
-        if bank:
-            args["bank"] = bank
-        result = vice.call("vice.memory.read", args)
-        chunk = bytes_from_mcp_data(result.get("data", []))
-        if len(chunk) != args["size"]:
-            raise RuntimeError(f"memory read at ${address:04x} returned {len(chunk)} bytes, expected {args['size']}")
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
-def try_call(vice: ViceMCPClient, tool: str, args: dict[str, Any] | None = None) -> Any:
-    try:
-        return vice.call(tool, args or {})
-    except Exception as exc:  # Keep dumps useful even if an optional tool is missing.
-        return {"error": str(exc)}
-
-
-def boot_colossus(vice: ViceMCPClient, args: argparse.Namespace) -> str:
+def boot_colossus(vice: ViceMCPClient, args: argparse.Namespace) -> None:
+    """Returns when the board is shown."""
     vice.call("vice.disk.attach", {"unit": 8, "path": str(args.d64)})
     vice.call("vice.machine.reset", {"mode": "hard", "run_after": True})
     vice.call("vice.autostart", {"path": str(args.d64), "index": args.program_index, "run": True})
-    return wait_for_ready(vice, args.boot_timeout_seconds, args.poll_seconds, args.warp_speed)
+    deadline = time.monotonic() + args.boot_timeout_seconds
+    screen = ""
+    while time.monotonic() < deadline:
+        set_warp(vice)
+        screen = decode_screen_bytes(list(vice.read(0x0400, 1000)))
+        if "COLOSSUS 4.0" in screen.upper() and "LOADING" not in screen.upper():
+            return
+        time.sleep(1)
+    raise TimeoutError(f"Colossus did not reach the board within {args.boot_timeout_seconds:.1f}s\n{screen}")
 
 
-def main() -> int:
+def main() -> None:
     args = parse_args()
-    if not args.no_boot and not args.d64.exists():
-        raise FileNotFoundError(f"missing Colossus D64: {args.d64}")
-
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    bank = args.bank.strip() or None
     vice = ViceMCPClient(args.vice_url)
-    ping = vice.call("vice.ping")
-
-    ready_screen = None
-    if not args.no_boot:
-        ready_screen = boot_colossus(vice, args)
+    vice.call("vice.ping")
+    if args.no_boot:
+        set_warp(vice)
     else:
-        set_warp(vice, args.warp_speed)
+        boot_colossus(vice, args)
+    memory = b"".join(vice.read(address, 0x1000, bank=args.bank) for address in range(0, 0x10000, 0x1000))
 
-    move_input = None
-    if args.move:
-        move_input = send_colossus_move(
-            vice,
-            args.move,
-            input_mode=args.move_input,
-            hold_frames=5,
-            key_gap=0.08,
-        )
-        time.sleep(args.post_move_wait_seconds)
-
-    screen_bytes, decoded_screen = read_screen(vice)
-    memory = read_memory(vice, bank)
-    registers = try_call(vice, "vice.registers.get")
-    banks = try_call(vice, "vice.memory.banks")
-
-    prefix = args.output_dir / args.tag
-    ram_path = prefix.with_suffix(".ram.bin")
-    screen_bin_path = prefix.with_suffix(".screen.bin")
-    screen_txt_path = prefix.with_suffix(".screen.txt")
-    meta_path = prefix.with_suffix(".json")
-
-    ram_path.write_bytes(memory)
-    screen_bin_path.write_bytes(screen_bytes)
-    screen_txt_path.write_text(decoded_screen + "\n", encoding="utf-8")
-    meta = {
-        "vice": ping,
-        "d64": str(args.d64),
-        "program_index": args.program_index,
-        "bank": bank,
-        "tag": args.tag,
-        "move": args.move,
-        "move_input": move_input,
-        "registers": registers,
-        "banks": banks,
-        "ready_screen": ready_screen,
-        "decoded_screen": decoded_screen,
-        "paths": {
-            "ram": str(ram_path),
-            "screen_bin": str(screen_bin_path),
-            "screen_txt": str(screen_txt_path),
-        },
-    }
-    meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-
-    print(f"wrote {ram_path} ({len(memory)} bytes)")
-    print(f"wrote {screen_txt_path}")
-    print(f"wrote {meta_path}")
-    return 0
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    path = OUTPUT_DIR / f"{args.tag}.ram.bin"
+    path.write_bytes(memory)
+    print(f"wrote {path} ({len(memory)} bytes)")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

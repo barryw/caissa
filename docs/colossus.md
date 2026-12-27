@@ -4,16 +4,10 @@ Colossus runs in the simulator `tools/fastcolossus`, from two memory snapshots o
 
 ## Its files
 
-Take the programs out of the disk image, to look at them:
+Make the two snapshots, `build/colossus_extract/runtime/ready.ram.bin` and `ready_cpu.ram.bin`, from its disk image, with a VICE that has an MCP server:
 
 ```sh
-python3 tools/extract_colossus_disk.py
-```
-
-Make the two snapshots, `build/colossus_extract/runtime/ready.ram.bin` and `ready_cpu.ram.bin`, with VICE. The matches need these:
-
-```sh
-python3 tools/dump_colossus_runtime.py
+python3 tools/dump_colossus_runtime.py --d64 COLOSSUS.D64
 python3 tools/dump_colossus_runtime.py --bank cpu --tag ready_cpu --no-boot
 ```
 

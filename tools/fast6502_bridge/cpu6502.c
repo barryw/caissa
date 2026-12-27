@@ -383,10 +383,7 @@ uint8_t cpu6502_step(cpu6502_t *c) {
     /* ---------------- misc ---------------- */
     case 0xEA: c->cycles+=2; break; /* NOP */
     case 0x00: { /* BRK */
-        /* The bridge detects BRK at PC and stops *before* executing, so this
-         * body is effectively unreachable in routine execution.  Implement
-         * faithfully anyway: BRK pushes PC+2 and status (B set), sets I, and
-         * vectors through $FFFE. */
+        /* Pushes PC+2 and status (B set), sets I, and vectors through $FFFE. */
         c->pc++; /* BRK has a padding byte */
         push16(c, c->pc);
         push8(c, c->status | FLAG_B | FLAG_U);
@@ -396,10 +393,8 @@ uint8_t cpu6502_step(cpu6502_t *c) {
         break; }
 
     default:
-        /* Undocumented/illegal opcode.  ca65 output for this engine uses only
-         * documented opcodes, so reaching here means a decode bug or runaway
-         * PC.  Treat as a 2-cycle NOP-equivalent so the harness can surface it
-         * via the never-terminating path rather than corrupting state. */
+        /* Undocumented opcode: a NOP of 2 cycles here. nmos6502.c runs those of the Caissa core before
+         * they get here, and stops at any other. */
         c->cycles += 2;
         break;
     }

@@ -6,10 +6,9 @@
  * (including the +1 page-cross penalties on indexed reads and the +1/+2 on
  * taken branches).  ADC/SBC honour decimal mode, which only Colossus uses.
  *
- * The only state the bridge needs is exposed directly: registers, flags, the
- * memory array, and a 64-bit cycle counter.  step() executes exactly one
- * instruction and returns the opcode that was executed so the caller can do
- * JSR/RTS nesting and BRK detection.
+ * The state is open to the caller: registers, flags, the memory array, and a
+ * 64-bit cycle counter.  step() executes exactly one instruction and returns
+ * its opcode.
  */
 #ifndef CPU6502_H
 #define CPU6502_H
@@ -25,10 +24,9 @@ struct cpu6502_s {
     uint64_t cycles;     /* running total */
 
     /* Optional banked-memory hooks. NULL (the default) = flat mem[], the fast
-     * path the Caissa core takes. When set,
-     * every CPU memory access EXCEPT the always-RAM stack (page 1) routes here,
-     * so a full C64 environment (ROM/IO/CIA banking) can be layered for running
-     * Colossus on this core. */
+     * path the Caissa core takes. When set, every CPU memory access EXCEPT the
+     * always-RAM stack (page 1) routes here, so a full C64 environment
+     * (ROM/IO/CIA banking) can be layered for running Colossus on this core. */
     uint8_t (*read_hook)(cpu6502_t *c, uint16_t addr);
     void    (*write_hook)(cpu6502_t *c, uint16_t addr, uint8_t val);
     void    *hook_ctx;
@@ -46,15 +44,7 @@ enum {
     FLAG_N = 0x80
 };
 
-/* Peek the opcode at PC without advancing or counting cycles. */
-static inline uint8_t cpu6502_peek_opcode(const cpu6502_t *c) {
-    return c->mem[c->pc];
-}
-
-/* Reset registers the way the bridge's RestoreBaseline does it:
- *   A=X=Y=0, flags cleared, I set, SP=0xFD, cycle counter=0.
- * PC is set by the caller before running a routine, so it is left untouched
- * here except to be deterministic (0). */
+/* A=X=Y=0, flags cleared, I set, SP=0xFD, PC=0, cycle counter=0. */
 static inline void cpu6502_reset(cpu6502_t *c) {
     c->a = c->x = c->y = 0;
     c->sp = 0xFD;

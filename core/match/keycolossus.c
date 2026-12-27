@@ -1,6 +1,6 @@
 /* fastcolossus with the C64's keyboard matrix. While Colossus thinks on our time it uses the
  * KERNAL's key buffer ($C6) as scratch and looks at the keyboard itself, $DC01, so a move poked
- * into the buffer never arrives. One more command to those of fastcolossus's server:
+ * into the buffer never arrives. One more command to those of fastcolossus:
  *   X [column row]...   hold exactly these keys, none to let go of all     -> OK
  * ../../tools/fastcolossus/fastcolossus.c is used as it is. Without a key held it runs the same.
  */
