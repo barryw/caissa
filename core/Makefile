@@ -100,10 +100,11 @@ CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange ta
 .PHONY: core-image FORCE
 core-image: $(IMAGE)/core.bin
 
-# Changes when a variable does, so that the image is built again.
+# Changes when a variable does, so that the image is built again. A second later, for make 3.81 of macOS compares
+# whole seconds: what was built in this one would pass for newer.
 $(IMAGE)/variables: FORCE
 	@mkdir -p $(@D)
-	@echo '$(CORE_VARIABLES)' | cmp -s - $@ || echo '$(CORE_VARIABLES)' > $@
+	@echo '$(CORE_VARIABLES)' | cmp -s - $@ || { test ! -e $@ || sleep 1; echo '$(CORE_VARIABLES)' > $@; }
 
 $(IMAGE)/gen_tables: $(ASM)/gen_tables.c model/curve_weights.h build/hash_keys.h
 	@mkdir -p $(@D)
