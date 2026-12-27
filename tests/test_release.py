@@ -25,7 +25,7 @@ CONTENT = {
     "examples/first.c", "examples/first.s", "examples/game.a", "examples/placed.a",
     *(USUAL + name for name in ("place.bin", "chess.prg", "caissa.a", "caissa.asm", "caissa.inc")),
     *(place + name for place in (USUAL, BOOK) for name in ("core.bin", "core.sym", "core.prg", "caissa.rel")),
-    *(f"docs/{path.name}" for path in (ROOT / "docs").iterdir() if path.suffix in (".md", ".png"))}
+    *(f"docs/{path.name}" for path in (ROOT / "docs").iterdir() if path.suffix in (".md", ".png", ".svg"))}
 # Names of machines, by the first half of their SHA-256, so that they are not named here.
 PRIVATE = {"1bf417bd87162d5d77a5ce3259e81bde", "454bedc703c397ac8232242a50aa3d5f",
            "9535deb12f7d4b83a1fc6d16b33b1639"}

@@ -2,8 +2,10 @@
 command is one that works in the archive of a release, and every link leads somewhere.
 
 A block is marked in the line before it: <!-- FILE --> if its lines stand in FILE as they are, <!-- archive TOOL... --> for
-commands to be given in the unpacked archive, <!-- repository --> for commands in the repository."""
+commands to be given in the unpacked archive, <!-- repository --> for commands in the repository, <!-- setup --> for those
+that fetch the sources and what they need, which no test gives."""
 import ctypes
+import json
 import os
 import re
 import shutil
@@ -12,10 +14,10 @@ import subprocess
 import chess
 import pytest
 
-from test_release import VERSION, released    # noqa: F401, a fixture
+from test_release import CONTENT, VERSION, released    # noqa: F401, a fixture
 from test_shadow import BUILD, ROOT, make
 
-DOCUMENTS = [ROOT / "docs" / f"{name}.md" for name in ("GETTING-STARTED", "INTEGRATION", "API", "TROUBLESHOOTING")]
+DOCUMENTS = [ROOT / "docs" / f"{name}.md" for name in ("GETTING-STARTED", "INTEGRATION", "API", "TROUBLESHOOTING")] + [ROOT / "README.md"]
 # What runs each program that a block may come from.
 PROGRAMS = {
     "examples/first.a": "here", "examples/first.asm": "here", "examples/first.s": "here", "examples/first.c": "here",
@@ -51,7 +53,7 @@ def wrong_blocks(document):
     for line, mark, text in blocks(document):
         if not mark:
             wrong.append(f"{document.name}:{line}: not marked")
-        elif mark.split()[0] not in ("archive", "repository"):
+        elif mark.split()[0] not in ("archive", "repository", "setup"):
             if mark not in PROGRAMS:
                 wrong.append(f"{document.name}:{line}: no test runs {mark}")
             elif "\n" + text not in "\n" + (ROOT / mark).read_text():
@@ -82,13 +84,17 @@ def anchors(text):
 
 
 def test_every_link_leads_somewhere():
-    for document in [*DOCUMENTS, ROOT / "README.md", ROOT / "docs/TESTING.md"]:
-        for target in re.findall(r"\]\(([^)]+)\)", document.read_text()):
-            if not target.startswith("https://"):
+    for document in [*DOCUMENTS, ROOT / "docs/TESTING.md"]:
+        for target in re.findall(r"\]\(([^)]+)\)|(?:href|src)=\"([^\"]+)\"", document.read_text()):
+            target = "".join(target)
+            if own := re.match(r"https://github\.com/barryw/caissa/(?:tree|blob)/main/(.+)", target):
+                assert (ROOT / own[1]).exists(), (document.name, target)
+            elif not target.startswith("https://"):
                 path, _, anchor = target.partition("#")
                 there = document.parent / path if path else document
                 assert there.exists(), (document.name, target)
                 assert not anchor or anchor in anchors(there.read_text()), (document.name, target)
+                assert str(there.resolve().relative_to(ROOT)) in CONTENT, (document.name, target)      # it is in the archive, too
 
 
 def test_the_tables_have_every_name_of_the_header():
@@ -105,6 +111,116 @@ def test_the_tables_have_every_name_of_the_header():
     for name, value in re.findall(r"^    CAISSA_(?:EVENT_)?([A-Z_]+) = (\d+)", header, re.M):
         if name not in "PNBRQK" and name != "BLACK":
             assert re.search(rf"\| {value} \| `(CAISSA_)?(EVENT_)?{name}` \|", api), name
+
+
+# ---- README.md ----
+
+def summary():
+    """The rows of the first table of docs/RESULTS.md."""
+    text = (ROOT / "docs/RESULTS.md").read_text()
+    return re.findall(r"^\| (.+) \| (.+) \| (.+) \|$", text[:text.index("**Do not add these")], re.M)[1:]
+
+
+def facts():
+    """What README.md says with numbers, each made here out of the file that it comes from."""
+    results, api = (ROOT / "docs/RESULTS.md").read_text(), (ROOT / "docs/API.md").read_text()
+    integration = (ROOT / "docs/INTEGRATION.md").read_text()
+    network, header = (ROOT / "model/eval_curve.c").read_text(), (ROOT / "src/include/caissa_core.h").read_text()
+    pipeline = (ROOT / ".woodpecker.yml").read_text()
+    floor = json.loads((ROOT / "tests/coverage.json").read_text())["floor"]
+    size, sha = (BUILD / "core.bin").stat().st_size, re.search(r"IMAGE_SHA256: (\w+)", pipeline)[1]
+    book = (ROOT / "src/book.bin").read_bytes()
+
+    def one(pattern, text=results):
+        found = re.search(pattern, text)
+        assert found, pattern
+        return found.groups()
+
+    low, high = one(r"Rating at 3 minutes a move on a C64: between about (\d+) and (\d+)")
+    slow, fast = one(r"Rating at 14 million cycles \(14 s\) a move .*?: between about (\d+) and (\d+)")
+    assert int(low) < 2200 < int(high) and "The scale is good to about 100." in results
+    screen = one(r"Seconds with the screen off; with it on (\d) to (\d)% more")
+    a_nodes = one(r"the core completed ([\d.]+) plies and ([\d,]+) nodes a move in the mean in A, ([\d.]+) and ([\d,]+) in B\. Quirkafleeg")
+    leo, = one(r"\*\*LEO thinks with its screen on\*\*, which it cannot switch off and which takes about ([\d.]+%) of its cycles")
+    searches, = one(r": (\d+) searches each, and move, score, positions, depth and cycles were the same in all")
+    games, = one(r"no measurable gain or loss, .*?, ([\d,]+) games")
+    inputs, units = one(r"Inputs: (\d+) per side", network)[0], one(r"Hidden layer: (\d+) units per side", network)[0]
+    commands = len(re.findall(r"^\| `\$58[0-9A-F]{2}` \|", api, re.M))
+    bare = len(re.findall(r"^\| `\$[01][0-9A-F]` \| `\w+` \|", api, re.M))
+    events = len(re.findall(r"^    CAISSA_EVENT_\w+ = \d+", header, re.M))
+    assert re.search(r"\| The opening book: no measurable gain or loss", results) and "Intervals are 95%, by pairs of games." in results
+    assert bare == 9 and size == 24 * 1024 and 2000 < len(book) <= 2048 and "about five times the C64's clock rate" in results
+    memory = [f"| {row}" for row in ("`$0002`-`$005A` | 89 |", f"`$2000`-`$7FFF` | {size:,} |", "`$8000`-`$8FFF` | 4,096 |",
+                                     "`$9000`-`$9FFF` | 4,096 |")]
+    assert all(row in integration for row in memory)
+    return [
+        *memory, f'alt="version {VERSION}"', f'alt="engine coverage {floor["instructions"]}%"',
+        f'alt="engine {size // 1024} KB of 6502 code and data"',
+        f"{size // 1024} KB of code and data, 4 KB of working memory, and a table of 4 KB, 2 KB or none",
+        f"the tests run {floor['instructions']}% of its instructions",
+        f"between about {low} and {high} at 3 minutes a move**: around 2200, give or take 100",
+        f"At 14 seconds a move it is between about {slow} and {fast}.", f"needs {screen[0]} to {screen[1]}% more",
+        f"takes about {leo} of its cycles",
+        f"before version {VERSION}**", f"in {searches} searches of each",
+        f"{a_nodes[1]} positions a move at 15 seconds, {a_nodes[0]} half-moves deep in the mean, and {a_nodes[3]} at about 3 minutes, {a_nodes[2]} deep",
+        f"{int.from_bytes(book[:2], 'little')} positions in 2 KB", f"In a test of {games} games",
+        f"{inputs} inputs and {units} hidden units for each side", f"{commands} commands and one hook that hears of {events} kinds",
+        "`$0801` to `$1FFF` and `$C000` to `$CFFF`", "2 KB or none is possible", "an NMOS 6502, 6510 or 8500",
+        f"The engine of version {VERSION} comes out", f"Its SHA-256 is `{sha}`",
+        f"less than {floor['instructions']}% of", f"less than {floor['branch ways']}% of",
+        f"/llvm-mos-sdk/releases/download/{one(r'llvm-mos-sdk/releases/download/(v[0-9.]+)/', pipeline)[0]}/", "Until commit e9ced46 ", "the 95% interval"]
+
+
+def test_the_scores_of_the_readme_are_those_of_the_results():
+    """Opponent, time, games, score and interval of every row; and no match of the delivered engine is left out in silence."""
+    ours = [(text, note) for text, image, note in summary() if image.startswith("`ef9447991953") and " against " in text]
+    assert len(ours) == 13
+    readme, used = (ROOT / "README.md").read_text(), []
+    rows = re.findall(r"^\| (.+) \| \*\*([\d.]+%)\*\*<br>([\d.]+–[\d.]+%) \| (.+) \| (\d+) \|$", readme, re.M)
+    assert len(rows) == readme.count("–") == 12
+    for opponent, score, interval, time, games in rows:
+        interval = interval.replace("–", "% to ")
+        (n, text, note), = [(n, text, note) for n, (text, note) in enumerate(ours) if text.startswith(f"**{score}** ({interval}) against ")]
+        used.append(n)
+        assert f"{games} games" in text, opponent
+        card = "The Final ChessCard" in opponent
+        assert opponent.split(",")[0].split(" with")[0].replace(" Chess 4.0", "") in text or card and "the same card" in text, opponent
+        for number in re.findall(r"[\d.]+(?: million cycles| minutes| s\b| hours| an hour| moves)?", f"{time} {opponent}".replace("4.0", "")):
+            assert number in text or number in "15" and card, (opponent, number)
+        assert ("UNEQUAL" in text) == ("with its time credit" in opponent), opponent
+        assert ("strongest" in text) == ("strongest" in opponent) and ("tournament level" in text) == ("tournament level" in opponent)
+        assert ("16 MB REU" in text) == ("16 MB REU" in opponent)
+    left_out, = set(range(13)) - set(used)
+    assert "**the core without a clock**" in ours[left_out][0] and "one more against Quirkafleeg, in which Caïssa had no clock" in readme
+
+
+def test_every_other_number_of_the_readme_has_a_source(built):       # noqa: F811
+    text = (ROOT / "README.md").read_text()
+    text = re.sub(r"^\|[^\n]*–[^\n]*\|$|^```.*?^```$", lambda block: "\n".join(re.findall(r"https://\S+releases/download\S+", block[0])),
+                  text, flags=re.M | re.S)
+    for fact in facts():
+        assert fact in text, fact
+    for fact in sorted(facts(), key=len, reverse=True):
+        text = text.replace(fact, "")
+    # Names, which are no measurements.
+    text = re.sub(r"\b(C64|Commodore 64|x64sc|mos-c64-clang|6502|6510|sim6502|65SC02|caissa\.d64|version 1\.0\.0|E2E4|E7E8Q|G1E2|2-Clause|Python 3|python3\S*|cc65|ca65|SHA-256"
+                  r"|Apache 2\.0|LOAD\"CHESS\",8)|-j4|width=\"\d+\"|llvm-mos-macos", "", text)
+    assert not re.findall(r".{0,30}\d.{0,30}", text)
+
+
+def test_the_badges_and_the_targets_of_the_readme():
+    readme, makefile = (ROOT / "README.md").read_text(), (ROOT / "Makefile").read_text()
+    badges = dict(re.findall(r'src="(docs/badge-\w+\.svg)" alt="([^"]+)"', readme))
+    assert badges.keys() == {f"docs/{path.name}" for path in (ROOT / "docs").glob("badge-*.svg")}
+    for path, says in badges.items():                   # what they say is held by facts(), and by LICENSE
+        badge = (ROOT / path).read_text()
+        assert f'aria-label="{says}"' in badge and f"<title>{says}</title>" in badge
+        assert " ".join(re.findall(r">([^<>]+)</text>", badge)) == says
+    assert "licence BSD 2-Clause" in badges.values() and (ROOT / "LICENSE").read_text().startswith("BSD 2-Clause License\n")
+    targets = set(re.findall(r"`?make (?:-j4 )?([a-z][a-z-]+)", re.sub(r"[^`\n]*You need git, make.*", "", readme)))
+    assert {"run", "test", "test-fast", "release", "image", "game", "version", "lint"} <= targets
+    for target in targets - {"s", "it"}:
+        assert re.search(rf"^{target}:", makefile, re.M), target
 
 
 # ---- the commands ----
@@ -125,9 +241,10 @@ def test_every_command_works(released, document, line, mark, text):     # noqa: 
     if missing:
         pytest.skip(f"not here: {', '.join(missing)}")
     where = released / "unpacked" / f"caissa-{VERSION}" if place == "archive" else released
-    started = [where / name for name in re.findall(r"-autostart ([\w.]+)", text)]
+    started = [where / name for name in re.findall(r"-autostart ([\w./-]+)", text)]
     for path in started:
-        path.unlink(missing_ok=True)
+        if str(path.relative_to(where)) not in CONTENT:         # else it came with the archive
+            path.unlink(missing_ok=True)
     script = "\n".join(line for line in text.splitlines() if not line.startswith("x64sc ")).replace("KickAss.jar", f"'{KICKASS}'")
     ran = subprocess.run(["sh", "-e", "-c", script], cwd=where, capture_output=True, text=True,
                          env={**os.environ, "PATH": f"{os.environ['PATH']}:{os.path.dirname(CC64)}"})

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="245" height="22" role="img" aria-label="engine 24 KB of 6502 code and data">
+<title>engine 24 KB of 6502 code and data</title>
+<path fill="#352879" d="M0 0h53v22H0z"/>
+<path fill="#b8c76f" d="M53 0h192v22h-192z"/>
+<g font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="11" text-anchor="middle">
+<text x="26.5" y="15" fill="#ffffff" textLength="39">engine</text>
+<text x="149" y="15" fill="#000000" textLength="178">24 KB of 6502 code and data</text>
+</g>
+</svg>

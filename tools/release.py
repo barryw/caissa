@@ -64,7 +64,7 @@ def main():
         *(ROOT / name for name in ("README.md", "LICENSE", "CHANGELOG.md", "VERSION", "tools/place.py", "src/include/caissa_core.h",
                                    "examples/chess/chess.c")),
         *(ROOT / "examples").glob("*.*"),
-        *(ROOT / "docs").glob("*.md"), *(ROOT / "docs").glob("*.png"))}
+        *(path for kind in ("md", "png", "svg") for path in (ROOT / "docs").glob(f"*.{kind}")))}
     built = "core.bin", "core.sym", "core.prg", "caissa.rel"
     sources |= {f"build/6502/{name}": image / name
                 for name in (*built, "place.bin", "chess.prg", "caissa.a", "caissa.asm", "caissa.inc")}
