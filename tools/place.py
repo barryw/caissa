@@ -49,39 +49,72 @@ def check(image_pages, table_pages, base, work, table, zp):
         raise Refused(4)
 
 
+def read(file):
+    """The image, and its lists: what it is linked for, and which bytes change. Raises ValueError for another file."""
+    image, rest, lists = bytearray(file[:length_of(file)]), iter(file[length_of(file):]), []
+    try:
+        if file[0x20:0x27] != b"CAISSA\1":
+            raise IndexError
+        for _ in range(4):
+            linked, places, at = next(rest), [], 0
+            while distance := next(rest):
+                at += min(distance, 254)
+                if distance < 255:
+                    image[at]                   # IndexError if it is behind the image
+                    places.append(at)
+            lists.append((linked, places))
+        if next(rest, None) is not None:
+            raise IndexError
+    except (IndexError, StopIteration):
+        raise ValueError("not the whole file of make relocatable, or more than that") from None
+    return image, lists
+
+
 def place(file, base, work, table, zp):
-    """The image for these addresses. Raises Refused."""
-    length = length_of(file)
-    check((length + 255) // 256, file[0x2B], base, work, table, zp)     # the size of the table in KB, times 4
-    image, rest = bytearray(file[:length]), iter(file[length:])
-    for value in (base >> 8, work >> 8, table >> 8, zp):
-        change, at = value - next(rest), 0
-        while distance := next(rest):
-            at += min(distance, 254)
-            if distance < 255:
-                image[at] = image[at] + change & 0xFF
+    """The image for these addresses. Raises Refused, or ValueError if the file is not right."""
+    image, lists = read(file)
+    check((len(image) + 255) // 256, image[0x2B], base, work, table, zp)    # the size of the table in KB, times 4
+    for value, (linked, places) in zip((base >> 8, work >> 8, table >> 8, zp), lists):
+        for at in places:
+            image[at] = image[at] + value - linked & 0xFF
     return bytes(image)
 
 
-def end(status, text):
-    print(text, file=sys.stderr)
-    sys.exit(status)
+def number(text, highest):
+    try:
+        value = int(text, 0)
+    except ValueError:
+        value = -1
+    if not 0 <= value <= highest:
+        raise ValueError(f"{text!r} is no number from 0 to {highest:#x}, written as 0x1000 or 4096")
+    return value
 
 
 def main():
-    if len(sys.argv) != 7:
-        end(5, __doc__)
-    source, out, *where = sys.argv[1:]
-    with open(source, "rb") as f:
-        file = f.read()
-    if file[0x20:0x27] != b"CAISSA\1" or len(file) <= length_of(file):
-        end(5, f"{source} is not a file of make relocatable")
+    status = 5
     try:
-        image = place(file, *(int(n, 0) for n in where))
+        if len(sys.argv) != 7:
+            raise ValueError("usage: place.py FILE OUT BASE WORK TT ZP")
+        source, out, *where = sys.argv[1:]
+        where = [number(text, highest) for text, highest in zip(where, (0xFFFF, 0xFFFF, 0xFFFF, 0xFF))]
+        with open(source, "rb") as f:
+            file = f.read()
+        try:
+            image = place(file, *where)
+        except Refused:
+            raise
+        except ValueError as wrong:
+            raise ValueError(f"{source}: {wrong}") from None
+        with open(out, "wb") as f:
+            f.write(image)
     except Refused as refused:
-        end(refused.status, refused)
-    with open(out, "wb") as f:
-        f.write(image)
+        status, said = refused.status, refused
+    except (OSError, ValueError) as wrong:
+        said = wrong
+    else:
+        return
+    print(said, file=sys.stderr)
+    sys.exit(status)
 
 
 if __name__ == "__main__":

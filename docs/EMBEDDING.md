@@ -268,9 +268,10 @@ Both make, byte for byte, the image that the linker makes for the same addresses
 
 **In the C64.** `place.bin` is 376 bytes, works at any address, and is of no use any more when it has returned.
 
-1. Load `caissa.rel` anywhere. It is 25,588 bytes, 3,224 of them the table, and 27,829 with the book. Best is BASE itself: then nothing has to be moved, and the table at the end falls on memory that is free until `init`. Like `core.bin` it has no load address, so for `LOAD` put two bytes before it.
-2. Fill in 16 bytes of zero page, anywhere: where the file lies, BASE, WORK, TT, 2 bytes each, low byte first, and `ZP`, 1 byte. The other 7 are the routine's.
-3. `JSR` to `place.bin` with the address of these bytes in X. A is 0 if all is well.
+1. Load `caissa.rel` at BASE, but no higher than `$3C00`, with the book `$3300`, while BASIC is switched in, and no higher than `$6C00`, with the book `$6300`, while only BASIC is out: the file is longer than the image, 25,588 bytes, with the book 27,829, and must end before the ROM or the I/O. For a higher BASE load it lower, and the routine moves the image: with the book for BASE `$4000`, for example, at `$3000`, where it takes `$3000` to `$9CB4`. All that it covers must be free until the routine has returned. Like `core.bin` it has no load address, so for `LOAD` put two bytes before it.
+2. See that it is there: no error from `LOAD`, and `CAISSA` at `$20` from where the file begins. The routine does not look, and with a file that is damaged, cut short or two bytes off it writes anywhere and still says 0.
+3. Fill in 16 bytes of zero page, anywhere from `$02` to `$FF`: where the file lies, BASE, WORK, TT, 2 bytes each, low byte first, and `ZP`, 1 byte. The other 7 are the routine's.
+4. `JSR` to `place.bin` with the address of these bytes in X. A is 0 if the addresses are possible, and then the image is there.
 
 The plan for BOS64: engine with book `$1000` to `$6FFE`, working memory `$7000`, table `$8000`.
 
@@ -300,7 +301,7 @@ It takes 0.2 seconds if the file lies at BASE, and up to 1.3 if the image has to
 | 3 | something would touch `$0000`-`$01FF`, `$D000`-`$DFFF` or `$FF00`-`$FFFF` |
 | 4 | image, working memory and table overlap |
 
-`place.py` has the same numbers as exit codes, and 5 for a wrong file or command.
+`place.py` has the same numbers as exit codes, and 5 for a file, number or path that is wrong.
 
 - Interrupts may go on, but must leave the 16 bytes, the file and the image alone, and may not call `stop` before the routine has returned.
 - The file must be RAM that the processor sees. The new place may lie under a ROM, for it is only written to.
@@ -318,7 +319,7 @@ It takes 0.2 seconds if the file lies at BASE, and up to 1.3 if the image has to
 The placers refuse only what never works. **They do not know your ROMs, so the first two lines are for you to keep**, and so is a cartridge at `$8000`. Switch the ROMs out before a call and in again after it; the engine never touches `$01`. All three were tried in VICE, PAL and NTSC, with interrupts running.
 
 - BASE goes up to `$7800`, with the book to `$7000`. Low down mind what KERNAL and BASIC keep up to `$03FF`, and the screen at `$0400`.
-- **The image cannot lie under the KERNAL**: it is one piece of 22 KB, and there are 8. Only working memory and table can.
+- **The image cannot lie under the KERNAL**: it is one piece of 22 KB, and there are 8. Only working memory and table can, and both together only with a table of 2 KB or none, for `$FF00` is closed: `WORK` `$E000` and `TT` `$F000`, for example.
 - **Nothing lies in `$D000`-`$DFFF`**, although there is RAM: without I/O an interrupt could not reach the chips. Nothing lies in the page `$FF00` either, for the vectors are there.
 - Without the KERNAL your program answers the interrupts: put your handlers' addresses at `$FFFE` and, for RESTORE, `$FFFA`, in RAM, before you switch the ROM out, with interrupts off meanwhile.
 - `stop` is at BASE + `$18` everywhere. An interrupt needs nothing but `JSR` to it, for in a call the engine is visible, also when the interrupt comes through the KERNAL's `$0314`. An interrupt must not switch in a ROM over the engine and call `stop` then.

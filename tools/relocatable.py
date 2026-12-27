@@ -6,7 +6,11 @@
 Each LINK is an image and its symbols, without .bin and .sym: the one that goes into the file; the same with another
 BASE, another WORK, another TT, another ZP; and with all four changed. So nobody keeps the table by hand: a byte that
 differs in the second image has to do so by as much as BASE does, and may not differ in the next three. If it is
-otherwise, or the table does not make the last image out of the first, the build ends here. place.py has the format."""
+otherwise, or the table does not make the last image out of the first, the build ends here. place.py has the format.
+
+A byte that is the same in all six images and another at some other place, as of (WORK >= $C000), is not seen here, and
+no number of samples would change that for every rule there can be. The guard against it are the comparisons with the
+linker: a sample in tests/test_place.py, every BASE and every ZP in tests/places.py."""
 import sys
 from pathlib import Path
 

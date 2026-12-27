@@ -98,22 +98,60 @@ def test_the_linker_has_the_same_rules(made, tmp_path):
     assert linked == [not right(*job) for job in jobs] and 5 < sum(linked) < 55
 
 
-def test_the_command(made, tmp_path):
-    (tmp_path / "file").write_bytes(made[0][1, 4])
+def command(*arguments):
+    done = subprocess.run([sys.executable, ROOT / "tools/place.py", *arguments], capture_output=True, text=True)
+    return done.returncode, done.stderr
 
-    def run(*arguments):
-        done = subprocess.run([sys.executable, ROOT / "tools/place.py", tmp_path / "file", tmp_path / "out", *arguments],
-                              capture_output=True, text=True)
-        return done.returncode, done.stderr
-    assert run("0x1000", "0x7000", "0x8000", "0x02") == (0, "")
-    assert (tmp_path / "out").read_bytes() == python(made[0][1, 4], 0x1000, 0x7000, 0x8000, 2)[1]
-    (tmp_path / "out").unlink()
-    code, said = run("0x1000", "0x6000", "0x8000", "0x02")
-    assert code == 4 and "overlap" in said and not (tmp_path / "out").exists()
-    assert run("0x1000", "0x7000", "0x8000")[0] == 5
-    (tmp_path / "file").write_bytes(b"something else" * 9)
-    code, said = run("0x1000", "0x7000", "0x8000", "0x02")
-    assert code == 5 and "not a file of make relocatable" in said
+
+USUAL = "0x1000", "0x7000", "0x8000", "0x02"
+
+
+def test_the_command(made, tmp_path):
+    file, out = tmp_path / "file", tmp_path / "out"
+    file.write_bytes(made[0][1, 4])
+    assert command(file, out, *USUAL) == (0, "")
+    assert out.read_bytes() == python(made[0][1, 4], 0x1000, 0x7000, 0x8000, 2)[1]
+    out.unlink()
+    code, said = command(file, out, "0x1000", "0x6000", "0x8000", "0x02")
+    assert code == 4 and "overlap" in said and not out.exists()
+
+
+def test_a_wrong_file_or_command_is_no_refused_place(made, tmp_path):
+    """One line and 5, whatever is wrong, also when the place would be refused."""
+    good, file, out = made[0][1, 4], tmp_path / "file", tmp_path / "out"
+    bad_place = "0x1001", "0x7000", "0x8000", "0x02"
+    file.write_bytes(good)
+    wrong = [(file, out), (file, out, *USUAL[:3]), (file, out, *USUAL, "0x02"), (tmp_path / "none", out, *USUAL),
+             (tmp_path, out, *USUAL), (file, tmp_path, *USUAL), (file, tmp_path / "none/out", *USUAL)]
+    for n, bad in ((0, "$1000"), (0, "02000"), (1, ""), (2, "0x10000"), (2, "-0x100"), (3, "0x100"), (3, "-1")):
+        wrong.append((file, out, *USUAL[:n], bad, *USUAL[n + 1:]))
+    cut = 0, 40, 0x2C, 0x2D, 0x2E, 0x2F, 20000, 24575, 24576, 25000, len(good) - 1
+    for name, data in (("text", b"something else" * 9), ("longer", good + b"\0"), ("address", b"\0\x10" + good),
+                       ("table", good[:24576] + b"\xFE" * 200 + good[24576:]), *((n, good[:n]) for n in cut)):
+        (tmp_path / f"{name}.rel").write_bytes(data)
+        wrong += [(tmp_path / f"{name}.rel", out, *USUAL), (tmp_path / f"{name}.rel", out, *bad_place)]
+    for arguments in wrong:
+        code, said = command(*arguments)
+        assert code == 5 and said.count("\n") == 1 and len(said) > 10 and not out.exists(), (arguments, code, said)
+
+
+def test_the_file_fits_where_the_document_says_to_load_it(made, machine):
+    """At BASE, but no higher than so that it ends before the BASIC ROM or the I/O; and it is placed from there."""
+    files, routine = made
+    document = (ROOT / "docs/EMBEDDING.md").read_text()
+    rule, = [line for line in document.splitlines() if line.startswith("1. Load `caissa.rel` at BASE")]
+    for (book, size), end in itertools.product(VARIANTS, (0xA000, 0xD000)):
+        file = files[book, size]
+        highest = end - len(file) & 0xFF00
+        assert f"`${highest:04X}`" in rule, (book, size, hex(highest))
+        base = max(at for at in bases((book, size)) if at + place.length_of(file) <= end)
+        where = base, 0x1000, 0x2000, 0x02
+        status, image, _ = machine.place(routine, 0x0301, file, highest, *where)
+        assert base > highest and (status, image) == python(file, *where) and not status
+    # Its example.
+    where = 0x4000, 0x3000, 0xC000, 0x02
+    assert "`$3000` to `$9CB4`" in rule and 0x3000 + len(files[1, 4]) - 1 == 0x9CB4
+    assert machine.place(routine, 0x0301, files[1, 4], 0x3000, *where)[:2] == python(files[1, 4], *where)
 
 
 # ---- the maker of the table ----

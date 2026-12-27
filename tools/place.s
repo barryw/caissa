@@ -1,9 +1,9 @@
 ; Puts Caissa where a host wants it, in the machine: a routine of the host's side, no part of the engine. Position-
 ; independent, so build/6502/place.bin may lie anywhere, and is of no use any more when it has returned.
-; tools/place.py does the same on another computer. docs/EMBEDDING.md, "Placing the image when it is loaded", says how.
+; tools/place.py does the same on another computer. docs/EMBEDDING.md, "Placing the engine when it is loaded", says how.
 ;
 ; The host loads build/6502/caissa.rel, the image and its table (see tools/relocatable.py), to any place, fills in 16
-; bytes of zero page of its choice, the block, and does a JSR to the first byte with X = the address of the block:
+; bytes of zero page of its choice, the block, from $02 to $FF, and does a JSR to the first byte with X = the address of the block:
 ;
 ;       +0      where the file lies, 2 bytes, low one first, like the others
 ;       +2      BASE, where the engine is to lie. It may be where the file lies, and the two may overlap
@@ -17,6 +17,7 @@
         .set BAD_ZERO_PAGE, 2           ; ZP is below $02, or fewer than 89 bytes are left from there
         .set NOT_RAM, 3                 ; something would touch page 0 or 1, $D000-$DFFF or $FF00-$FFFF
         .set OVERLAP, 4                 ; of image, WORK and TT with each other
+; It does not look whether the file is right and whole: the host does, before.
 ; It cannot know which ROMs the host switches out while the engine runs, so it does not ask. What it reads, the file,
 ; must be RAM that the processor sees; what it only writes, the image at another place, may be under a ROM.
 ;
