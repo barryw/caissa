@@ -428,7 +428,7 @@ def test_the_real_program():
             assert g.board.king(chess.WHITE) == king
             move, cycles = g.reply()
             assert 1_000_000 < cycles < 33 * SECOND
-            charged, depth = map(int, re.search(r"charged (\d+) depth (\d+)", g.log[0]).groups())
+            charged, depth = map(int, re.search(r"charged (\d+) depth (\d+)", g.log[-1]).groups())
             assert abs(charged - cycles / SECOND) < 2 and depth > 1
             g.push(ours if chess.Move.from_uci(ours) in g.board.legal_moves
                    else next(iter(g.board.legal_moves)).uci())

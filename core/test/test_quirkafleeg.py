@@ -455,7 +455,7 @@ def test_the_real_program():
             pids = [p.pid for p in g.vice.processes]
             move, cycles = g.reply()
             assert 1_000_000 < cycles < 31 * SECOND
-            clock, charged = map(int, re.search(r"clock (\d+) charged (\d+)", g.log[0]).groups())
+            clock, charged = map(int, re.search(r"clock (\d+) charged (\d+)", g.log[-1]).groups())
             assert abs(charged - cycles / SECOND) < 2 and clock - charged < 30
             g.push(ours if chess.Move.from_uci(ours) in g.board.legal_moves
                    else next(iter(g.board.legal_moves)).uci())
