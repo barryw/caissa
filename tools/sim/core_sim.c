@@ -1716,15 +1716,17 @@ static void check_moves(void)
 {
     static const char *const FENS[] = { "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
         "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1", "4k3/8/8/2PpP3/8/8/8/4K3 w - d6 0 1",
-        "4k3/8/8/8/7b/8/3P1P2/4K3 w - - 0 1" };
+        "4k3/8/8/8/7b/8/3P1P2/4K3 w - - 0 1", "4k3/8/8/8/8/8/4r3/4K3 w - - 0 1",
+        "4k3/8/8/K1pP3q/8/8/8/8 w - c6 0 2", "4k3/4r3/8/B7/8/8/8/4RK2 b - - 0 1" };
     static cpu6502_t before;
 
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 7; i++) {       /* also those that leave the king in check */
         Position p, q;
         Move moves[MAX_MOVES];
         int n;
         begin(&p, FENS[i]);
-        n = legal_moves(&p, moves);
+        n = gen_captures(&p, moves);
+        n += gen_quiets(&p, moves + n);
         for (int j = 0; j < n + 150; j++) {
             Move m = j < n ? moves[j] : j < n + 50 ? (moves[chance(n)] ^ 1 << chance(16)) : chance(65536);
             bool legal = is_legal(&p, m);

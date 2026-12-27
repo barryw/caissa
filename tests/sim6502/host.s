@@ -105,6 +105,11 @@ act:    jsr 1f
         rts
 1:      jmp (act_with)
 
+; For act_with: the host wants to hear no more.
+deafen: lda #0
+        sta caissa_hook+1
+        rts
+
 ; X = the event. Writes it to events, and the block to notes, which begins a page. Is the zero page the host's?
 note:   ldy count
         inc count

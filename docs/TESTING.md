@@ -3,16 +3,16 @@
 | Command | What runs | Time |
 |---|---|---|
 | `make -j4 test` | everything in `tests/` that pytest finds, and the tests in C | 7 minutes |
-| `make -j4 test-fast` | the same without the longest | 1 minute |
+| `make -j4 test-fast` | the same without the longest | 2 minutes |
 | `make test-sim6502` | the interface as a host sees it, by [sim6502](https://github.com/barryw/sim6502) | seconds |
-| `make coverage` | the tests again, counted | 6 minutes |
+| `make coverage` | the tests again, counted | 7 minutes |
 | `make test-exact` | 1,200 positions searched by engine and model, four times | 3 to 4 minutes on 18 cores |
 | `make test-place` | the engine placed at every address there is | 1 to 2 minutes on 20 cores |
 | `make test-game` | the chess game in VICE, PAL and NTSC, played by its keys and its screen | 8 minutes; needs VICE, the ROMs of the C64 and the SDK of llvm-mos |
 | `make test-vice` | the example hosts and the simulator beside VICE | needs VICE and the ROMs of the C64 |
 | `make test-san` | the tests in C with the sanitizers of the compiler | 1 minute |
 
-`make` alone lists all targets. What needs a program that you do not have, such as another chess program for a match, is skipped and says so (`python3 -m pytest -rs tests`). The pipeline in `.woodpecker.yml` runs `test`, the sim6502 suites, `coverage` and `lint` on every pull request.
+`make` alone lists all targets. What needs a program that you do not have, such as another chess program for a match, is skipped and says so (`python3 -m pytest -rs tests`). The pipeline in `.woodpecker.yml` runs the sim6502 suites, `test-fast`, `coverage`, which has all of `test` in it, and `lint` on every pull request.
 
 ## What each kind proves
 
@@ -30,7 +30,7 @@
 
 ## The sim6502 suites
 
-`tests/sim6502/caissa.6502` has one short case for each promise of [EMBEDDING.md](EMBEDDING.md): every command, status and event, castling, en passant and promotion there and back, each end of a game, saving, `reset`, and the bare core. It reads as an example of how to use the engine. `tests/sim6502/host.s` is the host: a routine for each command, and a hook that notes the events.
+`tests/sim6502/caissa.6502` has one short case for each promise of [EMBEDDING.md](EMBEDDING.md) that sim6502 can show: every command, status and event, castling, en passant and promotion there and back, each end of a game, saving, `reset`, and the bare core. It reads as an example of how to use the engine. `tests/sim6502/host.s` is the host: a routine for each command, and a hook that notes the events.
 
 `make test-sim6502` runs the file with the engine at three places, put there by `tools/place.py`:
 
@@ -52,16 +52,16 @@ sim6502 has no interrupts, so these stay with our own simulator, in `tests/test_
 
 ## Coverage
 
-`make coverage` copies the sources to `build/coverage/tree`, builds the programs there so that they count, and runs `make test`. It needs [coverage](https://coverage.readthedocs.io) for Python, and gcov, which comes with the C compiler. The results are in `build/coverage`: `summary.txt` and `summary.json` the table, `never.txt` every instruction that did not run and every branch that went only one way, with source line. `make coverage EXACT=1` adds a second table with `test-exact`.
+`make coverage` copies the sources to `build/coverage/tree`, builds the programs there so that they count, and runs `make test`. A test that fails ends it. It needs [coverage](https://coverage.readthedocs.io) for Python, `llvm-dwarfdump` beside the assembler in `MOS=`, and a C compiler that can link with `--coverage` and has gcov; a clang without its profile runtime cannot (`CC=gcc`). The results are in `build/coverage`: `summary.txt` and `summary.json` the table, `never.txt` every instruction that did not run and every other branch that went only one way, with source line. `make coverage EXACT=1` adds a second table with `test-exact`.
 
-**The engine.** The simulator notes for each address whether an instruction began there, and for each branch whether it was taken and whether not. What is an instruction comes from the assembler, which with `-g` writes down the source line of each; data has none. An instruction whose operand is changed while it runs is an instruction like any other. One in a macro counts at each place where the macro is used. The engine is built with and without book and with three sizes of table; what the builds have in common counts once. A branch with the comment `always` has one way, and it is an error if it goes the other; in a macro that comment is not seen, and the branch counts with two. Runs of an engine with a fault that a test has put there do not count, nor do the sim6502 suites.
+**The engine.** The simulator notes for each address whether an instruction began there, and for each branch whether it was taken and whether not. What is an instruction comes from the assembler, which with `-g` writes down the source line of each; data has none. An instruction whose operand is changed while it runs is an instruction like any other. One in a macro counts at each place where the macro is used. The engine is built with and without book and with three sizes of table; what the builds have in common counts once. A branch with the comment `always` has one way, and it is an error if it goes the other; in a macro it counts with two, and the table says how many of the missing ways are of such branches. A run counts only if it loaded the engine byte for byte, wherever `tools/place.py` can put it: not with a fault that a test has put there. The sim6502 suites do not count.
 
 **The model and the tools** are counted by line, with gcov and coverage.py. Tools that play against other programs are only partly run where these are missing.
 
-**The floor.** `tests/coverage.json` has the lowest figures for the engine that are accepted, and for each instruction that cannot run the reason. `make coverage` fails if
+**The floor.** `tests/coverage.json` has the lowest figures for the engine that are accepted, and a reason for each instruction that does not run and each branch that goes only one way. `make coverage` fails if
 
 - a figure is below the floor,
-- an instruction does not run and has no reason there, or
-- one runs that has a reason why it cannot.
+- an instruction does not run, or a branch goes only one way, and has no reason there, or
+- a reason there is for one that does run, or goes both ways.
 
 The simulator of all other targets is compiled without any of this, so it is as fast as before.

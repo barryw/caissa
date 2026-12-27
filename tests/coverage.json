@@ -1,17 +1,55 @@
 {
- "floor": {"instructions": 99.7, "branch ways": 96.0},
+ "floor": {
+  "instructions": 99.7,
+  "branch ways": 96.3
+ },
  "never": {
   "eval.s": {
    "capture_over_1": "the weights of the network that is built in are too small for it: no capture on any two squares overflows this unit",
-   "capture_over_6": "as capture_over_1",
-   "capture_over_7": "as capture_over_1",
+   "capture_over_1+3": "as capture_over_1",
    "capture_over_9": "as capture_over_1",
+   "capture_over_9+3": "as capture_over_1",
+   "capture_over_6": "as capture_over_1",
+   "capture_over_6+3": "as capture_over_1",
    "capture_over_14": "as capture_over_1",
-   "capture_over_15": "as capture_over_1"
+   "capture_over_14+3": "as capture_over_1",
+   "capture_over_7": "as capture_over_1",
+   "capture_over_7+3": "as capture_over_1",
+   "capture_over_15": "as capture_over_1",
+   "capture_over_15+3": "as capture_over_1"
   },
   "search.s": {
    "skip_quiet+9": "a list has at most 218 moves, so its end is never 256 behind the losing captures",
    "skip_quiet+11": "as skip_quiet+9"
+  }
+ },
+ "one way": {
+  "eval.s": {
+   "capture_event_back_8+9": "the branch to capture_over_1: too small weights, as there",
+   "capture_event_back_1+8": "the branch to capture_over_9: too small weights, as there",
+   "capture_event_back_13+9": "the branch to capture_over_6: too small weights, as there",
+   "capture_event_back_6+8": "the branch to capture_over_14: too small weights, as there",
+   "capture_event_back_14+9": "the branch to capture_over_7: too small weights, as there",
+   "capture_event_back_7+8": "the branch to capture_over_15: too small weights, as there"
+  },
+  "exchange.s": {
+   "quiet_better+11": "behind a bne to elsewhere, so it is always taken"
+  },
+  "game.s": {
+   "inform+4": "a search has a best move before it has reached a depth, so a tick that finds something new finds a move"
+  },
+  "position.s": {
+   "is_repetition+87": "only if three of the four bytes of two positions' hash are the same and the last is not"
+  },
+  "search.s": {
+   "stage_hash+23": "the move was legal when it was stored: only if another position has the same hash",
+   "not_73+17": "only if the ends of a list are 256 apart: it has at most 218 moves",
+   "stage_known_quiets+10": "as not_73+17",
+   "skip_quiet+7": "as not_73+17",
+   "returned+2": "only a node over ply 0 comes here"
+  },
+  "table.s": {
+   "store_same": "table_find says yes only for an entry that is not empty"
   }
  }
 }

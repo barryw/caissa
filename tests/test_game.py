@@ -420,7 +420,9 @@ def test_text_of_every_move(image):
 
 def test_targets_and_pieces_of_every_square(image):
     with Table(image) as ui:
-        for start in [fen(POSITIONS[7]), fen(POSITIONS[90]), "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1", CASTLES]:
+        for start in [fen(POSITIONS[7]), fen(POSITIONS[90]), "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1", CASTLES,
+                      # In check from a pawn that a pawn can take en passant. A knight that goes to that square takes nothing.
+                      "4k3/8/8/2pP4/1N1K4/8/8/8 w - c6 0 2", "8/8/8/1n1k4/2Pp4/8/8/4K3 b - c3 0 2"]:
             ui.set_up(start)
             before = ui.memory()
             for square in chess.SQUARES:

@@ -20,7 +20,10 @@ NO_ROOM = "fen k5q1/8/8/3nn2B/4K3/b4R1b/1r6/5q2 b - - 91 101"
 NEAR_100 = ["fen 4R3/p2r1p2/1pk3p1/2p5/2P2p2/1P6/P4PP1/6K1 b - - 97 100",
             "fen 1k6/1p6/2nr4/p1R3R1/P2pP3/8/2P3PP/6K1 w - - 97 100", "fen 8/8/8/2K5/8/8/8/R3rk2 w - - 96 100"]
 # With 8,000 nodes: a list of losing captures runs over a page of storage, and a node has no room for its moves.
-FULL_LISTS = ["fen 2R5/1b1K2Q1/5Br1/4r3/1q6/5Q2/6R1/1q2k3 w - - 0 1", MOST_MOVES]
+FULL_LISTS = ["fen 2R5/1b1K2Q1/5Br1/4r3/1q6/5Q2/6R1/1q2k3 w - - 0 1", MOST_MOVES,
+              "fen 8/QRQ2Q1K/7Q/8/2q5/1R5Q/1Q6/B1QBk3 w - - 96 100"]       # and there in check at 100 half-moves
+# A pass where the evaluation has no room any more to note what it changes.
+DEEP_PASS = "fen 3q1Q1B/q6P/2kpR3/3q3P/2p2p2/PQB2p2/q1pn4/KQ3Qr1 w - - 0 1"
 # Many captures and promotions at the root: 81,000 and 80,000 cycles to its first legal move.
 PAWNS = ["fen 1BQ1b3/PPPPPPPP/6K1/8/3n3r/r1n2RNB/pppppppp/1q1R1bNk b - - 0 1",
          "fen 1Q1r1BnK/PPPPPPPP/R1N2rnb/3N3R/8/6k1/pppppppp/1bq1B3 w - - 0 1"]
@@ -46,7 +49,8 @@ def test_it_searches_as_the_model_does(image):
     jobs = [(POSITIONS[:180:6], "200", 0xAA, 0), (POSITIONS[3:180:6], "200", 0x55, CALL),
             (RARE_LINES[::3] + bare_kings(8, 3) + [MOST_MOVES], "1,2,3,60", 0xAA, 0),
             (RARE_LINES[1::3] + bare_kings(8, 4) + [MOST_MOVES], "1,2,3,60", 0xAA, CALL),
-            (NEAR_100, "2000", 0xAA, 0), (FULL_LISTS, "8000", 0xAA, 0), (POSITIONS[5:180:18], "200", 0x00, 0)]
+            ([*NEAR_100, CLOCK_100], "2000", 0xAA, 0), (FULL_LISTS, "8000", 0xAA, 0),
+            ([DEEP_PASS], "15000", 0xAA, 0), (POSITIONS[5:180:18], "200", 0x00, 0)]
     with ThreadPoolExecutor() as pool:
         results = list(pool.map(lambda i: compare(image, *jobs[i][:2], f"test{i}", jobs[i][2],
                                                   call=jobs[i][3]), range(len(jobs))))
@@ -68,6 +72,8 @@ def test_node_and_depth_limits(image):
     for position in [*POSITIONS[:3], "fen 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", "fen 7k/6Q1/6K1/8/8/8/8/8 b - - 0 1"]:
         lines += ["new", f"position {position}"]
         lines += [f"go nodes {n}" for n in (1, 2, 3)] + [f"go nodes 0 depth {n}" for n in (1, 2, 3)]
+    # The count goes up to 0, and with these limits over its second and third byte among the first nodes.
+    lines += ["new", f"position {POSITIONS[0]}"] + [f"go nodes {n} depth 3" for n in (65600, 16777300)]
     core = both(image, lines)
     assert core[18].startswith("move 0000 score 0 nodes 0 depth 0")
     assert core[24].startswith("move 0000 score -30000 nodes 0 depth 0")
