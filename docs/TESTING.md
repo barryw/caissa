@@ -12,7 +12,7 @@
 | `make test-vice` | the example hosts and the simulator beside VICE | needs VICE and the ROMs of the C64 |
 | `make test-san` | the tests in C with the sanitizers of the compiler | 1 minute |
 
-`make` alone lists all targets. What needs a program that you do not have, such as another chess program for a match, is skipped and says so (`python3 -m pytest -rs tests`). The pipeline in `.woodpecker.yml` runs the sim6502 suites, `test-fast`, `coverage`, which has all of `test` in it, and `lint` on every pull request.
+`make` alone lists all targets. What needs a program that you do not have, such as another chess program for a match, is skipped and says so (`python3 -m pytest -rs tests`). The pipeline in `.woodpecker.yml` runs the sim6502 suites, `test-fast`, `coverage`, which has all of `test` in it, and `lint` on every pull request. A tag such as `v1.0.0` runs the same, and then publishes the archives of `make release` as a release on GitHub.
 
 ## What each kind proves
 
