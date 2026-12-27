@@ -3,8 +3,9 @@
 Caïssa is a chess engine for the Commodore 64, written in 6502 assembly.
 
 ```sh
-make            # the image, build/6502/core.bin
-make test       # every test
+make            # lists what there is to make
+make image      # the engine, build/6502/core.bin
+make -j4 test   # every test
 make clean      # removes what the build made
 ```
 

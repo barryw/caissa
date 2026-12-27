@@ -308,7 +308,7 @@ LINE = "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6"
 
 @pytest.fixture(scope="module")
 def core():
-    made = make("core-image", "build/6502/core_sim")
+    made = make("image", "build/6502/core_sim")
     assert made.returncode == 0, made.stdout + made.stderr
     return [BUILD / "core_sim", IMAGE]
 

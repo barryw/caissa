@@ -155,7 +155,7 @@ def shadow(image, *arguments, program="shadow"):
 
 @pytest.fixture(scope="module")
 def image():
-    made = make("core-image", "build/6502/shadow")
+    made = make("image", "build/6502/shadow")
     assert made.returncode == 0, made.stdout + made.stderr
     return BUILD / "core"
 
@@ -226,7 +226,7 @@ def other_tables(image, tmp_path_factory):
         where = tmp_path_factory.mktemp(f"tt{size}")
         for name in ("gen_tables", "tables.s", "constants.inc"):
             shutil.copy2(image.parent / name, where)
-        made = make("core-image", f"build/6502/shadow-tt{size}", f"IMAGE={where}", f"TT_KB={size}", *variables)
+        made = make("image", f"build/6502/shadow-tt{size}", f"IMAGE={where}", f"TT_KB={size}", *variables)
         assert made.returncode == 0, made.stdout + made.stderr
         return f"shadow-tt{size}", where / "core"
     with ThreadPoolExecutor() as pool:
@@ -300,7 +300,7 @@ def test_a_wrong_table_is_noticed(image, tmp_path, table, offset, change, routin
 
 
 def test_a_missing_toolchain_is_an_error(tmp_path):
-    made = make("core-image", "MOS=/nowhere", f"IMAGE={tmp_path}")
+    made = make("image", "MOS=/nowhere", f"IMAGE={tmp_path}")
     assert made.returncode != 0
     assert "needs the llvm-mos toolchain, not found in /nowhere" in made.stderr
 
@@ -361,7 +361,7 @@ def with_faults(image, where, positions, nodes, file, changes, *arguments):
         assert "CODE_LIMIT = 14336;" in link
         link = link.replace("CODE_LIMIT = 14336;", "CODE_LIMIT = 15360;")
         (source / "link.ld").write_text(re.sub(r'ASSERT\(.*"\w+ crosses a page: slower, move it"\)', "", link))
-        made = make("core-image", f"ASM={source}", f"IMAGE={built}")
+        made = make("image", f"ASM={source}", f"IMAGE={built}")
         assert made.returncode == 0, made.stdout + made.stderr
         return shadow(built / "core", *(arguments or (where / "positions" if positions else "games", nodes)))
     with ThreadPoolExecutor(8) as pool:
@@ -593,7 +593,7 @@ def builds(where, image, cases):
         directory.mkdir()
         for name in ("gen_tables", "tables.s", "constants.inc"):
             shutil.copy2(image.parent / name, directory)
-        made = make("core-image", f"IMAGE={directory}", *cases[i])
+        made = make("image", f"IMAGE={directory}", *cases[i])
         assert made.returncode != 0 and not (directory / "core.bin").exists(), cases[i]
         return made.stdout + made.stderr
     with ThreadPoolExecutor(8) as pool:
@@ -648,7 +648,7 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
 def test_without_a_table_its_place_does_not_matter(image, tmp_path):
     for name in ("gen_tables", "tables.s", "constants.inc"):
         shutil.copy2(image.parent / name, tmp_path)
-    made = make("core-image", f"IMAGE={tmp_path}", "TT_KB=0", "TT=0x2100")
+    made = make("image", f"IMAGE={tmp_path}", "TT_KB=0", "TT=0x2100")
     assert made.returncode == 0 and (tmp_path / "core.bin").exists(), made.stdout + made.stderr
 
 

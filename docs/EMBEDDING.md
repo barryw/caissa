@@ -258,7 +258,7 @@ A move takes up to twice the usual time. In those games `usual` was 0.897 of the
 
 ## Building an image for other addresses
 
-    make core-image IMAGE=build/mine BASE=0x0900 TT_KB=2 ZP=0x20 BOOK=1
+    make image IMAGE=build/mine BASE=0x0900 TT_KB=2 ZP=0x20 BOOK=1
 
 makes `core.bin` and `core.sym` in `build/mine`. It needs llvm-mos (`MOS=` is its `bin` directory).
 
@@ -285,8 +285,8 @@ The image counts with room to grow, 22,528 bytes, or 24,576 with the book, and m
 
 There is room for only one of WORK and a table of 4 KB at `$C000`. These work:
 
-    make core-image IMAGE=build/mine BASE=0x3000 TT=0xC000 BOOK=1
-    make core-image IMAGE=build/mine BASE=0x4000 WORK=0x3000 TT=0xC000 BOOK=1
+    make image IMAGE=build/mine BASE=0x3000 TT=0xC000 BOOK=1
+    make image IMAGE=build/mine BASE=0x4000 WORK=0x3000 TT=0xC000 BOOK=1
 
 The second is image `$4000` to `$9FFF`, working memory `$3000` to `$3FFF`, table `$C000` to `$CFFF`, so `$0801` to `$2FFF` is your program's.
 

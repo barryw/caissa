@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares tools/sim/nmos6502.c with VICE, outside `make test`.
 
-    python3 tests/vice_opcodes.py [--x64sc PATH]
+    python3 tests/vice_opcodes.py [--x64sc PATH]      or X64SC=PATH, and MOS=PATH of llvm-mos
 
 One 6502 program tries every allowed undocumented opcode in every addressing mode with
 8 values of A and of the operand, 4 of X, 3 of Y and 8 sets of flags, page crossings
@@ -9,6 +9,7 @@ included. It folds A, X, Y, P, memory and the cycles of each try into three sums
 opcode. The cycles come from a CIA timer, which the simulator gets through its memory
 hooks. The same program runs in both; the sums must agree."""
 import argparse
+import os
 import pathlib
 import re
 import socket
@@ -21,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/match"))
 from vice_colossus import _Monitor      # noqa: E402
 
-MOS = pathlib.Path.home() / "Git/llvm-mos/build/bin"
+MOS = pathlib.Path(os.environ.get("MOS") or pathlib.Path.home() / "Git/llvm-mos/build/bin")
 SIM = ROOT / "tools/sim"
 RESULTS, FINISHED = 0xC000, 0xC3FF
 
@@ -344,7 +345,7 @@ def vice(where, x64sc):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--x64sc", default="/usr/local/bin/x64sc")
+    parser.add_argument("--x64sc", default=os.environ.get("X64SC", "x64sc"))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         where = pathlib.Path(directory)

@@ -116,7 +116,7 @@ def check(text):
 
 @pytest.fixture(scope="module")
 def image():
-    made = make("core-image", "build/6502/core_sim")
+    made = make("image", "build/6502/core_sim")
     assert made.returncode == 0, made.stdout + made.stderr
     return BUILD / "core"
 
@@ -138,7 +138,7 @@ def test_an_image_built_again_for_other_places_is_as_a_new_one(image, tmp_path):
               "BASE=0x4000 WORK=0xC000 TT=0x3000 BOOK=1")
     for n, variables in enumerate(places):
         for where in (tmp_path / "again", tmp_path / str(n)):
-            made = make("core-image", f"IMAGE={where}", *variables.split())
+            made = make("image", f"IMAGE={where}", *variables.split())
             assert made.returncode == 0, made.stdout + made.stderr
         for name in ("core.bin", "core.sym"):
             assert (tmp_path / "again" / name).read_bytes() == (tmp_path / str(n) / name).read_bytes(), variables
@@ -160,7 +160,7 @@ def with_book(image, tmp_path_factory):
     where = tmp_path_factory.mktemp("book")
     for name in ("gen_tables", "tables.s", "constants.inc"):
         shutil.copy2(image.parent / name, where)
-    made = make("core-image", f"IMAGE={where}", "BOOK=1")
+    made = make("image", f"IMAGE={where}", "BOOK=1")
     assert made.returncode == 0, made.stdout + made.stderr
     return where / "core"
 

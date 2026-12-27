@@ -281,7 +281,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--x64sc", default=os.environ.get("X64SC", "x64sc"))
     x64sc = parser.parse_args().x64sc
-    made = make("core-image", "build/6502/core_sim", "build/curve/model", "hosts")
+    made = make("image", "build/6502/core_sim", "build/curve/model", "hosts")
     if made.returncode:
         sys.exit(made.stdout + made.stderr)
     with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor() as pool:

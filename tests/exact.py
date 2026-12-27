@@ -201,7 +201,7 @@ def measure(games, limit):
 
 
 def main():
-    made = make("core-image", "build/6502/core_sim", "build/curve/model")
+    made = make("image", "build/6502/core_sim", "build/curve/model")
     assert made.returncode == 0, made.stdout + made.stderr
     games = from_games(1000)
     if sys.argv[1:] == ["measure"]:
@@ -209,7 +209,7 @@ def main():
             measure(games, limit)
         return
     with_book = FILES / "book"
-    made = make("core-image", f"IMAGE={with_book}", "BOOK=1")
+    made = make("image", f"IMAGE={with_book}", "BOOK=1")
     assert made.returncode == 0, made.stdout + made.stderr
     if test_embed.make_book.pack(test_embed.make_book.build(workers=WORKERS)) != test_embed.BOOK.read_bytes():
         sys.exit("src/book.bin is not what tools/train/make_book.py makes")
@@ -217,7 +217,7 @@ def main():
     # The other tables: every position once each, one of them with the callback.
     sizes = {}
     for size, fill in ((0, 0xAA), (2, 0x55)):
-        made = make("core-image", f"build/6502/core_sim-tt{size}", f"IMAGE={FILES / f'image-tt{size}'}",
+        made = make("image", f"build/6502/core_sim-tt{size}", f"IMAGE={FILES / f'image-tt{size}'}",
                     f"TT_KB={size}")
         assert made.returncode == 0, made.stdout + made.stderr
         sizes[size] = [(part, fill, size) for part in range(PARTS + 3)]

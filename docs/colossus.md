@@ -1,6 +1,6 @@
 # Colossus Chess 4.0
 
-Colossus runs in the simulator `tools/match/fastcolossus.c`, from two memory snapshots of it waiting for input. The matches are played by `tools/match/colossus.py`. Colossus's files are not in the repository, and without them the tests that play it are skipped.
+Colossus runs in a fast simulator, from two memory snapshots of it waiting for input. The matches are played by `tools/match/colossus.py`. Colossus's files are not in the repository, and without them the tests that play it are skipped.
 
 ## Its files
 
@@ -12,6 +12,12 @@ python3 tools/match/dump_colossus_runtime.py --bank cpu --tag ready_cpu --no-boo
 ```
 
 The program is `COLOSSUS 4.0-D` on the disk; for an image that names it otherwise there is `--program`. No two snapshots are the same: clocks, the stack, the line of LOAD in BASIC's input buffer and memory that Colossus never writes differ. In four games from an old and a new snapshot the moves were the same, and a few of them took another time, for its clock stood elsewhere.
+
+## The simulator
+
+`tools/match/fastcolossus.c` adds to `tools/sim/cpu6502.c` what Colossus needs of a C64: ROM and I/O banking by `$01`, the timers of CIA 1 with the interrupt 60 times a second, and the raster. `tools/match/match_fast.py` drives it over a line protocol. `make all` builds it.
+
+**Checked against VICE** on 2026-06-17: stepped from the same snapshot, program counter and registers were the same for at least 6,000 instructions. `1. e4` is answered with `e7e5`, as in VICE. The tool for that, `vice_diff.py`, went after commit `b89fa4a`.
 
 ## Verified Control Bytes
 

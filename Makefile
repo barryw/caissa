@@ -1,22 +1,37 @@
-# Lean C64 core.
+# Caissa, a chess engine in 6502 assembly for the Commodore 64. `make` lists what there is to make; all of it goes to
+# build/. With -j it is quicker.
 #
 # Needed from outside the repository:
-# - Python 3 with python-chess, numpy and pytest (PY=).
-# - llvm-mos, for the 6502 core (MOS= is its bin directory).
-# - To run Colossus, in matches and in the tests that play it:
-#   - build/colossus_extract/runtime/ready.ram.bin and ready_cpu.ram.bin, git-ignored
-#     memory snapshots of Colossus waiting for input. They are made with VICE and the Colossus disk image:
-#         python3 tools/match/dump_colossus_runtime.py --d64 COLOSSUS.D64
-#         python3 tools/match/dump_colossus_runtime.py --bank cpu --tag ready_cpu --no-boot
-#     See docs/colossus.md.
-#   - optional: the C64 character ROM, chargen-901225-01.bin of VICE, looked for in
-#     ~/Git/vice-macos/vice/data/C64/ or at FC_CHARGEN=/path/to/file. It only draws the
-#     pieces: moves and cycle counts were the same without it.
+# - A C compiler, gcc or clang (CC=); the tests in Python call it as cc.
+# - llvm-mos, for the engine (MOS= is its bin directory).
+# - Python 3 with chess, numpy and pytest, for the tests, the matches and training (PY=).
+# - mos-c64-clang of the llvm-mos SDK (CC64=), and VICE: petcat, c1541 and x64sc, for the example hosts.
+# - To run Colossus, in matches and in the tests that play it: two memory snapshots of it, which are not in the
+#   repository. docs/colossus.md says how to make them. Without them its tests are skipped.
+#   Optional: the C64 character ROM, chargen-901225-01.bin of VICE, looked for in ~/Git/vice-macos/vice/data/C64/ or at
+#   FC_CHARGEN=/path/to/file. It only draws the pieces: moves and cycle counts were the same without it.
 # - To run The Final ChessCard: CHESSCARD_ROMS=/path/to/directory with its program ROMs (32 KB files, known by
 #   their SHA-1, see tools/match/chesscard.py). Without it the tests that play it are skipped.
 # - Stockfish, to make openings (tools/match/make_openings.py) and for matches against `stockfish:ELO`;
 #   without it one test is skipped.
 PY ?= python3
+PETCAT ?= petcat
+C1541 ?= c1541
+X64SC ?= x64sc
+CC64 ?= mos-c64-clang
+# What Python keeps for itself would else lie beside the sources.
+export PYTHONPYCACHEPREFIX := $(CURDIR)/build/pycache
+PYTEST := $(PY) -m pytest -q -o cache_dir=$(CURDIR)/build/pytest
+
+# $(call NEED,PROGRAM,what it is)
+NEED = @command -v $(1) >/dev/null || { echo "$(1) is missing: $(2)" >&2; exit 1; }
+
+.DEFAULT_GOAL := help
+.PHONY: help
+help:           ## this list
+	@echo "make TARGET, more in the Makefile and docs/EMBEDDING.md:"
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  %-11s %s\n", $$1, $$2 }' Makefile
+
 FC := build/fastcolossus
 # _DEFAULT_SOURCE: with c99 alone the C library of Linux hides getline and strdup.
 CFLAGS ?= -O2
@@ -38,13 +53,14 @@ C_TESTS := $(B)/test_position $(B)/test_moves $(B)/test_eval \
            $(B)/test_search $(SIZES:%=$(B)/test_search-%)
 
 MOS ?= $(HOME)/Git/llvm-mos/build/bin
+export MOS X64SC
 
 # The 6502 core: core.bin and core.sym in IMAGE, build/6502. BASE, WORK, TT and ZP place it (numbers as
 # 0x2000; the first three begin a page), TT_KB is 0, 2 or 4, and BOOK=1 adds the opening book, src/book.bin,
 # which tools/train/make_book.py makes. Left out, WORK is the first page after the image, with room for the
 # book whether it is there or not, and TT the first after WORK. src/link.ld checks that all of it lies
 # in RAM that is free, and nothing twice.
-#   make core-image build/6502/shadow
+#   make image build/6502/shadow
 #   build/6502/shadow build/6502/core tests/positions.txt 1750
 BASE := 0x2000
 WORK := $(shell printf '0x%04X' $$(($(BASE) + 0x6000)))
@@ -58,8 +74,8 @@ IMAGE := build/6502
 CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK STORAGE_MOVES,--defsym=$(v)=$($(v)))
 CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen book tables)
 
-.PHONY: core-image FORCE
-core-image: $(IMAGE)/core.bin
+.PHONY: image FORCE
+image: $(IMAGE)/core.bin          ## the engine, build/6502/core.bin, and its symbols, core.sym; BASE, TT_KB and others place it
 
 # Changes when a variable does, so that the image is built again. A second later, for make 3.81 of macOS compares
 # whole seconds: what was built in this one would pass for newer.
@@ -102,9 +118,11 @@ $(IMAGE)/core.bin: $(IMAGE)/core.elf
 # The example hosts of examples/ and a disk with them and the core, for the default addresses. Needed: mos-c64-clang
 # of the llvm-mos SDK (CC64=), and petcat and c1541 of VICE. LOAD"EXAMPLE",8 or LOAD"BASIC",8, then RUN.
 # tests/vice_check.py runs both.
-CC64 ?= mos-c64-clang
-.PHONY: hosts
-hosts: $(IMAGE)/hosts.d64
+.PHONY: hosts run
+hosts: $(IMAGE)/hosts.d64       ## the example hosts in C and BASIC with the engine on a disk, build/6502/hosts.d64
+run: hosts      ## the example host in C in VICE
+	$(call NEED,$(X64SC),VICE)
+	$(X64SC) -autostart $(IMAGE)/hosts.d64
 
 # As the KERNAL loads it: the address first, low byte 0.
 $(IMAGE)/core.prg: $(IMAGE)/core.bin
@@ -113,15 +131,18 @@ $(IMAGE)/core.prg: $(IMAGE)/core.bin
 # The linker reads fits.ld too, and says so if program and variables reach the core. The two -l keep the zero page of
 # BASIC and return to it at the end; without them a C64 program of llvm-mos ends in a loop.
 $(IMAGE)/example.prg: examples/example.c $(ASM)/include/caissa_core.h Makefile $(IMAGE)/variables
+	$(call NEED,$(CC64),it is part of the llvm-mos SDK)
 	echo 'ASSERT(__heap_start <= $(BASE), "example.c is too long: it reaches the core")' > $(IMAGE)/fits.ld
 	$(CC64) -Os -Wall -Wextra -mlto-zp=0 -DCAISSA_BASE=$(BASE) -I$(ASM)/include $< $(IMAGE)/fits.ld \
 	    -l:save-basic.o -lexit-custom -o $@
 
 $(IMAGE)/basic.prg: examples/example.bas
-	petcat -w2 -f -o $@ -- $<
+	$(call NEED,$(PETCAT),it is part of VICE)
+	$(PETCAT) -w2 -f -o $@ -- $<
 
 $(IMAGE)/hosts.d64: $(IMAGE)/example.prg $(IMAGE)/basic.prg $(IMAGE)/core.prg
-	c1541 -format "caissa core,64" d64 $@ -write $< example -write $(IMAGE)/basic.prg basic \
+	$(call NEED,$(C1541),it is part of VICE)
+	$(C1541) -format "caissa core,64" d64 $@ -write $< example -write $(IMAGE)/basic.prg basic \
 	    -write $(IMAGE)/core.prg core
 
 # shadow is for an image with TT_KB=4; its table is the model's, so the other sizes have their own.
@@ -150,8 +171,8 @@ $(CORE_SIMS): tools/sim/core_sim.c tools/sim/state.h tools/sim/nmos6502.h tools/
 
 TOOLS := $(FC) build/keycolossus build/chesscard        # what the tests in Python play with
 
-.PHONY: build test test-san c-test c-test-san
-build: $(FC) $(B)/model $(C_TESTS)
+.PHONY: all
+all: image $(B)/model $(SHADOWS) $(CORE_SIMS) $(TOOLS)   ## the engine, its model in C and all simulators
 
 $(FC): tools/match/fastcolossus.c tools/sim/cpu6502.c
 	@mkdir -p build
@@ -206,9 +227,18 @@ size-limits: build/hash_keys.h
 	        | grep -q "error.*$${bad%=*} must be" || { echo "$$bad compiled" >&2; exit 1; }; \
 	done
 
-test: $(TOOLS)
-	@$(MAKE) --no-print-directory -j4 c-test
-	$(PY) -m pytest tests -q
+.PHONY: test test-fast test-san test-vice c-test has-python
+has-python:
+	@$(PY) -c 'import chess, numpy, pytest' || \
+	    { echo "$(PY) does not run, or lacks one of chess, numpy and pytest: PY= is a Python 3 that has them" >&2; exit 1; }
+
+test: has-python all c-test     ## every test; those of programs that are not here are skipped
+	$(PYTEST) tests
+
+# These took 385 of 426 seconds.
+SLOW := core shadow match colossus quirkafleeg leo chessxl
+test-fast: has-python all c-test        ## without the longest: engine against model, matches, real opponents
+	$(PYTEST) tests $(SLOW:%=--ignore=tests/test_%.py)
 
 # Whole searches of the 6502 core, through its jump table, and of the model: 1,200 positions twice, the second
 # time with a callback, then once each with tables of 0 and 2 KB; what a node costs; what is reported after each
@@ -216,24 +246,36 @@ test: $(TOOLS)
 # With 8 processes, or WORKERS of them: about 3 min 25 s with 18 on a Ryzen 3900X.
 # core-speed: how many nodes it reaches in the time of a move.
 .PHONY: test-exact core-speed
-test-exact: $(TOOLS)
+test-exact: has-python all      ## thousands of whole searches, engine and model side by side; minutes
 	$(PY) tests/exact.py
-core-speed: $(TOOLS)
+core-speed: has-python all      ## how many positions the engine searches in the time of a move
 	$(PY) tests/exact.py measure
 
-c-test: build $(C_TESTS:$(B)/%=run-%) size-limits
+test-vice: has-python hosts     ## the example hosts and the simulator beside VICE, which needs the ROMs of the C64
+	$(call NEED,$(X64SC),VICE)
+	NM=$(MOS)/llvm-nm $(PY) tests/vice_check.py
+	$(PY) tests/vice_opcodes.py
 
-test-san:
-	@$(MAKE) --no-print-directory -j4 c-test-san
+c-test: $(C_TESTS:$(B)/%=run-%) size-limits
 
-c-test-san: $(C_TESTS:$(B)/%=run-san_%)
+test-san: $(C_TESTS:$(B)/%=run-san_%)   ## the tests in C with the sanitizers of the compiler
 
 run-%: $(B)/%
 	@$<
 
-# By name, never a pattern or a directory: matches, training data and images made with IMAGE= are in build/ too.
+.PHONY: lint match
+lint:           ## is every file in its place, and every output in build/?
+	@MAKE=$(MAKE) tools/lint.sh
+
+HOW_TO_MATCH := ARGS="asm:build/6502/core:14000000 colossus --openings tools/match/openings/openings_asm.txt --count 4 --out build/NAME"
+match: has-python all   ## a match, ARGS="SIDE SIDE --openings FILE --count N --out DIR"; sides: tools/match/engines.py
+	@test -n '$(ARGS)' || { echo 'make match $(HOW_TO_MATCH)' >&2; exit 1; }
+	$(PY) tools/match/run_match.py $(ARGS)
+
+# By name, never a pattern, and no directory but the caches of Python: matches, training data and images made with IMAGE= are in build/ too.
 .PHONY: clean
-clean:
+clean:          ## removes what the build made, by name: matches and data in build/ stay
+	rm -rf build/pycache build/pytest
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) build/6502/search_for_shadow.c $(addprefix $(IMAGE)/,variables \

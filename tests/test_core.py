@@ -32,7 +32,7 @@ def agrees(result, lines):
 
 @pytest.fixture(scope="module")
 def image():
-    made = make("core-image", "build/6502/core_sim", MODEL.relative_to(ROOT))
+    made = make("image", "build/6502/core_sim", MODEL.relative_to(ROOT))
     assert made.returncode == 0, made.stdout + made.stderr
     return BUILD / "core"
 
@@ -101,7 +101,7 @@ def test_it_plays_the_same_wherever_it_is(image, whole_game, tmp_path):
         name, zp = job
         variables, work, table = PLACES[name]
         where = tmp_path / f"{name}{zp}"
-        made = make("core-image", f"IMAGE={where}", f"ZP={zp}", *variables.split())
+        made = make("image", f"IMAGE={where}", f"ZP={zp}", *variables.split())
         assert made.returncode == 0, made.stdout + made.stderr
         assert (where / "core.bin").read_bytes()[0x27:0x2D] == bytes([0, work >> 8, 0, table >> 8, 16, zp])
         core = both(where / "core", whole_game)
@@ -121,7 +121,7 @@ def test_the_host_interface(image, tmp_path):
     with a book that is not asked for, and with one that is asked in vain."""
     def run(name, variables, environment):
         where = tmp_path / name
-        made = make("core-image", f"IMAGE={where}", *variables)
+        made = make("image", f"IMAGE={where}", *variables)
         assert made.returncode == 0, made.stdout + made.stderr
         return subprocess.run([BUILD / "core_sim", where / "core", "--host"], env=environment,
                               capture_output=True, text=True)
@@ -204,7 +204,7 @@ def test_a_stop_before_a_legal_move_is_known(image, position):
 
 @pytest.mark.parametrize("name, variables", [("tt0", ("TT_KB=0",)), ("tt2", ("TT_KB=2",)), ("small", ("STORAGE_MOVES=330",))])
 def test_other_sizes(tmp_path, name, variables):
-    made = make("core-image", f"build/6502/core_sim-{name}", f"IMAGE={tmp_path}", *variables)
+    made = make("image", f"build/6502/core_sim-{name}", f"IMAGE={tmp_path}", *variables)
     assert made.returncode == 0, made.stdout + made.stderr
     lines = [MATE_AT_100, *POSITIONS[1:200:20], *RARE_LINES[40:50]]
     agrees(compare(tmp_path / "core", lines, "100", name, 0xAA, f"core_sim-{name}"), len(lines))

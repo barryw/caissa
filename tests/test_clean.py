@@ -21,10 +21,9 @@ def test_clean_removes_what_the_build_made_and_nothing_else(tmp_path):
         assert made.returncode == 0, made.stdout + made.stderr
 
     source = files()
-    make()
+    make("image")
     assert "build/6502/core.bin" in files()
-    make("-j4", "build", "build/keycolossus", "build/chesscard", "build/6502/shadow", "build/6502/core_sim",
-         "build/6502/core.prg")
+    make("-j4", "all", "build/6502/core.prg", *(f"build/curve/test_{name}" for name in ("eval", "moves")))
     assert {name for name in files() - source if not name.startswith("build/")} == set()
     (tree / "build/curve/san_test_eval").touch()     # to link it takes sanitizers that not every clang has
     others = {"build/colossus_extract/runtime/ready.ram.bin", "build/match/games.pgn", "build/6502/notes.txt",
