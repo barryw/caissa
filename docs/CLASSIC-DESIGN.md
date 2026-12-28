@@ -47,6 +47,8 @@ Classic is expected to begin 100 Elo or more behind the Caïssa of today. This i
 
 **The Mephisto MM V comes first**, by the user's decision: there is no ROM of the Nigel Short that its owners have released, and the MM V is by the same author, with the same class of processor at the same 4.9152 MHz and 8 KB of RAM. What follows holds for it, too, with its own ROM and memory map; it takes the place of the Nigel Short in stage 5 as well if there is still no ROM by then.
 
+It is there: `tools/match/mm5.c` and `mm5.py`, the engines `mm5:tournament` and `mm5:SECONDS`, its ROM in the directory `MM5_ROM`. In ten games, four of them at 40 moves in 2 hours, everything that its display showed was the same as in MAME, at most 6 cycles apart (`tools/match/mame_mm5.py`). Its library of openings is off. It has no switch for thinking on the opponent's time, but in the simulator it gets no such time, only that of the moves on its board, about 2 seconds a move.
+
 First, because it says how far there is to go, and because it needs nothing of Classic.
 
 - Its hardware is small: a 65C02 at 4.9152 MHz, 8 KB of RAM, 64 KB of ROM, a text display, 64 squares to press, 8 keys, a timer interrupt every 8,192 cycles. MAME has it as `nshort` (`src/mame/hegenerglaser/milano.cpp`), marked as working.
