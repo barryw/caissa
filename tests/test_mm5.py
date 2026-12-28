@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import os
+import random
 import subprocess
 from pathlib import Path
 
+import chess
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 ROM_SHA1 = "77cd6f8eeb03c713249db140d2541e3264328048"       # v5.1
+HZ = 4_915_200
 
 
 @pytest.fixture(scope="module")
@@ -31,7 +34,7 @@ def rom():
 
 
 def tell(built, rom, *lines):
-    return subprocess.run([str(built), str(rom)], input="\n".join(lines) + "\n", timeout=60, capture_output=True, text=True)
+    return subprocess.run([str(built), str(rom)], input="\n".join(lines) + "\n", timeout=30, capture_output=True, text=True)
 
 
 def test_no_rom(built, tmp_path):
@@ -42,3 +45,133 @@ def test_no_rom(built, tmp_path):
 def test_starts(built, rom):
     done = tell(built, rom, "new", "display")
     assert (done.returncode, done.stdout.splitlines()) == (0, ["ok", "display PLAY"]), done.stderr
+
+
+def answers(built, rom, *lines):
+    done = tell(built, rom, *lines)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.splitlines()
+
+
+def test_answers(built, rom):
+    said = answers(built, rom, "new", "level 1", "move e2e4", "go")
+    assert said[:3] == ["ok", "ok LE 1", "ok"]
+    word, uci, cycles, count = said[3].split()
+    board = chess.Board()
+    board.push_uci("e2e4")
+    assert (word, cycles) == ("bestmove", "cycles") and chess.Move.from_uci(uci) in board.legal_moves
+    assert 1 < int(count) / HZ < 60         # it has no book: that would answer at once
+
+
+def test_the_tournament_level(built, rom):
+    assert answers(built, rom, "new", "level tournament")[-1] == "ok LE 6"
+
+
+def test_it_goes_on(built, rom):
+    """Several moves of a game, with the machine as Black and as White."""
+    for ours in (["e2e4", "d2d4", "g1f3"], []):
+        board, lines = chess.Board(), ["new", "level 1"]
+        for i in range(3):
+            if ours:
+                lines.append(f"move {ours[i]}")
+                board.push_uci(ours[i])
+            lines.append("go")
+            said = answers(built, rom, *lines)[-1].split()
+            assert said[0] == "bestmove" and board.is_legal(chess.Move.from_uci(said[1])), (lines, said)
+            board.push_uci(said[1])
+            if not ours:
+                reply = min(m.uci() for m in board.legal_moves)
+                lines.append(f"move {reply}")
+                board.push_uci(reply)
+
+
+# Moves of both sides, and then a legal one that shows that the machine has the position.
+@pytest.mark.parametrize("line", [
+    "e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f8e7 f1e1 e8g8 a2a3 f8e8",         # both castle short
+    "d2d4 d7d5 b1c3 b8c6 c1f4 c8f5 d1d2 d8d7 e1c1 e8c8 d1e1 d8e8",         # and long
+    "e2e4 a7a6 e4e5 d7d5 e5d6 b7b5 d6c7 b5b4 a2a3",                       # en passant
+    "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6 b7a8n h6h5 a8b6 c7b6",         # promotion to a knight, which then moves so
+    "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6 b7a8q h6h5 a8b8 d8b8",
+])
+def test_special_moves(built, rom, line):
+    board = chess.Board()
+    for uci in line.split():
+        board.push_uci(uci)
+    said = answers(built, rom, "new", "level 1", *(f"move {uci}" for uci in line.split()), "go")
+    assert set(said[2:-1]) == {"ok"}
+    assert board.is_legal(chess.Move.from_uci(said[-1].split()[1])), said
+
+
+def test_refuses(built, rom):
+    said = answers(built, rom, "new", "level 1", "move e2e5", "move e2e4", "go")
+    assert said[2:4] == ["refused", "ok"] and said[4].startswith("bestmove ")
+    line = "a2a3 b7b5 a3a4 b5b4 a4a5 b4b3 a5a6 b3c2 h2h3".split()
+    said = answers(built, rom, "new", "level 1", *(f"move {uci}" for uci in line), "go", "move a1a8", "move e1f1",
+                   "move e1d1", "go")
+    assert said[-4:-1] == ["refused", "refused", "ok"] and said[-1].startswith("bestmove ")
+
+
+def test_ends(built, rom):
+    lines = ["new", "level 1", *(f"move {uci}" for uci in "f2f3 e7e5 g2g4 d8h4".split()), "go"]
+    assert answers(built, rom, *lines)[-1].startswith("over mate ")
+
+
+SHUFFLE = "g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1 f6g8"
+STALEMATE = "e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6 c8e6"
+
+
+@pytest.mark.parametrize("line", [SHUFFLE, STALEMATE])
+def test_draws(built, rom, line):
+    said = answers(built, rom, "new", "level 1", *(f"move {uci}" for uci in line.split()), "go")
+    assert said[-1].startswith("over draw ")
+
+
+def test_it_promotes(built, rom):
+    """It takes on d1 and says into what; the time in which it is asked does not count, so it can go on."""
+    line = "a2a3 b7b5 a3a4 b5b4 a4a5 b4b3 a5a6 b3c2 h2h3"
+    said = answers(built, rom, "new", "level 1", *(f"move {uci}" for uci in line.split()), "go", "move e1d1", "go")
+    assert said[-3].startswith("bestmove c2d1q ") and said[-2] == "ok" and said[-1].startswith("bestmove ")
+
+
+def test_it_mates_by_a_promotion(built, rom):
+    """Then it has no more to tell of its move."""
+    line = ("c2c3 b7b6 b2b3 b8a6 f2f4 h7h6 c1a3 d7d5 a3d6 d8d6 g2g4 c8g4 d2d4 d6f4 d1d3 f4c1 d3d1 c1b2 e2e4 g4d1 "
+            "e1d1 b2a1 f1c4 a1b1 d1e2 d5c4 g1h3 b1e4 e2f1 e4h1 f1e2 h1e4 e2f2 e4h4 f2f3 h4h3 f3e2 h3c3 a2a4 c4b3 "
+            "e2f2 c3d4 f2e2 b3b2 e2e1 d4e3 e1f1 e3f3 f1e1")
+    assert "bestmove b2b1q " in answers(built, rom, "new", "level 1", *(f"move {uci}" for uci in line.split()), "go")[-1]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_whole_games(built, rom, seed):
+    """Against moves by chance, those first that are special: every answer is legal, none of ours is refused."""
+    draw, board = random.Random(seed), chess.Board()
+    with subprocess.Popen([str(built), str(rom)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1) as engine:
+        def ask(line):
+            engine.stdin.write(line + "\n")
+            return engine.stdout.readline().split()
+
+        assert ask("new") == ["ok"] and ask("level 1") == ["ok", "LE", "1"]
+        while True:
+            moves = list(board.legal_moves)
+            special = [m for m in moves if m.promotion or board.is_capture(m) or board.is_castling(m)]
+            move = draw.choice(special or moves)
+            assert ask(f"move {move.uci()}") == ["ok"], board.fen()
+            board.push(move)
+            if board.is_game_over():
+                break
+            said = ask("go")
+            if said[0] == "over":
+                assert said[1] == "draw" and board.can_claim_draw()
+                break
+            assert said[0] == "bestmove" and board.is_legal(chess.Move.from_uci(said[1])), (board.fen(), said)
+            board.push_uci(said[1])
+            if board.is_game_over():
+                break
+        engine.stdin.close()
+    assert engine.returncode == 0
+
+
+@pytest.mark.parametrize("line", ["", "level 0", "level 7", "move", "move e2", "move i2i4", "go now", "nonsense", "move e2e4\nlevel 1"])
+def test_a_line_that_means_nothing(built, rom, line):
+    done = tell(built, rom, "new", line)
+    assert (done.returncode, done.stderr.count("\n")) == (1, 1)
