@@ -268,6 +268,28 @@ $(IMAGE)/chess-alone.prg: examples/chess/chess.c $(ASM)/include/caissa_core.h Ma
 $(IMAGE)/chess.prg: $(IMAGE)/chess-alone.prg $(IMAGE)/core.bin
 	{ cat $<; head -c $$(($(BASE) - 0x0801 + 2 - $$(wc -c < $<))) /dev/zero; cat $(IMAGE)/core.bin; } > $@.tmp && mv $@.tmp $@
 
+# The tournament program with its own image of the engine: with the book, BASIC switched out, and a zero page that leaves the
+# compiler's alone. examples/tournament/tournament.c has the map of the memory.
+.PHONY: tournament
+TOURNAMENT := build/tournament
+# The tests take caissa.prg, for which no VICE is needed.
+TOURNAMENT_FILE := caissa.d64
+tournament:     ## a game by hand with clocks and main lines to watch, build/tournament/caissa.d64; docs/TOURNAMENT.md
+	$(MAKE) $(TOURNAMENT)/$(TOURNAMENT_FILE) IMAGE=$(TOURNAMENT) BOOK=1 ROMS=0 BASE=0x4400 WORK=0xAC00 TT=0xBC00 TT_KB=4 ZP=0x22
+$(TOURNAMENT)/places.h: examples/tournament/places.sh $(TOURNAMENT)/core.bin
+	sh $< $(TOURNAMENT)/core.sym > $@.tmp && mv $@.tmp $@
+$(TOURNAMENT)/alone.prg: examples/tournament/tournament.c examples/tournament/line.h $(TOURNAMENT)/places.h $(ASM)/include/caissa_core.h Makefile
+	$(call NEED,$(CC64),it is part of the llvm-mos SDK)
+	echo 'ASSERT(__heap_start <= $(BASE), "tournament.c is too long: it reaches the engine")' '__stack = 0x0800;' > $(TOURNAMENT)/fits.ld
+# For size. No function of it runs twice at a time, though the hook runs in the middle of a command.
+	$(CC64) -Oz -Wall -Wextra -mlto-zp=0 -fnonreentrant -fno-inline-functions -Wl,-mllvm,-enable-machine-outliner=always \
+	    -DCAISSA_BASE=$(BASE) -I$(ASM)/include -I$(TOURNAMENT) $< $(TOURNAMENT)/fits.ld -o $@
+$(TOURNAMENT)/caissa.prg: $(TOURNAMENT)/alone.prg $(TOURNAMENT)/core.bin
+	{ cat $<; head -c $$(($(BASE) - 0x0801 + 2 - $$(wc -c < $<))) /dev/zero; cat $(TOURNAMENT)/core.bin; } > $@.tmp && mv $@.tmp $@
+$(TOURNAMENT)/caissa.d64: $(TOURNAMENT)/caissa.prg
+	$(call NEED,$(C1541),it is part of VICE)
+	$(C1541) -format "caissa,64" d64 $@ -write $< caissa
+
 # What a release has, in build/release, as .tar.gz and .zip: see tools/release.py. The same bytes wherever the same tools make it.
 # The engine with the book is built beside; with it the table has no room under the BASIC ROM and lies at $$C000.
 RELEASE := build/release
@@ -465,6 +487,8 @@ clean:          ## removes what the build made, by name: matches and data in bui
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i
 	rm -f $(foreach model,pal ntsc,$(PICTURES:%=build/chess/%-$(model).png))
+	rm -f $(patsubst $(IMAGE)/%,$(TOURNAMENT)/%,$(CORE_OBJECTS)) $(addprefix $(TOURNAMENT)/,variables gen_tables tables.s constants.inc core.elf \
+	    core.bin core.sym places.h fits.ld alone.prg alone.prg.elf caissa.prg caissa.d64)
 	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) build/6502/search_for_shadow.c $(addprefix $(IMAGE)/,variables \
 	    gen_tables tables.s constants.inc core.elf core.bin core.sym core.prg caissa.rel place.o place.bin fits.ld example.prg example.prg.elf \
 	    fits-chess.ld chess-alone.prg chess-alone.prg.elf chess.prg \
