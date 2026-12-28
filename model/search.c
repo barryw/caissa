@@ -193,6 +193,7 @@ void search_clear(void)
 #endif
     memset(refuted, 0, sizeof refuted);
     search_bit = 0;
+    eval_clear();
 }
 
 /* ---- search state ---- */
