@@ -67,7 +67,7 @@ The project is mine. I decided what to build, how good it had to be, which engin
 
 I'd also challenge anybody to call it slop. The source is here, the tests run nearly every instruction of the engine, and the [results](docs/RESULTS.md) say under which conditions each match was played, also where they don't flatter it. Read it, run it, play it.
 
-I have mad respect for the developers who still write code for these old machines by hand. Quirkafleeg is hand-written, and it gave Caïssa one of its hardest fights. I'm absolutely proud to have a 6502 chess engine this strong in 2026.
+I have mad respect for the developers who still write code for these old machines by hand. Quirkafleeg, whose author also had help from Claude, gave Caïssa one of its hardest fights. I'm absolutely proud to have a 6502 chess engine this strong in 2026.
 
 If you find a position that trips Caïssa up, I'd love to see it.
 
