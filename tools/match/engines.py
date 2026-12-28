@@ -2,7 +2,7 @@
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting |
 model:BINARY:NODES[:option=value,...] |
-asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]] | stockfish:ELO[:SECONDS+INCREMENT] |
+asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]][:hz:RATE] | stockfish:ELO[:SECONDS+INCREMENT] |
 stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament |
 leo:15 | leo:tournament | chesscard:SECONDS[:BROM[:credit]] |
 chessxl:SECONDS[:reu], a level by the seconds that it names | caissa52:30
@@ -29,7 +29,7 @@ from chessxl import REU_PRG as CHESSXL_REU_PRG
 from chessxl import ChessXLGame, ChessXLReuGame
 from chessxl import require_files as require_chessxl
 from chessxl import require_reu_files as require_chessxl_reu
-from clock import Clock
+from clock import CPU_HZ, Clock
 from colossus import KEYCOLOSSUS, ColossusGame, ColossusStall, require_files
 from leo import LEVELS as LEO_LEVELS
 from leo import PRG as LEO_PRG
@@ -63,6 +63,7 @@ class Engine:
 
     void_errors: tuple[type[Exception], ...] = ()  # voids the game, no loss
     unit = "nodes"
+    hz = CPU_HZ         # cycles a second, if they are its unit
     timeout = MOVE_TIMEOUT
     max_plies = MAX_PLIES
     binary: str | Path | None = None    # the file that plays, if it is one
@@ -280,15 +281,20 @@ class AsmEngine(ModelEngine):
     With SHARE a move takes SHARE * CYCLES as a rule, less when nothing changes and up to twice
     that in trouble: says_stop in core_sim.c. SHARE is to be set so that the mean is CYCLES.
 
+    CYCLES are its own: with HZ it has a processor of so many a second and not that of a PAL C64. The interrupts and
+    the clock keep the time of the wall. What a real machine loses on its slower bus is not in it.
+
     With a clock too, e.g. 40/7200+20/3600, see clock.py, it is less when time is short, so that no move can
     overstep. If one did, that is a loss on time."""
 
     unit = "cycles"
 
-    def __init__(self, image: str, cycles: int, share: float | None = None, rules: str | None = None) -> None:
+    def __init__(self, image: str, cycles: int, share: float | None = None, rules: str | None = None,
+                 hz: int = CPU_HZ) -> None:
         if share is not None and not share > 0:
             raise ValueError(f"no share of the time: {share}")
-        super().__init__(str(Path(image).with_name("core_sim")), 0, {})
+        super().__init__(str(Path(image).with_name("core_sim")), 0, {} if hz == CPU_HZ else {"hz": str(hz)})
+        self.hz = hz
         self.command = [self.binary, image]
         self.runner = self.binary
         self.binary = image + ".bin"
@@ -299,6 +305,8 @@ class AsmEngine(ModelEngine):
             Clock(rules, 0)                     # a bad one stops the match before play
             self.wanted = round(cycles * share)
             self.settings = f"clock {rules}, usual time {self.wanted} cycles"
+        if hz != CPU_HZ:
+            self.settings += f"{', ' if self.settings else ''}{hz} cycles a second"
 
     def new_game(self, opening, fen=None):
         super().new_game(opening, fen)
@@ -309,7 +317,7 @@ class AsmEngine(ModelEngine):
         if self.rules is None:
             return super()._search()
         if self.clock is None:                  # the side to move is ours, with as many moves in the opening
-            self.clock = Clock(self.rules, len(self.board.move_stack) // 2)
+            self.clock = Clock(self.rules, len(self.board.move_stack) // 2, self.hz)
         usual = self.clock.usual(self.wanted)
         self.limit = f"uneven {usual}"
         move, cost = super()._search()
@@ -411,10 +419,12 @@ def make_engine(spec: str) -> Engine:
         pairs = options[0].split(",") if options else []
         return ModelEngine(binary, int(nodes), dict(p.split("=", 1) for p in pairs))
     if kind == "asm":
+        rest, faster, hz = rest.partition(":hz:")
         even, uneven, share = rest.partition(":uneven:")
         share, clock, rules = share.partition(":clock:")
         image, cycles = even.rsplit(":", 1)
-        return AsmEngine(image, int(cycles), float(share) if uneven else None, rules if clock else None)
+        return AsmEngine(image, int(cycles), float(share) if uneven else None, rules if clock else None,
+                         int(hz) if faster else CPU_HZ)
     if kind == "stockfish":
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)

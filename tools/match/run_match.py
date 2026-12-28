@@ -9,8 +9,8 @@ result.json into DIR, which must not hold any yet. A crash (timeouts included) o
 illegal move by either side is scored as a loss but makes the run invalid as
 evidence, and so does a loss on time of a side that the host gives a clock (":clock:" in its spec), as
 that clock is to make one impossible. A program that keeps its own clock has just lost. If both sides count
-cycles and A used more than B over the match, the run is not at equal time. Exits 2 if the run is
-void, invalid or not at equal time. On an unexpected error it still writes the results so far, marked
+cycles and A used more time than B over the match, each at the rate of its own processor, the run is
+not at equal time. Exits 2 if the run is void, invalid or not at equal time. On an unexpected error it still writes the results so far, marked
 void, and then fails.
 
 A game ends as won when a side has been 500 centipawns of material ahead for 10 half-moves. With
@@ -124,6 +124,8 @@ def play_game(white, black, opening: list[str], fen: str | None = None,
             else:
                 streak = 0
             colour = board.turn
+            # The time that passed, in the cycles of the side that may have thought in it.
+            cost = cost * sides[colour].hz // sides[not colour].hz
             if game_end(board, streak, max_plies):
                 call(colour, "end", move.uci())
             else:
@@ -241,7 +243,8 @@ def summary(r: dict) -> str:
                          + ("the clock of the host is to make that impossible." if ":clock:" in r[side] else
                             "by its own clock, so each is counted as its loss."))
     if r["equal_time"] is False:
-        lines.append(f"NOT AT EQUAL TIME: {r['a_cost']['total']} cycles against {r['b_cost']['total']}; "
+        lines.append(f"NOT AT EQUAL TIME: {r['a_cost']['total']} cycles at {r['a_hz']} a second against "
+                     f"{r['b_cost']['total']} at {r['b_hz']}; "
                      "this result is not evidence. Lower the limit of A.")
     short = {k: v for k, v in r.items() if k not in ("games", "openings_used")}
     short["beyond"] = {k: len(v) for k, v in r["beyond"].items()}
@@ -273,13 +276,14 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
     for name in ("games.pgn", "result.json"):
         if (out / name).exists():
             raise FileExistsError(f"{out / name} exists; choose another --out")
-    hashes, runners, units, predicts = [], [], [], []   # taken before play: a rebuild may replace a file
+    hashes, runners, units, rates, predicts = [], [], [], [], []   # taken before play: a rebuild may replace a file
     for spec in (a, b):
         engine = make(spec)     # bad spec or failed build: stop before playing
         engine.close()
         hashes.append(_sha256(engine.binary))
         runners.append(_sha256(engine.runner))
         units.append(engine.unit)
+        rates.append(engine.hz)
         predicts.append(engine.predicts)
     if any(predicts) and units != ["cycles"] * 2:
         raise ValueError("prediction needs an opponent that counts cycles")
@@ -414,7 +418,8 @@ def run_match(a: str, b: str, openings: list[list[str]], offset: int, count: int
         "forfeits": forfeits,
         "end_reasons": dict(Counter(g.get("forfeit", g["reason"]) for g in games)),
         "a_cost": _cost(a_costs), "b_cost": _cost(b_costs),
-        "equal_time": sum(a_costs) <= sum(b_costs) if units == ["cycles"] * 2 else None,
+        "a_hz": rates[0], "b_hz": rates[1],
+        "equal_time": sum(a_costs) * rates[1] <= sum(b_costs) * rates[0] if units == ["cycles"] * 2 else None,
         "seconds": round(time.time() - started, 1), "games": games, "beyond": beyond,
     }
     try:

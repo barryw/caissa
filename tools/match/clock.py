@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """A tournament clock for a side that has none of its own, and what both sides had left on it.
 
-    clock.py RESULT.json RULES      e.g. 40/7200+20/3600: 40 moves in 7,200 s of a PAL C64, then 20 in 3,600 s
-                                    again and again
+    clock.py RESULT.json RULES      e.g. 40/7200+20/3600: 40 moves in 7,200 s, then 20 in 3,600 s again and again
+
+Costs are cycles of a PAL C64, or of the rate that the spec of a side has.
 
 New time is added at each control, and what is left is kept. The moves of the opening count and take no time.
 """
@@ -13,7 +14,13 @@ import re
 import sys
 from pathlib import Path
 
-CPU_HZ = 985_248
+CPU_HZ = 985_248        # PAL
+
+
+def rate(spec: str) -> int:
+    """The cycles a second of the side with this spec."""
+    found = re.search(r":hz:(\d+)$", spec)
+    return int(found[1]) if found else CPU_HZ
 
 
 class OverTime(Exception):
@@ -21,14 +28,15 @@ class OverTime(Exception):
 
 
 class Clock:
-    """The clock of one side, in cycles."""
+    """The clock of one side, in its own cycles, hz of them a second."""
 
-    def __init__(self, rules: str, played: int) -> None:
+    def __init__(self, rules: str, played: int, hz: int = CPU_HZ) -> None:
         if not re.fullmatch(r"[1-9]\d*/[1-9]\d*(\+[1-9]\d*/[1-9]\d*)?", rules):
             raise ValueError(f"no clock: {rules!r}, but e.g. 40/7200+20/3600")
         periods = [tuple(map(int, part.split("/"))) for part in rules.split("+")]
         self.first, self.then = periods[0], periods[-1]
-        self.to_go, self.left = self.first[0], self.first[1] * CPU_HZ
+        self.hz = hz
+        self.to_go, self.left = self.first[0], self.first[1] * hz
         self.at_controls: list[int] = []        # what was left at each, before the new time
         self.played = 0
         for _ in range(played):
@@ -41,7 +49,7 @@ class Clock:
         if self.to_go:
             return False
         self.to_go = self.then[0]
-        self.left += self.then[1] * CPU_HZ
+        self.left += self.then[1] * self.hz
         return True
 
     def usual(self, wanted: int) -> int:
@@ -71,11 +79,12 @@ def report(result: dict, openings: list[list[str]], rules: str) -> dict:
     match scored as a loss on time was not made, so its cost is not in the result: the forfeit tells of it."""
     said = {}
     for side in "ab":
+        hz = rate(result.get(side, ""))
         least, controls, over = [], 0, []
         for game in result["games"]:
             white = game["a_white"] == (side == "a")
             opening = len(openings[game["opening"]])
-            clock = Clock(rules, (opening + 1) // 2 if white else opening // 2)
+            clock = Clock(rules, (opening + 1) // 2 if white else opening // 2, hz)
             late = game.get("forfeit") == "time" and game["forfeit_by"] == side
             try:
                 for cost in game["white_costs" if white else "black_costs"]:
@@ -86,7 +95,7 @@ def report(result: dict, openings: list[list[str]], rules: str) -> dict:
                 over.append((game["opening"], "white" if white else "black"))
             least += clock.at_controls
             controls += len(clock.at_controls)
-        said[side] = {"controls": controls, "least": round(min(least) / CPU_HZ, 1) if least else None,
+        said[side] = {"controls": controls, "least": round(min(least) / hz, 1) if least else None,
                       "oversteps": len(over), "games_over": over}
     return said
 

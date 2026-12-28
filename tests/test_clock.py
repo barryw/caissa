@@ -13,7 +13,8 @@ import engines  # noqa: E402
 import run_match as runner  # noqa: E402
 from clock import CPU_HZ, Clock, OverTime  # noqa: E402
 from run_match import no_evidence, play_game, run_match, summary  # noqa: E402
-from test_match import IMAGE, Random, core, play  # noqa: E402,F401
+from test_match import IMAGE, IRQ, JIFFY, Random, core, numbers, play  # noqa: E402,F401
+from test_match import ask as match_ask  # noqa: E402
 
 RULES = "40/7200+20/3600"
 HOURS = 3600 * CPU_HZ
@@ -213,3 +214,83 @@ def test_the_report_of_a_match(tmp_path):
     assert said["a"]["least"] == pytest.approx(7200 - 38 * 144, abs=1) and said["a"]["games_over"] == []
     assert said["b"]["oversteps"] == 1 and said["b"]["games_over"] == [(0, "black")]
     assert json.dumps(said)
+
+
+# ---- a faster processor ----
+
+FAST = 5 * CPU_HZ + 1           # no whole number of cycles to the jiffy
+
+
+def test_a_clock_at_another_rate_has_the_same_seconds():
+    c = Clock(RULES, 39, FAST)
+    assert c.left == 7200 * FAST
+    c.charge(7200 * FAST)
+    assert c.left == 3600 * FAST and c.at_controls == [0]
+    with pytest.raises(OverTime):
+        c.charge(3600 * FAST + 1)
+
+
+def test_the_report_has_the_rate_of_each_side():
+    cost = [7200 * CPU_HZ // 40] * 40
+    game = {"opening": 0, "a_white": True, "white_costs": cost, "black_costs": cost}
+    said = clock.report({"a": f"asm:x:1:hz:{2 * CPU_HZ}", "b": "leo:tournament", "games": [game]}, [[]], RULES)
+    assert said["a"]["least"] == 3600 and said["b"]["least"] == 0
+
+
+def test_the_spec_with_a_rate(monkeypatch):
+    engine, sent = asm(monkeypatch, f"asm:x/core:900000000:uneven:0.9:clock:{RULES}:hz:{FAST}", lambda usual: usual)
+    engine.new_game([])
+    engine.go()
+    usual = min(810_000_000, 7200 * FAST // 41)
+    assert f"option hz {FAST}" in sent and sent[-1] == f"go uneven {usual}"
+    assert engine.clock.left == 7200 * FAST - usual and f"{FAST} cycles a second" in engine.settings
+    plain, _ = asm(monkeypatch, "asm:x/core:14000000", None)
+    assert plain.hz == CPU_HZ and not plain.options and not plain.settings
+    with pytest.raises(ValueError):
+        engines.make_engine("asm:x/core:14000000:hz:")
+
+
+def test_equal_time_is_by_the_clock_on_the_wall(tmp_path):
+    """And a side is told of the other's time in its own cycles."""
+    told = []
+
+    class Side(Random):
+        unit = "cycles"
+
+        def __init__(self, hz, cost):
+            super().__init__()
+            self.hz, self.cost = hz, cost
+
+        def go(self):
+            return super().go()[0], self.cost
+
+        def push(self, uci, cost=0):
+            told.append((self.hz, cost))
+            super().push(uci)
+
+    for n, cost in enumerate((50, 51)):
+        result = run_match("a", "b", [[]], 0, 1, workers=1, out=tmp_path / str(n),
+                           make={"a": Side(5000, cost), "b": Side(1000, 10)}.__getitem__)
+        a, b = result["a_cost"], result["b_cost"]
+        assert result["equal_time"] is (a["total"] * 1000 <= b["total"] * 5000)
+        assert (result["a_hz"], result["b_hz"]) == (5000, 1000)
+        assert ("NOT AT EQUAL TIME" in summary(result)) == (result["equal_time"] is False)
+    assert a["moves"] == b["moves"] and result["equal_time"] is False
+    assert set(told) == {(5000, 50), (1000, 10)}
+
+
+def test_the_interrupts_keep_their_time_on_a_faster_core(core):      # noqa: F811
+    """As many cycles for the same search but for the interrupts, which come after five times as many."""
+    ask = ["new", "position startpos", "go cycles 14000000 nodes 300"]
+    slow, fast = (numbers(match_ask(core, lines)[0]) for lines in (ask, [f"option hz {FAST}", *ask]))
+    assert slow["nodes"] == fast["nodes"] == 300
+    assert slow["cycles"] - slow["interrupts"] * IRQ == fast["cycles"] - fast["interrupts"] * IRQ
+    begun = [n for n in range(1000) if n * JIFFY * FAST // CPU_HZ <= fast["cycles"] - 7]
+    assert fast["interrupts"] == len(begun) < slow["interrupts"]
+    assert match_ask(core, [f"option hz {CPU_HZ}", *ask]) == match_ask(core, ask)
+
+
+def test_three_minutes_at_five_megahertz_are_within_the_limit(core):     # noqa: F811
+    lines = ["new", "position startpos moves e2e4 e7e5 g1f3 b8c6", "go uneven 450000000"]
+    answer = numbers(match_ask(core, [f"option hz {FAST}", *lines])[0])
+    assert 225_000_000 - 200_000 < answer["cycles"] <= 900_000_000
