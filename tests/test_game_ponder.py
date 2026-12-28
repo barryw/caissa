@@ -432,3 +432,21 @@ def test_with_the_book(with_book):
         before = ui.game()
         status, said, _ = ui.ponder(nodes=100)
         assert (status, said, ui.game()) == (NO_ANSWER, [], before)
+
+
+def test_the_guess_is_not_in_the_block(image):
+    """What the host has written there stays, or a reply with an old move would be taken for the right one."""
+    with Thinker(image) as ui:
+        ui.set_up()
+        ui.play("e2e4")
+        ui.expects(chess.Move.from_uci("e7e5"))
+        ui.write(from_=0x55, to=0x66, promotion=3)
+
+        def looks():
+            seen = ui.look()
+            assert (seen.from_, seen.to, seen.promotion) == (0x55, 0x66, 3)
+            assert ui.enter(REPLY) == NO_ANSWER
+
+        assert ui.ponder(("t", 9, looks))[0] == NO_ANSWER
+        seen = ui.look()
+        assert (seen.from_, seen.to, seen.promotion) == (0x55, 0x66, 3)

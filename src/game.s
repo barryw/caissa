@@ -590,12 +590,20 @@ play_guess:
 1:      jsr exchange
         sec
         rts
-2:      lda mv_from
+2:      ldx #2                          ; what the host has there stays
+3:      lda FROM,x
+        sta guess,x
+        dex
+        bpl 3b
+        lda mv_from
         ldy mv_code
         jsr unpack
         ldx #2
 3:      lda FROM,x
+        ldy guess,x
         sta guess,x
+        tya
+        sta FROM,x
         dex
         bpl 3b
         lda castle

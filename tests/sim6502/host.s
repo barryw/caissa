@@ -29,7 +29,7 @@ returned:
         jmp returned
         .endm
 
-        .irp name, new_game,from_fen,from_board,play,back,go,hint,move_now,cancel,resign,draw,flag,targets,write_text,read_text,reset
+        .irp name, new_game,from_fen,from_board,play,back,go,hint,move_now,cancel,resign,draw,flag,targets,write_text,read_text,reset,ponder,reply
         call \name
         .endr
         .irp name, init,set_fen,set_board,make,take_back,legal,state,search,stop
