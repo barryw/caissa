@@ -79,7 +79,7 @@ def report(result: dict, openings: list[list[str]], rules: str) -> dict:
     match scored as a loss on time was not made, so its cost is not in the result: the forfeit tells of it."""
     said = {}
     for side in "ab":
-        hz = rate(result.get(side, ""))
+        hz = result.get(f"{side}_hz") or rate(result.get(side, ""))
         least, controls, over = [], 0, []
         for game in result["games"]:
             white = game["a_white"] == (side == "a")

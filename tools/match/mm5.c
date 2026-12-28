@@ -1,14 +1,15 @@
 /* The program of a Mephisto MM V (Ed Schroeder, 1990) in a simulator of its machine. The ROM is not ours and not in the
  * repository: see tests/test_mm5.py. The machine is that of MAME's hegenerglaser/mm2.cpp, without the module of openings.
  *
- *   mm5 ROM        reads lines, answers each with one:
+ *   mm5 ROM [LOG]  reads lines, answers each with one:
  *     new                    ok, a new game without the library of openings
  *     level tournament|1..5  ok SHOWN: 40 moves in 2 hours, or 5 s, 10 s, 20 s, 1 min, 2 min a move; before any move
  *     move UCI               ok, or refused
  *     go                     bestmove UCI cycles N, or over mate|draw cycles N; N from our last act to its answer
  *     display                display TEXT
  *     quit
- *   A line that means nothing here, or no answer for 2^40 cycles: one line on stderr, exit 1.
+ *   LOG gets a line for each thing that a hand does and for each new text of the display, with its cycle: mame_mm5.lua
+ *   does the same to MAME's machine. A line that means nothing here, or no answer for 2^40 cycles: one line on stderr, exit 1.
  *
  * The keys, from the manual: LEV and a digit is the level, 6 for the tournament; LEV nine times comes to the library
  * ("th"), ENT switches it, CL leaves. MEM lets both sides' moves be entered without an answer. ENT makes it play the
@@ -37,7 +38,11 @@ static struct machine {
     uint8_t pieces[8];                  /* on the board, by rank, bit 0 for the file a */
     uint8_t keys[2];                    /* that are down, by row */
     uint64_t next_nmi, next_look;
+    uint64_t written;                   /* for the log: when the display was last written, how often since a pause, */
+    int bytes;
+    uint32_t logged;                    /* and what was logged of it */
 } m;
+static FILE *note;
 
 /* What the display has told since listen(). */
 static struct {
@@ -60,6 +65,16 @@ static void fail(const char *why) {
     exit(1);
 }
 
+/* The display is written in four bytes, inverted every other time. */
+static void note_display(void) {
+    uint32_t text = m.shift >> 31 ? ~m.shift : m.shift;
+    m.bytes = cpu.cycles - m.written > 1000 ? 1 : m.bytes + 1;
+    m.written = cpu.cycles;
+    if (m.bytes != 4 || text == m.logged) return;
+    m.logged = text;
+    fprintf(note, "show %llu %08x\n", (unsigned long long)cpu.cycles, text);
+}
+
 static uint8_t bus_read(uint16_t a) {
     if (a >= 0x8000) return rom[a & 0x7FFF];
     if (a < 0x2000) return m.ram[a];
@@ -76,7 +91,10 @@ static uint8_t bus_read(uint16_t a) {
 static void bus_write(uint16_t a, uint8_t v) {
     if (a < 0x2000) m.ram[a] = v;
     else switch (a >> 10) {
-    case 0x2000 >> 10: m.shift = m.shift >> 8 | (uint32_t)v << 24; break;
+    case 0x2000 >> 10: 
+        m.shift = m.shift >> 8 | (uint32_t)v << 24;
+        if (note) note_display();
+        break;
     case 0x2400 >> 10: m.lamps = v; break;
     case 0x2800 >> 10: m.mux = v; break;
     case 0x3400 >> 10: m.latch = (uint8_t)((m.latch & ~(1 << (a & 7))) | (v >> 7) << (a & 7)); break;
@@ -148,11 +166,15 @@ static void run(uint64_t cycles) {
     }
 }
 
+static void set_key(int row, int down) {
+    m.keys[row] = (uint8_t)down;
+    if (note) fprintf(note, "keys %llu %d %d\n", (unsigned long long)cpu.cycles, row, down);
+    run(150 * MS);
+}
+
 static void press(int row, int bit) {
-    m.keys[row] = (uint8_t)(1 << bit);
-    run(150 * MS);
-    m.keys[row] = 0;
-    run(150 * MS);
+    set_key(row, 1 << bit);
+    set_key(row, 0);
 }
 #define CL    press(0, 0)
 #define MEM   press(0, 2)
@@ -171,6 +193,7 @@ static void put(int square, bool on) {          /* rank * 8 + file */
     if (on) m.pieces[square >> 3] |= bit;
     else m.pieces[square >> 3] &= (uint8_t)~bit;
     since = cpu.cycles;
+    if (note) fprintf(note, "rank %llu %d %d\n", (unsigned long long)cpu.cycles, square >> 3, m.pieces[square >> 3]);
     run(200 * MS);
 }
 
@@ -274,7 +297,9 @@ static void move(const char *uci) {
 static char its_promotion(void) {
     static struct machine machine;
     G65sc02 processor = cpu;
+    FILE *kept = note;
     char piece = 0;
+    note = NULL;
     machine = m;
     INFO;
     digit(1);
@@ -287,6 +312,7 @@ static char its_promotion(void) {
     }
     m = machine;
     cpu = processor;
+    note = kept;
     if (!piece) fail("it does not tell into what it promotes");
     return piece;
 }
@@ -320,9 +346,11 @@ static void go(void) {
 int main(int argc, char **argv) {
     char line[256];
     bool on = false;
-    FILE *file = argc == 2 ? fopen(argv[1], "rb") : NULL;
+    bool known = argc == 2 || argc == 3;
+    FILE *file = known ? fopen(argv[1], "rb") : NULL;
 
-    if (!file) fail(argc == 2 ? "cannot open the ROM" : "usage: mm5 ROM");
+    if (!file) fail(known ? "cannot open the ROM" : "usage: mm5 ROM [LOG]");
+    if (argc == 3 && !(note = fopen(argv[2], "w"))) fail("cannot write the log");
     if (fread(rom, 1, sizeof rom, file) != sizeof rom || fgetc(file) != EOF) fail("the ROM has not 32,768 bytes");
     fclose(file);
     while (fgets(line, sizeof line, stdin)) {

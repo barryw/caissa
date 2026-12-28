@@ -15,6 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/match"))
+import clock  # noqa: E402
 import engines  # noqa: E402
 import mm5  # noqa: E402
 import run_match  # noqa: E402
@@ -248,6 +249,14 @@ def test_plays_a_match(engine, tmp_path):
     assert "illegal" not in pgn and "crash" not in pgn
 
 
+def test_its_clock_is_read_at_its_own_rate():
+    """7,000 of its seconds for 40 moves are in time, 7,400 are not."""
+    for seconds, oversteps in ((175, 0), (185, 1)):
+        result = {"a": "asm:x:1", "b": "mm5:tournament", "a_hz": clock.CPU_HZ, "b_hz": HZ, "games": [
+            {"opening": 0, "a_white": True, "white_costs": [1] * 40, "black_costs": [seconds * HZ] * 40}]}
+        assert clock.report(result, [[]], "40/7200+40/7200")["b"]["oversteps"] == oversteps
+
+
 def test_spec(built, monkeypatch, tmp_path):
     for wrong in ("mm5", "mm5:0", "mm5:x", "mm5:7", "mm5:5:5"):
         with pytest.raises(ValueError):
@@ -266,3 +275,25 @@ def test_missing_rom(monkeypatch, tmp_path):
             monkeypatch.setenv("MM5_ROM", folder)
         with pytest.raises(FileNotFoundError, match=f"{ROM_SHA1}.*MM5_ROM"):
             engines.make_engine("mm5:tournament")
+
+
+GAMES = [line.split() for line in (ROOT / "tests/mm5_games.txt").read_text().splitlines() if line[0] != "#"]
+
+
+@pytest.mark.parametrize("game", GAMES if os.environ.get("MM5_ALL") else GAMES[:1], ids=lambda game: game[0])
+def test_as_mame(built, rom, monkeypatch, game):
+    """Games in which MAME's machine showed the same at the same cycles: tools/match/mame_mm5.py."""
+    monkeypatch.setattr(mm5, "SIMULATOR", built)
+    level, *moves = game
+    first = next(i for i, move in enumerate(moves) if "/" in move)
+    engine = engines.make_engine(f"mm5:{level}")
+    try:
+        engine.new_game(moves[:first])
+        for number, move in enumerate(moves[first:], first):
+            if "/" in move:
+                uci, cost = engine.go()
+                assert f"{uci}/{cost}" == move, number
+            else:
+                engine.push(move)
+    finally:
+        engine.close()

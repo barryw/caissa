@@ -13,7 +13,7 @@ LAYOUT='^(README\.md|LICENSE|CHANGELOG\.md|VERSION|Makefile|cog\.toml|\.woodpeck
 ^examples/([^/]+\.(c|bas|a|asm|s)|chess/[^/]+\.c|tournament/[^/]+\.(c|h|sh))$
 ^tests/[^/]+\.(py|c|h|txt|json)$
 ^tests/sim6502/[^/]+$
-^tools/(lint\.sh|place\.(py|s)|headers\.py|coverage_report\.py|release\.py|set_version\.py|relocatable\.py|(match|train)/[^/]+\.(py|c|h))$
+^tools/(lint\.sh|place\.(py|s)|headers\.py|coverage_report\.py|release\.py|set_version\.py|relocatable\.py|(match|train)/[^/]+\.(py|c|h|lua))$
 ^tools/match/openings/[^/]+\.txt$
 ^docs/([^/]+\.md|chess\.png|(header|strength|badge-[a-z]+)\.svg)$'
 
