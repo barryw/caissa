@@ -1,5 +1,6 @@
 /* A G65SC02: a 65C02 without RMB, SMB, BBR, BBS, WAI and STP, whose codes do nothing here. Counts cycles as
  * the data sheet does; the reads that a real one makes without use are left out.
+ * With ROCKWELL defined it has RMB, SMB, BBR and BBS, as an R65C02 does.
  *
  * Whoever includes it first defines
  *   READ(address)          one byte
@@ -319,7 +320,18 @@ static inline void cpu_step(void) {
     case 0x5C: case 0xDC: case 0xFC: cpu.pc += 2; break;
     case 0x02: case 0x22: case 0x42: case 0x62: case 0x82: case 0xC2: case 0xE2: case 0x44: case 0x54:
     case 0xD4: case 0xF4: cpu.pc++; break;
-    default: break;
+    default:
+#ifdef ROCKWELL
+        if ((code & 7) == 7) {
+            uint8_t bit = (uint8_t)(1 << (code >> 4 & 7));
+            cycles = 5;
+            a = zero();
+            v = READ(a);
+            if (code & 8) branch(!(v & bit) == !(code & 0x80));                 /* BBR, BBS */
+            else WRITE(a, code & 0x80 ? v | bit : v & ~bit);                    /* RMB, SMB */
+        }
+#endif
+        break;
     }
     cpu.cycles += cycles;
 }
