@@ -15,7 +15,8 @@ SETS = {"openings_selfplay.txt": 4000, "openings_uneven.txt": 1300,
         "openings_levels.txt": 320, "openings_tournament.txt": 240,
         "openings_colossus.txt": 400, "openings_quirkafleeg.txt": 700,
         "openings_leo.txt": 720, "openings_chessxl.txt": 800,
-        "openings_chesscard.txt": 760, "openings_chessxl_reu.txt": 500}
+        "openings_chesscard.txt": 760, "openings_chessxl_reu.txt": 500,
+        "openings_mm5.txt": 50}
 
 
 @cache
