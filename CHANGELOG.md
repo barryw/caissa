@@ -4,6 +4,23 @@
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - - -
+## v1.1.0 - 2026-12-28
+#### Features
+- the game for the Plus/4 is in the release (#11) - (7820899) - Barry Walker, *Claude Opus 5.6*
+- a game of chess on the Plus/4 (#7) - (fc6da9c) - Barry Walker, *Claude Opus 5.6*, *Claude Opus 5.6*, *Claude Opus 5.6*
+#### Documentation
+- another chess program for the C64 is called Caissa too (#9) - (95c1ba7) - Barry Walker, *Claude Opus 5.6*
+- plan Caïssa Classic and include the runnable classical evaluation probe - (ea2af40) - Barry Walker
+- plan the Commodore Plus/4 port using the shared Caïssa engine - (4840508) - Barry Walker
+#### Tests
+- a match against Caissa 5.2 (#10) - (5b01842) - Barry Walker, *Claude Opus 5.6*
+- perft of the assembly, as deep as that of the model (#8) - (3521116) - Barry Walker, *Claude Opus 5.6*
+#### Build system
+- copy cog.toml into the tree that coverage tests (#5) - (2c5bc89) - Barry Walker, *Claude Opus 5.6*
+- make bump makes the next version from the commits (#4) - (76b7784) - Barry Walker, *Claude Opus 5.6*
+
+- - -
+
 ## [1.0.0] - 2026-12-27
 
 The first release: a chess engine written in 6502 assembly.

@@ -86,7 +86,7 @@ enum {
 
 /* The version that this header came with. What caissa_is_loaded looks at is that of the interface. */
 #define CAISSA_VERSION_MAJOR 1
-#define CAISSA_VERSION_MINOR 0
+#define CAISSA_VERSION_MINOR 1
 #define CAISSA_VERSION_PATCH 0
 
 /* The events: the hook gets one in A. A later version may have more; do nothing for one that you do not know. */

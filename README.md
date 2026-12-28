@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/badge-version.svg" alt="version 1.0.0"></a>
+  <a href="CHANGELOG.md"><img src="docs/badge-version.svg" alt="version 1.1.0"></a>
   <a href="LICENSE"><img src="docs/badge-license.svg" alt="license BSD 2-Clause"></a>
   <a href="docs/TESTING.md#coverage"><img src="docs/badge-coverage.svg" alt="engine coverage 99.7%"></a>
   <a href="#in-memory"><img src="docs/badge-size.svg" alt="engine 24 KB of 6502 code and data"></a>
@@ -150,7 +150,7 @@ make version        # version, commit and SHA-256 of the engine
 | `make release` | the archives of a release |
 | `make` | lists all there is to make |
 
-The engine of version 1.0.0 comes out the same byte for byte. Its SHA-256 is `3f2dedbad36d4b3f1bf94cf146b056b4b8df0823a853477feb7d986b5bd80419`.
+The engine of version 1.1.0 comes out the same byte for byte. Its SHA-256 is `49a0473fbb1e1e9d6df7fe1df5f1f777e75f71b22dd4fc2c85c0046db084a4d4`.
 
 ## In memory
 

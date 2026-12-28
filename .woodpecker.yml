@@ -44,7 +44,7 @@ steps:
     image: *image
     environment:
       # The delivered image. Who changes the engine on purpose changes this line too.
-      IMAGE_SHA256: 3f2dedbad36d4b3f1bf94cf146b056b4b8df0823a853477feb7d986b5bd80419
+      IMAGE_SHA256: 49a0473fbb1e1e9d6df7fe1df5f1f777e75f71b22dd4fc2c85c0046db084a4d4
     commands:
       - make -j4 all sim6502-suites PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
       - echo "$IMAGE_SHA256  build/6502/core.bin" | sha256sum -c
