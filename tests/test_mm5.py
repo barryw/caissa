@@ -3,17 +3,22 @@ directory in which it lies."""
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import random
 import subprocess
+import sys
 from pathlib import Path
 
 import chess
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-ROM_SHA1 = "77cd6f8eeb03c713249db140d2541e3264328048"       # v5.1
-HZ = 4_915_200
+sys.path.insert(0, str(ROOT / "tools/match"))
+import engines  # noqa: E402
+import mm5  # noqa: E402
+import run_match  # noqa: E402
+from mm5 import HZ, ROM_SHA1  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -43,7 +48,7 @@ def test_no_rom(built, tmp_path):
 
 
 def test_starts(built, rom):
-    done = tell(built, rom, "new", "display")
+    done = tell(built, rom, "new", "display", "quit", "nonsense")
     assert (done.returncode, done.stdout.splitlines()) == (0, ["ok", "display PLAY"]), done.stderr
 
 
@@ -175,3 +180,89 @@ def test_whole_games(built, rom, seed):
 def test_a_line_that_means_nothing(built, rom, line):
     done = tell(built, rom, "new", line)
     assert (done.returncode, done.stderr.count("\n")) == (1, 1)
+
+
+@pytest.fixture
+def engine(built, rom, monkeypatch):
+    monkeypatch.setattr(mm5, "SIMULATOR", built)
+    made = engines.make_engine("mm5:5")
+    yield made
+    made.close()
+
+
+def played(engine, opening, *pushed):
+    engine.new_game(opening)
+    said = [engine.go()]
+    for uci in pushed:
+        engine.push(uci, 1_000_000)
+        said.append(engine.go())
+    return [(move.uci(), cost) for move, cost in said]
+
+
+def test_same_twice(engine):
+    first = played(engine, ["e2e4", "e7e5", "g1f3"], "b1c3", "a2a3")
+    assert len(first) == 3 and first == played(engine, ["e2e4", "e7e5", "g1f3"], "b1c3", "a2a3")
+    assert (engine.unit, engine.hz) == ("cycles", 4_915_200)
+    assert "v5.1" in engine.settings and "no library" in engine.settings
+
+
+def quiet_game(plies, seed):
+    """So many half-moves without a capture or a position twice, or None."""
+    draw, board = random.Random(seed), chess.Board()
+    while len(board.move_stack) < plies:
+        for move in draw.sample(moves := list(board.legal_moves), len(moves)):
+            if board.is_capture(move):
+                continue
+            board.push(move)
+            if not (board.is_repetition(2) or board.is_game_over() or board.is_fifty_moves()):
+                break
+            board.pop()
+        else:
+            return None
+    return board
+
+
+def test_long_game(engine):
+    """As many half-moves as a match lets a game have."""
+    board = next(filter(None, (quiet_game(engines.MAX_PLIES - 1, seed) for seed in range(1000))))
+    engine.new_game([m.uci() for m in board.move_stack])
+    assert engine.go()[0] in board.legal_moves
+
+
+def test_a_dead_simulator_is_a_crash_and_the_next_game_goes_on(engine):
+    engine.new_game(["e2e4"])
+    engine.proc.kill()
+    engine.proc.wait()
+    with pytest.raises((RuntimeError, OSError)):
+        engine.go()
+    assert played(engine, ["e2e4"])
+
+
+def test_plays_a_match(engine, tmp_path):
+    """By the match tool, against the model at few nodes."""
+    model = ROOT / "build/curve/model"
+    subprocess.run(["make", "-s", "-C", str(ROOT), "build/curve/model"], check=True)
+    result = run_match.run_match(f"model:{model}:200", "mm5:5", [["e2e4", "e7e5"]], 0, 1, workers=1, out=tmp_path)
+    assert (result["b_hz"], result["void"], len(result["games"])) == (HZ, False, 2)
+    pgn = "".join(path.read_text() for path in tmp_path.rglob("*.pgn"))
+    assert "illegal" not in pgn and "crash" not in pgn
+
+
+def test_spec(built, monkeypatch, tmp_path):
+    for wrong in ("mm5", "mm5:0", "mm5:x", "mm5:7", "mm5:5:5"):
+        with pytest.raises(ValueError):
+            engines.make_engine(wrong)
+    monkeypatch.setattr(mm5, "SIMULATOR", tmp_path / "none")
+    monkeypatch.setattr(mm5, "find_rom", lambda: tmp_path)
+    with pytest.raises(FileNotFoundError, match="make build/mm5"):
+        engines.make_engine("mm5:tournament")
+
+
+def test_missing_rom(monkeypatch, tmp_path):
+    (tmp_path / "other.bin").write_bytes(bytes(0x8000))
+    for folder in (None, str(tmp_path)):
+        monkeypatch.delenv("MM5_ROM", raising=False)
+        if folder:
+            monkeypatch.setenv("MM5_ROM", folder)
+        with pytest.raises(FileNotFoundError, match=f"{ROM_SHA1}.*MM5_ROM"):
+            engines.make_engine("mm5:tournament")

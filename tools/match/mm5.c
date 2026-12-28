@@ -7,6 +7,7 @@
  *     move UCI               ok, or refused
  *     go                     bestmove UCI cycles N, or over mate|draw cycles N; N from our last act to its answer
  *     display                display TEXT
+ *     quit
  *   A line that means nothing here, or no answer for 2^40 cycles: one line on stderr, exit 1.
  *
  * The keys, from the manual: LEV and a digit is the level, 6 for the tournament; LEV nine times comes to the library
@@ -327,6 +328,7 @@ int main(int argc, char **argv) {
     while (fgets(line, sizeof line, stdin)) {
         line[strcspn(line, "\r\n")] = 0;
         if (!strcmp(line, "new")) { new_game(); on = true; puts("ok"); }
+        else if (!strcmp(line, "quit")) return 0;
         else if (!on) fail("first a new game");
         else if (!strcmp(line, "display")) printf("display %s\n", display());
         else if (!strncmp(line, "level ", 6)) level(line + 6);

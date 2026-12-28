@@ -5,7 +5,8 @@ model:BINARY:NODES[:option=value,...] |
 asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]][:ponder:here|guess][:hz:RATE] | stockfish:ELO[:SECONDS+INCREMENT] |
 stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament |
 leo:15 | leo:tournament | chesscard:SECONDS[:BROM[:credit]] |
-chessxl:SECONDS[:reu], a level by the seconds that it names | caissa52:30
+chessxl:SECONDS[:reu], a level by the seconds that it names | caissa52:30 |
+mm5:tournament | mm5:SECONDS
 """
 from __future__ import annotations
 
@@ -253,14 +254,17 @@ class ModelEngine(Engine):
         self._answered(reply)
         return reply[1], int(reply[reply.index(self.unit) + 1])
 
-    def _ask(self, line):
-        self._send(line)
+    def _answer(self):
         timer = threading.Timer(self.timeout, self.proc.kill)
         timer.start()
         try:
-            reply = self.proc.stdout.readline().split()
+            return self.proc.stdout.readline().split()
         finally:
             timer.cancel()
+
+    def _ask(self, line):
+        self._send(line)
+        reply = self._answer()
         if len(reply) < 2 or reply[0] != "move":
             self.proc.kill()                      # out of step: restart next game
             self.proc.wait()
@@ -485,4 +489,7 @@ def make_engine(spec: str) -> Engine:
     if kind == "chesscard":
         from chesscard import ChesscardEngine       # it needs the classes above
         return ChesscardEngine(*rest.split(":"))
+    if kind == "mm5":
+        from mm5 import Mm5Engine                   # this one, too
+        return Mm5Engine(rest)
     raise ValueError(f"unknown engine spec {spec!r}")
