@@ -45,6 +45,8 @@ Classic is expected to begin 100 Elo or more behind the Caïssa of today. This i
 
 ## Stage 0: the Nigel Short as an opponent
 
+**The Mephisto MM V comes first**, by the user's decision: there is no ROM of the Nigel Short that its owners have released, and the MM V is by the same author, with the same class of processor at the same 4.9152 MHz and 8 KB of RAM. What follows holds for it, too, with its own ROM and memory map; it takes the place of the Nigel Short in stage 5 as well if there is still no ROM by then.
+
 First, because it says how far there is to go, and because it needs nothing of Classic.
 
 - Its hardware is small: a 65C02 at 4.9152 MHz, 8 KB of RAM, 64 KB of ROM, a text display, 64 squares to press, 8 keys, a timer interrupt every 8,192 cycles. MAME has it as `nshort` (`src/mame/hegenerglaser/milano.cpp`), marked as working.
