@@ -1,7 +1,7 @@
 /* The finished 6502 core behind its jump table, alone or beside the model.
  *
  *   core_sim IMAGE                          the model's line protocol (see model/main.c), played
- *                                           by the core; no options
+ *                                           by the core; the only option is hz
  *       go nodes N [depth D] [jiffies J] [cycles C] [calls K]
  *                                           N may be 0, no limit, if one of the others is given. An
  *                                           interrupt calls stop after C cycles; the callback ends the
@@ -36,6 +36,8 @@
  * called RESERVE cycles early. More than C is an error. The answer has the sum as its cycles, and ends with
  * "making M interrupts I", the cycles of the moves and the number of interrupts. What begins a game is not
  * counted: the first position line after new, or one that does not go on from the last.
+ * An interrupt comes every JIFFY cycles of a PAL C64. After "option hz N" the processor makes N cycles a second, and the
+ * interrupts still come by the clock on the wall; what one takes stays the same in cycles.
  * With the word uneven first, U is what a move takes as a rule, and twice that is all that it may take. The host
  * decides at each of the interrupts, which then take RULE cycles more.
  *
@@ -113,7 +115,8 @@ enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIE
 #define LOG_SPAN  (2 * LOG_ROOM + 256)      /* and what must not be read behind them */
 #define BOARD     70
 
-#define JIFFY   16421               /* cycles */
+#define JIFFY   16421               /* cycles, at */
+#define PAL_HZ  985248
 #define IRQ     219                 /* what the KERNAL's interrupt takes, entry and RTI included: measured with
                                      * Colossus */
 #define RULE    150                 /* and what says_stop would take in it, generously */
@@ -170,6 +173,14 @@ static struct {
     uint32_t interrupts;
     bool uneven;                    /* says_stop is asked at each of them */
 } match;
+static uint64_t hz = PAL_HZ;        /* of the processor; the timer of the interrupts keeps its own */
+static uint64_t patience;           /* cycles over 20,000 million that a call may take */
+
+/* The cycle at which the nth jiffy begins, and how many have begun and ended by a cycle: from the start each time, so
+ * that no fraction adds up. */
+static uint64_t jiffy_at(uint64_t n) { return n * JIFFY * hz / PAL_HZ; }
+static uint64_t jiffies_in(uint64_t cycles) { return (unsigned __int128)cycles * PAL_HZ / (JIFFY * hz); }
+
 static bool beside;                 /* the model searches too: so many times, */
 static int searches_beside, searches_ended, latest_step;    /* up to its limit or an end, or left at a step */
 static uint64_t steps;              /* instructions of the last call */
@@ -332,7 +343,7 @@ static void run_tick(void)
 /* The host's callback. */
 static void host_call(void)
 {
-    uint16_t now = during.clock + cpu.cycles / JIFFY;
+    uint16_t now = during.clock + jiffies_in(cpu.cycles);
     bool timed = cpu.mem[image_start + JIFFIES] || cpu.mem[image_start + JIFFIES + 1];
 
     uint64_t *most = entry_now == SEARCH ? &longest : &longest_replay;
@@ -548,12 +559,11 @@ static int call(int entry, Answer *answer)
         if (pc == the.make && !answer->before_first) answer->before_first = cpu.cycles;
         while (match.on && match.making + cpu.cycles >= match.next) {
             cpu.cycles += IRQ;
-            match.next += JIFFY;
-            match.interrupts++;
+            match.next = jiffy_at(++match.interrupts);
             if (!match.uneven) continue;
             cpu.cycles += RULE;
             /* With what comes after it: see says_stop. */
-            if (!says_stop(match.making + cpu.cycles + RESERVE + JIFFY)) continue;
+            if (!says_stop(match.making + cpu.cycles + RESERVE + jiffy_at(1))) continue;
             match.uneven = false;       /* it need not ask again */
             during.cycle = 1;           /* stop is called at once */
         }
@@ -573,7 +583,7 @@ static int call(int entry, Answer *answer)
         if (cpu.sp == before) before = 0xFF;
         if (before == 0xFF && cpu.sp < lowest) lowest = cpu.sp;
         if (before == 0xFF && (cpu.status ^ host_flags) & FLAG_I) fail("I changes at %s", place(at_pc));
-        if (cpu.cycles > 20000000000u) fail("the core does not come back: %s", place(cpu.pc));
+        if (cpu.cycles > 20000000000u + patience) fail("the core does not come back: %s", place(cpu.pc));
     }
     if (entry == SEARCH && cpu.cycles - looked > longest) longest = cpu.cycles - looked;
     if (entry == TAKE_BACK && during.call_cycles && cpu.cycles - looked > longest_replay) longest_replay = cpu.cycles - looked;
@@ -850,6 +860,7 @@ static void core_go(const Position *p, char *args)
         limit = during.cycle * (in_two ? 2 : 1);
         during.cycle = in_two ? 0 : limit > RESERVE + match.making ? limit - RESERVE - match.making : 1;
         match.on = true;
+        patience = limit;
         match.next = match.interrupts = 0;
     }
     if (!nodes && !depth && !jiffies && !whole && !during.cycle && !during.cancel) fail("go needs a limit");
@@ -859,6 +870,7 @@ static void core_go(const Position *p, char *args)
     during.call_cycles = call_cycles;
     during.cancel = 0;
     match.on = match.uneven = false;
+    patience = 0;
     cycles = answer.cycles + (whole ? match.making : 0);
     if (whole && cycles > limit)
         fail("a move of %llu cycles is over the limit of %llu", (unsigned long long)cycles, (unsigned long long)limit);
@@ -900,6 +912,7 @@ static void run_core_protocol(void)
         }
         else if (!strncmp(line, "position ", 9)) set_position(&p, line + 9);
         else if (!strncmp(line, "go ", 3)) core_go(&p, line + 3);
+        else if (!strncmp(line, "option hz ", 10)) hz = read_integer(line + 10, PAL_HZ / 10, 1000000000);
         else fail("unknown command: %s", line);
     }
     if (ferror(stdin)) fail("cannot read the input");
