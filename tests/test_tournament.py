@@ -124,7 +124,7 @@ class Game:
 
 @pytest.fixture(scope="module")
 def library(tmp_path_factory):
-    made = make("tournament")
+    made = make("tournament", "TOURNAMENT_FILE=caissa.prg")
     if "is part of the llvm-mos SDK" in made.stderr:
         pytest.skip(made.stderr.strip())
     assert made.returncode == 0, made.stdout + made.stderr

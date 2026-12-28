@@ -272,8 +272,10 @@ $(IMAGE)/chess.prg: $(IMAGE)/chess-alone.prg $(IMAGE)/core.bin
 # compiler's alone. examples/tournament/tournament.c has the map of the memory.
 .PHONY: tournament
 TOURNAMENT := build/tournament
+# The tests take caissa.prg, for which no VICE is needed.
+TOURNAMENT_FILE := caissa.d64
 tournament:     ## a game by hand with clocks and main lines to watch, build/tournament/caissa.d64; docs/TOURNAMENT.md
-	$(MAKE) $(TOURNAMENT)/caissa.d64 IMAGE=$(TOURNAMENT) BOOK=1 ROMS=0 BASE=0x4400 WORK=0xAC00 TT=0xBC00 TT_KB=4 ZP=0x22
+	$(MAKE) $(TOURNAMENT)/$(TOURNAMENT_FILE) IMAGE=$(TOURNAMENT) BOOK=1 ROMS=0 BASE=0x4400 WORK=0xAC00 TT=0xBC00 TT_KB=4 ZP=0x22
 $(TOURNAMENT)/places.h: examples/tournament/places.sh $(TOURNAMENT)/core.bin
 	sh $< $(TOURNAMENT)/core.sym > $@.tmp && mv $@.tmp $@
 $(TOURNAMENT)/alone.prg: examples/tournament/tournament.c examples/tournament/line.h $(TOURNAMENT)/places.h $(ASM)/include/caissa_core.h Makefile
