@@ -65,6 +65,14 @@ Stockfish 19, `Skill Level` as said, 1 thread, 16 MB, no book. All games were pl
 ## Parts of the engine
 
 - **Uneven time**: +24 Elo (+10 to +38) in 2,000 games against the same engine with even time, from `openings_uneven.txt`. The rule is the host's, not in the engine.
+- **Thinking on the other's time** (pondering), at 14 million cycles a move against the same engine without it, which did not think on the other's time either. In the simulator only: the engine had no command for it when these games were played. 1,000 games each, the two matches from different openings of `openings_selfplay.txt`, both sides with uneven time:
+
+  | | Games | Won, drawn, lost | Score | Elo |
+  |---|---|---|---|---|
+  | it searches the position in which the other is to move | 1,000 | 465, 227, 308 | 57.9% (55.2 to 60.5) | +55 (+36 to +74) |
+  | it guesses the other's move and searches its answer | 1,000 | 539, 223, 238 | 65.1% (62.6 to 67.5) | +108 (+89 to +127) |
+
+  The guess was right in 72% of the moves with pondering. On its own time the pondering side took 1.6% less than the other in the first match and 1.7% less in the second; what it thought on the other's time is not in that. An earlier match with guesses, on other openings, gave +131 Elo (+112 to +150) but does not count: the pondering side had 0.08% more time of its own there.
 - **The opening book**: no measurable gain or loss, -4 Elo (-11 to +2), 32,000 games, in the C model against itself at 4,100 positions a move. The time that it saves in the first moves is not counted. `tools/train/make_book.py` makes it, from the engine's own play and no other source.
 - **The evaluation** was trained on 20,212,426 positions of the engine's own games, with `tools/train/fit_curve.py`. The command is at the head of `model/curve_weights.h`.
 
