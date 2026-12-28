@@ -347,6 +347,26 @@ $(CORE_SIMS): tools/sim/core_sim.c tools/sim/state.h tools/sim/nmos6502.h tools/
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
 
+# What the evaluation of Classic costs on the 6502, with a pawn cache of 32 and of 64 entries: as it says itself, with
+#   build/classic/timing-64 build/classic/kernel-64 tests/positions.txt 4100
+KERNEL := build/classic
+KERNELS := $(KERNEL)/timing-32 $(KERNEL)/timing-64 $(KERNEL)/kernel-32.bin $(KERNEL)/kernel-64.bin
+.PHONY: kernels
+kernels: $(KERNELS)
+CLASSIC_DEPS := model/eval_classic.c model/eval_classic.h model/classic_weights.h
+$(KERNEL)/timing-%: tools/sim/classic_timing.c model/main.c tools/sim/cpu6502.c tools/sim/cpu6502.h $(MODEL_DEPS) $(CLASSIC_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDES) -DEVAL_CLASSIC -DCACHE_ENTRIES=$* -Itools/sim $< tools/sim/cpu6502.c $(filter-out model/eval_%.c,$(MODEL)) -o $@
+$(KERNEL)/kernel-%.elf: tools/sim/classic.s $(KERNEL)/timing-%
+	@mkdir -p $(@D)/$*
+	$(KERNEL)/timing-$* tables > $(@D)/$*/tables.inc
+	$(MOS)/llvm-mc -triple=mos -mcpu=mos6502 -filetype=obj --defsym=ENTRIES=$* -I$(@D)/$* $< -o $(@D)/$*/kernel.o
+	$(MOS)/ld.lld --image-base=0 -e 0 --section-start=.text=0x0800 --section-start=.rodata=0x1000 \
+	    --section-start=.work=0x6000 --section-start=.shared=0x7000 --section-start=.position=0x8000 $(@D)/$*/kernel.o -o $@
+$(KERNEL)/kernel-%.bin: $(KERNEL)/kernel-%.elf
+	$(MOS)/llvm-nm -g $< > $(KERNEL)/kernel-$*.sym
+	$(MOS)/llvm-objcopy -O binary $< $@
+
 TOOLS := $(FC) build/keycolossus build/chesscard build/mm5        # what the tests in Python play with
 
 .PHONY: all
@@ -507,6 +527,7 @@ clean:          ## removes what the build made, by name: matches and data in bui
 	rm -rf build/pycache build/pytest $(COVERAGE) "$(IMAGE)/links" "$(RELEASE)/book"
 	rm -f $(addprefix build/plus4/,smoke.prg chess.prg chess.labels caissa.d64) $(RELEASE)/caissa-$(VERSION).tar.gz $(RELEASE)/caissa-$(VERSION).zip
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/mm5 build/curve.dylib
+	rm -f $(KERNELS) $(foreach n,32 64,$(addprefix $(KERNEL)/,kernel-$(n).elf kernel-$(n).sym $(n)/tables.inc $(n)/kernel.o))
 	rm -f $(foreach e,$(EVALS),build/$(e)/model $(C_TESTS:$(B)/%=build/$(e)/%) $(C_TESTS:$(B)/%=build/$(e)/san_%))
 	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i
 	rm -f $(foreach model,pal ntsc,$(PICTURES:%=build/chess/%-$(model).png))

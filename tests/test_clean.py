@@ -26,6 +26,8 @@ def test_clean_removes_what_the_build_made_and_nothing_else(tmp_path):
     make("image")
     assert "build/6502/core.bin" in files()
     make("-j4", "all", "relocatable", "sim6502-suites", "build/6502/core.prg", *(f"build/curve/test_{name}" for name in ("eval", "moves")))
+    make("-j4", "EVAL=classic", "kernels", "build/classic/model", "build/classic/test_eval")
+    assert {"build/classic/kernel-64.bin", "build/classic/model"} <= files()
     if subprocess.run(["make", "-C", tree, "game"], capture_output=True).returncode == 0:   # it takes the SDK of llvm-mos
         assert "build/6502/chess.prg" in files()
     (tree / "build/chess").mkdir()

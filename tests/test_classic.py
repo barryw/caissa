@@ -135,3 +135,51 @@ def test_the_command_writes_a_weight_for_each_feature(classic, played, tmp_path)
                    check=True, capture_output=True)
     text = out.read_text()
     assert f"WEIGHT[{len(shipped_weights())}][2]" in text and text.count("{") == 1 + len(shipped_weights())
+
+
+# ---- the kernel for the 6502, of which only the cost is wanted ----
+
+EDGES = """startpos
+fen 4k3/8/8/8/8/8/8/4K3 w - - 0 1
+fen R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1
+fen Kbnn1kb1/PP1q4/q4q2/2q4q/4q3/1q4q1/3q4/r6r b - - 0 1
+fen 4k3/8/8/8/8/8/QQQQQRBN/QQQQKBNR b - - 0 1
+fen 4knnn/nnnnnnn1/8/8/8/8/1NNNNNNN/NNN1K3 w - - 0 1
+fen 2b1kb2/bbbbbbbb/8/8/8/8/BBBBBBBB/2B1KB2 w - - 0 1
+fen r3k2r/rrrrrrrr/8/8/8/8/RRRRRRRR/R3K2R b - - 0 1
+fen 4k3/8/P7/P6p/P6p/P6p/P6p/4K3 w - - 0 1
+fen n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1
+"""
+
+
+@pytest.fixture(scope="module")
+def kernels():
+    made = make("EVAL=classic", "kernels")
+    assert made.returncode == 0, made.stderr
+    return ROOT / "build/classic"
+
+
+def cost(kernels, entries, kernel, positions, nodes):
+    return subprocess.run([kernels / f"timing-{entries}", kernel, positions, str(nodes)], capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("entries", [32, 64])
+def test_the_kernel_does_what_the_model_does(kernels, tmp_path, entries):
+    """The state after every update and the score of every evaluation, and scores beyond those of play."""
+    text = EDGES + (ROOT / "tests/positions.txt").read_text()
+    (tmp_path / "positions").write_text(text)
+    result = cost(kernels, entries, kernels / f"kernel-{entries}", tmp_path / "positions", 40)
+    assert result.returncode == 0, result.stderr
+    assert f"{len(text.splitlines())} positions" in result.stdout
+
+
+@pytest.mark.parametrize("wrong, offset", [("state", 0x34), ("score", 0x1202)])
+def test_a_wrong_kernel_is_noticed(kernels, tmp_path, wrong, offset):
+    """One entry off by one, of a pawn on e4 and of a knight with two moves. The tables are 2 KB after the code."""
+    program = bytearray((kernels / "kernel-64.bin").read_bytes())
+    program[0x800 + offset] ^= 1
+    (tmp_path / "kernel.bin").write_bytes(program)
+    (tmp_path / "kernel.sym").write_text((kernels / "kernel-64.sym").read_text())
+    (tmp_path / "positions").write_text("startpos\n")
+    bad = cost(kernels, 64, tmp_path / "kernel", tmp_path / "positions", 200)
+    assert bad.returncode == 1 and f"kernel's {wrong} is wrong near" in bad.stderr

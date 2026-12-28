@@ -43,7 +43,9 @@ enum {
  * bishop or rook, 2 for a queen, and never more than 16. */
 #define PHASE_MAX 16
 
+#ifndef CACHE_ENTRIES
 #define CACHE_ENTRIES 64    /* pawn structures that are kept, a power of 2 */
+#endif
 
 struct Position;
 

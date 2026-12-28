@@ -40,7 +40,7 @@ static struct {
 
 _Static_assert(sizeof(EvalState) <= 16, "the state is small");
 _Static_assert(sizeof WEIGHT == EVAL_FEATURES * 4, "one weight pair per feature");
-_Static_assert(sizeof cache == 576, "the pawn cache has no padding");
+_Static_assert(sizeof cache == 9 * CACHE_ENTRIES, "the pawn cache has no padding");
 _Static_assert(sizeof WEIGHT + sizeof cache <= 8192, "evaluation data has 8 KB");
 
 uint32_t eval_pawn_misses;
