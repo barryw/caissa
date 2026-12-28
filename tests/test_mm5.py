@@ -249,6 +249,17 @@ def test_plays_a_match(engine, tmp_path):
     assert "illegal" not in pgn and "crash" not in pgn
 
 
+class Replies(engines.Engine):
+    """Never comes to a move here."""
+
+
+def test_a_draw_that_only_it_sees_voids_the_game(engine):
+    """It counts positions as the same that differ in who may castle. That is no loss, and no point for the other."""
+    line = "g1f3 g8f6 h1g1 h8g8 g1h1 g8h8 h1g1 h8g8 g1h1 g8h8".split()
+    with pytest.raises(run_match.Void, match="over.*draw"):
+        run_match.play_game(engine, Replies(), line)
+
+
 def test_its_clock_is_read_at_its_own_rate():
     """7,000 of its seconds for 40 moves are in time, 7,400 are not."""
     for seconds, oversteps in ((175, 0), (185, 1)):

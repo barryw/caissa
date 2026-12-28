@@ -29,6 +29,7 @@ def find_rom() -> Path:
 
 
 class Mm5Engine(ModelEngine):
+    void_errors = (RuntimeError, OSError)       # it and the referee disagree, or its simulator died: no loss of its own
     unit = "cycles"
     hz = HZ
 
