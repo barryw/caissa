@@ -500,6 +500,10 @@ static void beep(uint8_t pitch)
     BYTE(0xD404) = 0x11;
     wait(8);
     BYTE(0xD404) = 0x10;
+    wait(1);
+    BYTE(0xD404) = 0;                   /* a voice that has only faded out is still heard, faintly and for ever */
+    BYTE(0xD401) = 0;
+    BYTE(0xD418) = 0;
 }
 
 /* ---- keys ---- */

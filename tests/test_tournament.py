@@ -112,6 +112,7 @@ class Game:
         assert f"{chess.square_name(start)}-{chess.square_name(end)}" in self.look()[SAYS]
         self.board.push(move)
         self.agree()
+        assert not self.machine.memory[0xD404] and not self.machine.memory[0xD418], "the beep goes on"
         return move
 
     def expects(self):
