@@ -69,7 +69,7 @@ ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= WORK || TT >= WORK + WORK_LIMIT,
 
 ASSERT(header_end == BASE + 0x80, "the header is not at BASE")
 ASSERT(attack_scan == BASE + 0x100, "more than a page before attack.s, which begins one")
-ASSERT(tick / 256 == only_tick / 256, "hook_in takes tick and only_tick to be in one page")
+ASSERT(tick / 256 == only_tick / 256 && tick / 256 == ahead / 256, "hook_in takes tick, only_tick and ahead to be in one page")
 
 /* A taken branch to another page costs a cycle, and the hottest code has none. */
 ASSERT(move_legal / 256 == legality_end / 256, "move_legal crosses a page: slower, move it")

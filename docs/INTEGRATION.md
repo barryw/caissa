@@ -144,7 +144,7 @@ If you have loaded the engine from a file of its own, look for its name before t
 
 You give commands. The engine calls one routine of yours, the hook, whenever something has happened, with the number of an event in A. Three rules:
 
-1. In an event draw what you like: the zero page is yours. But give no command. The next one comes when the last has returned. Only `move_now`, `cancel`, `write_text` and `read_text` may be called from the hook.
+1. In an event draw what you like: the zero page is yours. But give no command. The next one comes when the last has returned. Only `move_now`, `cancel`, `reply`, `write_text` and `read_text` may be called from the hook.
 2. The **tick**, event 0, is like an interrupt: it has to be quick, uses nothing of `$02` to `$5A`, and answers in A.
 3. Do nothing for an event that you do not know.
 
@@ -680,7 +680,26 @@ think_ahead:
 +       rts
 ```
 
-Do not play a guessed move and take it back instead: `back` empties the table.
+Do not play a guessed move and take it back instead: `back` empties the table. The engine can do that itself:
+
+### Thinking about the answer
+
+`ponder` takes the move that the engine expects of the other side, and thinks about the answer to it. If that move comes, the time until then was won. It is for a hook with ticks:
+
+1. The other side is to move, and no move has come: set the limits as for `go`, and call `ponder`.
+2. When the move is there, write `from`, `to` and `promotion` and call `reply`, in the tick or in an interrupt.
+3. If `reply` answers 0, the engine expected this move and goes on thinking. Its time begins here: `jiffies` count from now on, and if you stop it yourself, so do you.
+4. If `reply` answers 9 or 10, keep the move.
+5. When `ponder` returns 0, both moves have been played, with their events. If it returns 10, nothing has: call `play` with your move, if you have one, and then `go`. If you have none yet, wait for it; you may call `hint` meanwhile, as above.
+
+- **The other's move is heard late.** Its event `MOVE` comes when the engine has found the answer, not when you called `reply`. Show the move yourself before that, if you want to.
+- **The board has the expected move on it** while the search runs, so do not draw from it in a tick.
+- `cancel` ends it at any time, and nothing has been played then, not even a move that was right. `move_now` does the same before the move has come; after it the answer is played.
+- `nodes` count from the beginning. With `NO_TICK`, `jiffies` do as well.
+- `best`, `score` and the others are those of this search afterwards, as after `hint`.
+- With the opening book in use it returns at once if the book has an answer to the expected move.
+
+No example of this repository does it yet.
 
 ## Taking back
 
@@ -885,7 +904,7 @@ acme -I build/6502 -f cbm -o placed.prg examples/placed.a
 x64sc -autostartprgmode 1 -autostart placed.prg
 ```
 
-1. Bring `caissa.rel` into memory, at BASE if it fits there, by `!binary` as here or by a `LOAD` of its own. **While `place` runs, the file must be RAM that the processor sees.** It has 28,246 bytes, with the book 30,323. So it begins no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out. For a higher BASE put it lower, and the routine moves it: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9E72`.
+1. Bring `caissa.rel` into memory, at BASE if it fits there, by `!binary` as here or by a `LOAD` of its own. **While `place` runs, the file must be RAM that the processor sees.** It has 28,357 bytes, with the book 30,434. So it begins no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out. For a higher BASE put it lower, and the routine moves it: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9EE1`.
 2. Switch BASIC out, if the map says so. That may come after loading: `LOAD` writes to the RAM under BASIC in any case. Here the file reaches to `$AE55`, and is loaded and started from BASIC like any other.
 3. Fill in 16 bytes of zero page, anywhere from `$02` to `$FF`: where the file lies, BASE, WORK, TT, 2 bytes each, and ZP, the first of the engine's 89 bytes, 1 byte. The other 7 are the routine's.
 4. `JSR` to it with the address of these bytes in X. A is 0 if the addresses are possible, and then the image is there.

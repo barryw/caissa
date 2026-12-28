@@ -697,6 +697,35 @@ suites {
       assert([caissa_callback].w == [callback], "It is there again after a search with ticks")
     }
 
+    test("ponder-in-vain", "Status 10: another move comes than the one expected, and the game is as it was") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_depth] = 3
+      jsr([go], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_depth] = 0
+      jsr([keep], stop_on_address = [returned], fail_on_brk = true)
+      [caissa_from] = $55
+      [caissa_to] = $55
+      [act_on] = [CAISSA_EVENT_TICK]
+      [act_at] = 100
+      [act_with] = [caissa_reply]
+      jsr([ponder], stop_on_address = [returned], fail_on_brk = true)
+
+      assert([answer] == [CAISSA_NO_ANSWER], "It is not the expected one")
+      assert(a == [CAISSA_NO_ANSWER], "Nothing has been played")
+      assert([ticks].w >= 100, "The engine was thinking")
+      assert([caissa_number].w == 1, "One half-move, as before")
+      jsr([reply], stop_on_address = [returned], fail_on_brk = true)
+      assert(a == [CAISSA_NOT_THINKING], "Nothing waits for a move now")
+    }
+
+    test("ponder-nothing", "A new game: the engine expects no move, and returns at once") {
+      jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
+      jsr([ponder], stop_on_address = [returned], fail_on_brk = true)
+
+      assert(a == [CAISSA_NO_ANSWER], "Status 10")
+      assert([ticks].w == 0, "It has not thought")
+    }
+
     test("move-now-without-ticks", "The order works without ticks, here from the host's own callback") {
       jsr([new_game], stop_on_address = [returned], fail_on_brk = true)
       [caissa_callback] = [callback]

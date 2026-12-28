@@ -10,7 +10,7 @@ In assembly an address is `caissa_` and the name in small letters, `caissa_go`, 
 - **Zero page**: while a call runs, the 89 bytes from `$02` to `$5A` belong to the engine. It gives them back as they were. In every event but the tick they are yours, too.
 - **Stack**: 48 bytes at most, with the return address of your `JSR`. What your hook and interrupts need comes on top.
 - **I** is never changed, and interrupts are never blocked. **D** may be set when you call.
-- **While a call runs**, an interrupt may call `move_now`, `cancel` and `stop`. The hook may call `move_now`, `cancel`, `write_text` and `read_text`. Any other command answers `BUSY` and does nothing. A call of the bare core is not protected in this way: do not do it.
+- **While a call runs**, an interrupt may call `move_now`, `cancel`, `reply` and `stop`. The hook may call these but `stop`, and `write_text` and `read_text`. Any other command answers `BUSY` and does nothing. A call of the bare core is not protected in this way: do not do it.
 - **Reading the block** while a call runs: only what [a search reports](#what-a-search-reports), and in an event what that event says.
 
 ## Commands
@@ -35,11 +35,15 @@ They send events to your hook, and they know when a game is over. They return th
 | `$5827` | `write_text` | `from`, `to`, `promotion` | writes the move to `text`, as `e2e4` or `e7e8q`: small letters in ASCII | 0 |
 | `$582A` | `read_text` | `text` | the other way, small or capital letters. More than a move is none | 0 2 |
 | `$582D` | `reset` | | makes the engine ready after [a command that never returned](INTEGRATION.md#if-your-program-is-broken-off) | 0 |
+| `$5830` | `ponder` | limits, `flags`, `log` | while the other side is to move: expects a move and [thinks about the answer](INTEGRATION.md#thinking-about-the-answer) | 0 4 5 6 8 10 |
+| `$5833` | `reply` | `from`, `to`, `promotion` | tells `ponder` that the other's move has come | 0 9 10 |
 
 - `resign` and `flag` are for the side to move, unless you write the other one to `side`: 0 White, 8 Black.
 - `flag` is always a loss, also against a bare king, where the laws of chess give a draw. A host that wants this rule looks at the board and calls `draw`.
 - `move_now` and `cancel` change A and flags only. They may come at any moment. If a search gets both, `cancel` wins. `go` and `hint` answer 0 after either, and `why` tells which.
-- `move_now`, `cancel`, `write_text` and `read_text` do not write the field `status`: go by A.
+- `ponder` answers 0 if the move that came was the one expected: it is played then, and the engine's answer too. After 10 nothing has been played. It answers 10 if another move came, if the search ended before the move did, and at once if the engine expects none.
+- `reply` answers 0 if the move is the one expected: the search goes on, and `jiffies` count from here. 10: it is another one, and the search ends. 9: no `ponder` waits for a move, so keep it for `play`. It changes A and flags only, and does not test whether the move is legal.
+- `move_now`, `cancel`, `reply`, `write_text` and `read_text` do not write the field `status`: go by A.
 - `targets` answers `count` = 0 for a square without a piece that can move. That is no error.
 
 ## The hook
@@ -69,10 +73,11 @@ A later version may have more events: do nothing for a number that you do not kn
 | `back` | `TICK`s, `UNMOVE`, `TURN` |
 | `go` | `THINKING`, `TICK`s and `INFO`s, `BESTMOVE`, `MOVE`, then `TURN` or `GAMEOVER`. Cancelled, it ends with `BESTMOVE` |
 | `hint` | `THINKING`, `TICK`s and `INFO`s, `HINT` |
+| `ponder` | `TICK`s. If the expected move comes, `INFO`s too, then `MOVE` and `TURN` for that move, `BESTMOVE`, `MOVE`, and `TURN` or `GAMEOVER` for the answer |
 | `resign`, `draw`, `flag` | `GAMEOVER` |
 | any of these or `targets`, if refused | `REFUSED` alone |
 
-The other five send none, and nor does the answer `BUSY`. The answer to a tick of `back` means nothing: taking back always goes to its end, and `move_now` and `cancel` answer 9 then.
+The other six send none, and nor do the answers `BUSY` and `NO_ANSWER`. The answer to a tick of `back` means nothing: taking back always goes to its end, and `move_now` and `cancel` answer 9 then.
 
 **Change `hook` between commands only.** The hook itself may also set it to 0 in the middle of one: then nothing more is heard, and `jiffies` has no clock any more. An interrupt must not: if it comes between the test of `hook` and the jump, the engine jumps to a wrong address.
 
@@ -152,7 +157,8 @@ Castling is the move of the king by two files.
 | 6 | `GAME_IS_OVER` | only a new game or `back` goes on |
 | 7 | `WHICH_PIECE` | the move is right, but `promotion` is missing |
 | 8 | `BUSY` | another command runs. Only in A, the field stays as it was |
-| 9 | `NOT_THINKING` | no search runs that could end. Only in A |
+| 9 | `NOT_THINKING` | no search runs that could end, or that waits for a move. Only in A |
+| 10 | `NO_ANSWER` | `ponder` has played nothing; from `reply`: the engine expected another move, and then only in A |
 
 ### game_state and result
 
@@ -270,7 +276,8 @@ In cycles; a C64 has 985,248 in a second as PAL and 1,022,727 as NTSC. The round
 | `back` | | as `take_back`, and one `state` |
 | `targets` | | as one `state` |
 | `go` | | the search, and then as `play`: 53,700 more than `search` was measured |
-| `move_now`, `cancel`, `stop`, `resign`, `draw`, `flag`, `write_text`, `read_text`, `reset` | | nothing that is worth counting |
+| `ponder` | | 47,178 to the first tick were measured in 200 positions from games. After the right move `MOVE` comes when the search has ended, and then all is as `play` and the end of `go` |
+| `move_now`, `cancel`, `reply`, `stop`, `resign`, `draw`, `flag`, `write_text`, `read_text`, `reset` | | nothing that is worth counting |
 
 **How soon a search ends** after `move_now`, `cancel`, `stop` or your answer to a tick: at most 100,000 cycles, a tenth of a second, once it knows a legal move. In the first moments of a search it may know none yet, and there is no bound. The move is always a legal one. The most that was measured from `move_now` to the event `BESTMOVE`, which is no bound either:
 

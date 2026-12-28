@@ -106,7 +106,7 @@ def test_the_tables_have_every_name_of_the_header():
         if name.lower() in api and int(value, 16) < 0x5FFD and name not in ("BASE", "NONE", "ROOK", "BISHOP", "KNIGHT"):
             assert re.search(rf"\| `\${int(value, 16):0{4 if int(value, 16) > 0xFF else 2}X}` \| `{name.lower()}` \|", api), name
     entries = re.findall(r"^\| `\$[0-9A-F]+` \| `(\w+)` \|", api, re.M)
-    assert len(entries) == len(set(entries)) == 25
+    assert len(entries) == len(set(entries)) == 27
     for name, place in re.findall(r"CAISSA_AT\((\w+), (\d+)\);", header):
         assert re.search(rf"\| {place} \| `{name}` \|", api), name
     for name, value in re.findall(r"^    CAISSA_(?:EVENT_)?([A-Z_]+) = (\d+)", header, re.M):
@@ -124,12 +124,12 @@ def test_the_bounds_and_statuses_of_the_calls():
         assert re.search(rf"^\|[^|]*`{name}`[^|]*\| {int(bound):,} \|", api, re.M), name
     source = (ROOT / "src/game.s").read_text()
     own = {"from_fen": {1}, "from_board": {1}, "play": {2, 7}, "back": {3}, "go": {5}, "hint": {5}, "move_now": {9}, "cancel": {9},
-           "read_text": {2}}
+           "read_text": {2}, "ponder": {5, 10}, "reply": {9, 10}}
     rows = re.findall(r"^\| `\$58\w\w` \| `(\w+)` \|.*\| ([\d ]+) \|$", api, re.M)
-    assert len(rows) == 16
+    assert len(rows) == 18
     for name, statuses in rows:
         shared = set()
-        if name not in ("move_now", "cancel", "write_text", "read_text", "reset"):
+        if name not in ("move_now", "cancel", "write_text", "read_text", "reset", "reply"):
             tests = re.search(rf"^{name}:.*?ldx #(\d)\n        jsr begin$", source, re.M | re.S)[1]
             shared = {8} | [set(), {4}, {4, 6}][int(tests)]
         assert set(map(int, statuses.split())) == {0} | shared | own.get(name, set()), name

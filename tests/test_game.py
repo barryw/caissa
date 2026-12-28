@@ -1238,7 +1238,7 @@ def test_the_header_has_the_numbers_of_the_core(image):
                 continue
             assert value == names[layout] - address * names["image_start"], name
         count += 1
-    assert count == 114
+    assert count == 117
 
 
 SOURCE = """

@@ -34,6 +34,8 @@
 #define CAISSA_WRITE_TEXT 0x5827
 #define CAISSA_READ_TEXT  0x582A
 #define CAISSA_RESET      0x582D
+#define CAISSA_PONDER     0x5830
+#define CAISSA_REPLY      0x5833
 
 /* Entries of the bare core, from CAISSA_BASE on. The hook hears nothing of them. */
 #define CAISSA_INIT      0x00
@@ -63,7 +65,8 @@ enum {
     CAISSA_GAME_IS_OVER = 6,        /* only a new game or caissa_back goes on */
     CAISSA_WHICH_PIECE = 7,         /* play: the move is right, but promotion is missing */
     CAISSA_BUSY = 8,                /* another command runs. Returned, not in status */
-    CAISSA_NOT_THINKING = 9         /* move_now, cancel: no search runs. Returned, not in status */
+    CAISSA_NOT_THINKING = 9,        /* move_now, cancel, reply: no search runs. Returned, not in status */
+    CAISSA_NO_ANSWER = 10           /* ponder: nothing was played; reply: the engine expected another move */
 };
 
 /* What legal and state say of the game: game_state. From CAISSA_REPEATED on it is a draw. */
@@ -289,6 +292,11 @@ static inline uint8_t caissa_back(void) { return caissa_command(CAISSA_BACK); }
 /* The core thinks within the limits, and plays; or only says what it would play. */
 static inline uint8_t caissa_go(void) { return caissa_command(CAISSA_GO); }
 static inline uint8_t caissa_hint(void) { return caissa_command(CAISSA_HINT); }
+
+/* While the other side is to move: the core expects a move and thinks about its answer. When the move comes the tick or an
+ * interrupt writes it to from, to and promotion and calls CAISSA_ASM(CAISSA_REPLY). CAISSA_DONE: that and the answer are
+ * played. CAISSA_NO_ANSWER: nothing is, go on with caissa_play and caissa_go. */
+static inline uint8_t caissa_ponder(void) { return caissa_command(CAISSA_PONDER); }
 
 /* loser: 0 or CAISSA_BLACK. */
 static inline uint8_t caissa_resign(uint8_t loser)

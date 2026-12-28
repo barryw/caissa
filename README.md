@@ -150,7 +150,7 @@ make version        # version, commit and SHA-256 of the engine
 | `make release` | the archives of a release |
 | `make` | lists all there is to make |
 
-The engine of version 1.1.0 comes out the same byte for byte. Its SHA-256 is `49a0473fbb1e1e9d6df7fe1df5f1f777e75f71b22dd4fc2c85c0046db084a4d4`.
+The engine of version 1.1.0 comes out the same byte for byte. Its SHA-256 is `81ad65fc22f06a028b24bb48904ea0f067ceeec744d5950f29535bee2865d385`.
 
 ## In memory
 
@@ -169,7 +169,7 @@ That leaves `$0801` to `$1FFF` and `$C000` to `$CFFF` to your program, with the 
 - **Search**: iterative deepening and alpha-beta, with a hash table, null move, killers and history, late move reductions, and a search of captures at the end of each line.
 - **Speed**: in the matches against Quirkafleeg it searched 3,678 positions a move at 15 seconds, 4.78 half-moves deep in the mean, and 48,705 at about 3 minutes, 7.43 deep.
 - **Opening book**: 409 positions in 2 KB, if you want it. In a test of 32,000 games it showed neither a gain nor a loss.
-- **Interface**: 16 commands and one hook that hears of 11 kinds of events. Nine more calls are for a program that wants to do the rest itself.
+- **Interface**: 18 commands and one hook that hears of 11 kinds of events. Nine more calls are for a program that wants to do the rest itself.
 
 ## How it is tested
 
