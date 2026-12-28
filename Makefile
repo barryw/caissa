@@ -415,12 +415,12 @@ has-python:
 	@$(PY) -c 'import chess, numpy, pytest' || \
 	    { echo "$(PY) does not run, or lacks one of chess, numpy and pytest: PY= is a Python 3 that has them" >&2; exit 1; }
 
-test: has-python all c-test     ## every test; those of programs that are not here are skipped
+test: has-python all c-test c-test-classic     ## every test; those of programs that are not here are skipped
 	$(PYTEST) tests
 
 # These took 385 of 426 seconds.
 SLOW := core shadow match colossus quirkafleeg leo chessxl
-test-fast: has-python all c-test        ## without the longest: engine against model, matches, real opponents
+test-fast: has-python all c-test c-test-classic        ## without the longest: engine against model, matches, real opponents
 	$(PYTEST) tests $(SLOW:%=--ignore=tests/test_%.py)
 
 # Whole searches of the 6502 core, through its jump table, and of the model: 1,200 positions twice, the second
@@ -469,6 +469,10 @@ test-vice: has-python hosts     ## the example hosts, the placed engine and the 
 	$(PY) tests/vice_opcodes.py
 
 c-test: $(C_TESTS) $(C_TESTS:$(B)/%=run-%) size-limits
+
+.PHONY: c-test-classic
+c-test-classic: build/hash_keys.h       # made first, or both would make it
+	@$(MAKE) --no-print-directory EVAL=classic c-test
 
 test-san: $(C_TESTS:$(B)/%=run-san_%)   ## the tests in C with the sanitizers of the compiler
 

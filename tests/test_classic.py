@@ -1,10 +1,17 @@
-"""Caïssa Classic, the evaluation without a network: that the build keeps the two evaluations apart."""
+"""Caïssa Classic, the evaluation without a network: that the build keeps the two evaluations apart, and its
+features, from `model features` to fitted weights."""
+import re
 import subprocess
+import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools/train"))
+import dataset  # noqa: E402
+import fit_classic  # noqa: E402
 
 
 def make(*arguments):
@@ -45,3 +52,86 @@ def test_one_evaluation_is_never_taken_for_the_other(classic):
     assert make("image", "build/curve/model").returncode == 0
     assert [path.read_bytes() for path in files] == before
     assert answer(classic) != answer(ROOT / "build/curve/model")
+
+
+# ---- features and weights ----
+
+@pytest.fixture(scope="module")
+def played(classic, tmp_path_factory):
+    """At least 10,000 positions of quick self-play."""
+    path = tmp_path_factory.mktemp("classic") / "played.bin"
+    subprocess.run([classic, "gen", "5", "500", "200", path], check=True)
+    return path
+
+
+def shipped_weights():
+    text = (ROOT / "model" / "classic_weights.h").read_text().split("WEIGHT", 1)[1]
+    return np.array([(int(a), int(b)) for a, b in re.findall(r"\{(-?\d+),(-?\d+)\}", text)])
+
+
+def test_exported_features_times_weights_is_the_evaluation(classic, played, tmp_path):
+    records = dataset.load([played])
+    records = records[~dataset.is_separator(records)]
+    subprocess.run([classic, "features", played, tmp_path / "features"], check=True)
+    features = fit_classic.Features(tmp_path / "features")
+    assert len(features) == len(records) >= 10_000
+    scores = np.clip(fit_classic.score(features, shipped_weights()), -10000, 10000)
+    assert np.abs(scores - features.eval).max() < 1.01      # .01 for 32-bit floats
+    assert np.abs(features.eval).max() > 300 and (features.eval < 0).any()
+
+
+def test_groups_cover_the_features(classic):
+    groups = fit_classic.feature_groups(classic)
+    assert sum(n for _, n in groups) == len(shipped_weights())
+    assert [name for name, _ in groups[:6]] == [
+        f"{piece}_square" for piece in ("pawn", "knight", "bishop", "rook", "queen", "king")]
+
+
+def test_bad_input_is_an_error(classic, played, tmp_path):
+    data = played.read_bytes()
+    cases = {"short": data[:50], "side": data[:32] + b"\2" + data[33:36], "empty board": bytes(36)}
+    for name, content in cases.items():
+        (tmp_path / name).write_bytes(content)
+        result = subprocess.run([classic, "features", tmp_path / name, tmp_path / f"{name}.out"],
+                                capture_output=True, text=True)
+        assert result.returncode == 1 and result.stderr, name
+
+
+def test_fit_recovers_known_weights(classic, played, tmp_path):
+    """Targets made from chosen weights lead back to them."""
+    groups = fit_classic.feature_groups(classic)
+    size = sum(n for _, n in groups)
+    records = dataset.load([played])
+    features = fit_classic.extract(classic, records[~dataset.is_separator(records)])
+    true = np.zeros((size, 2))
+    for piece, value in enumerate(((.4, .6), (1.2, 1.1), (1.3, 1.3), (2, 2.4), (4, 4.5))):
+        true[piece * 64:piece * 64 + 64] = value
+    target = fit_classic.sigmoid(fit_classic.score(features, true))
+    found = fit_classic.fit(features, target, fit_classic.penalty(groups, 1e-3)).reshape(2, -1).T
+    material = np.array([found[i * 64:i * 64 + 64].mean(axis=0) for i in range(5)])
+    assert np.allclose(fit_classic.score(features, found), fit_classic.score(features, true), atol=.05)
+    assert np.allclose(material, true[:320:64], atol=.1)
+
+
+def test_loss_of_a_certain_prediction_is_finite():
+    certain = np.array([0, 1], np.float32)
+    assert 0 <= fit_classic.log_loss(certain, np.array([0., 1.])) < 1e-6
+    assert 10 < fit_classic.log_loss(certain, np.array([1., 0.])) < 30
+
+
+def test_scale_is_the_one_that_made_the_results():
+    rng = np.random.default_rng(3)
+    records = np.zeros(200_000, dataset.RECORD)
+    records["score"] = rng.integers(-800, 800, len(records))
+    records["result"] = 2 * (rng.random(len(records)) < fit_classic.sigmoid(records["score"] / 240))
+    records["score"][:100] = 29_990         # mates are left out
+    records["result"][:100] = 0
+    assert abs(fit_classic.best_scale(records) - 240) <= 15
+
+
+def test_the_command_writes_a_weight_for_each_feature(classic, played, tmp_path):
+    out = tmp_path / "classic_weights.h"
+    subprocess.run([sys.executable, ROOT / "tools/train/fit_classic.py", played, "--out", out, "--note", "a test", "--model", classic],
+                   check=True, capture_output=True)
+    text = out.read_text()
+    assert f"WEIGHT[{len(shipped_weights())}][2]" in text and text.count("{") == 1 + len(shipped_weights())

@@ -4,6 +4,8 @@
  *   model gen SEED GAMES NODES OUT [MOVES]
  *                            play itself and record positions for training
  *   model evaluate IN OUT    write eval() of each position in self-play data
+ *   model features           EVAL=classic only: name the evaluation's groups of features and their sizes
+ *   model features IN OUT    and write the features of each position in self-play data
  *   model                    read commands from standard input, one per line:
  *
  *     new                                        forget the last game; first position
@@ -511,12 +513,62 @@ static int run_evaluate(int argc, char **argv)
     return 0;
 }
 
+#ifdef EVAL_CLASSIC
+/* OUT gets cells of 4 bytes, two little-endian words; tools/train/fit_classic.py reads them. Every position, in
+ * the order of IN, has a cell 0xFFFF, phase; a cell 0xFFFE, eval() from White's view; and one cell for each feature
+ * whose count is not 0: its number, the count of White less that of Black. Separators are left out. */
+static void put_cell(FILE *out, uint16_t a, uint16_t b)
+{
+    putc(a & 0xFF, out);
+    putc(a >> 8, out);
+    putc(b & 0xFF, out);
+    putc(b >> 8, out);
+}
+
+static int run_features(int argc, char **argv)
+{
+    uint8_t record[RECORD_SIZE];
+    size_t size;
+    FILE *in, *out;
+
+    if (argc == 0) {
+        for (const FeatureGroup *g = eval_groups; g->name; g++) printf("%s %d\n", g->name, g->count);
+        return 0;
+    }
+    if (argc != 2) {
+        fprintf(stderr, "usage: model features [IN OUT]\n");
+        return 2;
+    }
+    in = fopen(argv[0], "rb");
+    if (!in) fail("cannot open %s: %s", argv[0], strerror(errno));
+    out = create_output(argv[1]);
+    for (long n = 0; (size = fread(record, 1, RECORD_SIZE, in)) == RECORD_SIZE; n++) {
+        Position p;
+        int8_t count[EVAL_FEATURES];
+
+        if (record[32] == 0xFF) continue;       /* separator */
+        read_record(&p, record, n);
+        put_cell(out, 0xFFFF, eval_features(&p, count));
+        put_cell(out, 0xFFFE, p.side == WHITE ? eval(&p) : -eval(&p));
+        for (int i = 0; i < EVAL_FEATURES; i++)
+            if (count[i]) put_cell(out, i, count[i]);
+    }
+    if (size || ferror(in)) fail("cannot read %s to the end of a record", argv[0]);
+    fclose(in);
+    finish_output(out, argv[1]);
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc == 1) return run_protocol();
     if (!strcmp(argv[1], "perft")) return run_perft(argc - 2, argv + 2);
     if (!strcmp(argv[1], "gen")) return run_gen(argc - 2, argv + 2);
     if (!strcmp(argv[1], "evaluate")) return run_evaluate(argc - 2, argv + 2);
+#ifdef EVAL_CLASSIC
+    if (!strcmp(argv[1], "features")) return run_features(argc - 2, argv + 2);
+#endif
     fprintf(stderr, "usage: model [perft FEN DEPTH | gen SEED GAMES NODES OUT [MOVES]"
                     " | evaluate IN OUT]\n");
     return 2;
