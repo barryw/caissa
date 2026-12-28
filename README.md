@@ -213,4 +213,4 @@ Caïssa is under the [BSD 2-Clause license](LICENSE). `chess.prg` also has runti
 
 Thanks to the people behind [llvm-mos](https://github.com/llvm-mos/llvm-mos), [VICE](https://vice-emu.sourceforge.io), [python-chess](https://github.com/niklasf/python-chess), [sim6502](https://github.com/barryw/sim6502) and [Stockfish](https://stockfishchess.org). And to the authors of Colossus Chess, The Final ChessCard, Quirkafleeg, LEO and Chess XL: a chess engine needs good opponents, and these are.
 
-Caïssa is the goddess of chess.
+Caïssa is the goddess of chess, and others have named programs after her. One of them is for the C64 too: [Caissa 5.2](https://archive.org/details/Caissa_1986_Dynamics_de) by Friedhelm Wrensch, from the eighties. This one shares the name with it, and nothing else.
