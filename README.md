@@ -28,7 +28,7 @@
 Caïssa played long matches against other chess programs for the C64. The score counts a win as one point and a draw as half. Below it is the 95% interval: the smaller the match, the wider it is.
 
 <p align="center">
-  <img src="docs/strength.svg" width="720" alt="Bar chart of Caïssa's score in the twelve matches of the table below: every bar is over the line of an even match, the longest against Colossus, the shortest against The Final ChessCard with its time credit">
+  <img src="docs/strength.svg" width="720" alt="Bar chart of Caïssa's score in the thirteen matches of the table below: every bar is over the line of an even match, the longest against Caissa 5.2, the shortest against The Final ChessCard with its time credit">
 </p>
 
 | Opponent | Caïssa's score | Time a move | Games |
@@ -45,16 +45,17 @@ Caïssa played long matches against other chess programs for the C64. The score 
 | Chess XL 1.1.2 with a 16 MB REU, Caïssa without | **76.6%**<br>73.1–80.2% | about 17 s | 400 |
 | Colossus Chess 4.0, default level | **95.25%**<br>93.4–97.1% | 14 million cycles | 400 |
 | Colossus Chess 4.0, at its strongest | **97.25%**<br>95.1–99.4% | 180 s | 200 |
+| Caissa 5.2 by Friedhelm Wrensch | **98.0%**<br>96.5–99.5% | 30 s | 200 |
 
 **The rating is between about 2160 and 2300 at 3 minutes a move**: around 2200, give or take 100, on the scale of Stockfish's levels. At 14 seconds a move it is between about 1780 and 1890. **This is not a FIDE rating.** Caïssa has played programs, not rated people.
 
 Please read the scores with this beside them:
 
-- **Nothing was played on a real C64.** The programs ran in simulators that count cycles and in the emulator [VICE](https://vice-emu.sourceforge.io). Seconds are for Caïssa with the screen off; with it on it needs 7 to 9% more. LEO cannot switch its screen off, which takes about 5.5% of its cycles, and they count.
+- **Nothing was played on a real C64.** The programs ran in simulators that count cycles and in the emulator [VICE](https://vice-emu.sourceforge.io). Seconds are for Caïssa with the screen off; with it on it needs 7 to 9% more. LEO cannot switch its screen off, which takes about 5.5% of its cycles, and they count. Caissa 5.2 played with its screen on, too.
 - **The hardware is not always the same.** The Final ChessCard has a 65SC02 of its own, at about five times the C64's clock rate. Its time credit gives it more time still, and with it the match is at its closest. The two equal matches are without that credit. With it, as the card is sold, the C64 would have asked the card for about 642 s a move at level 244, so 86.75% is no result against that level as sold. And the times are equal with Caïssa's screen off; with it on, Caïssa would need as much as the card or more.
 - **The clock was kept outside the engine.** The match program spent Caïssa's time unevenly, more on hard moves. The engine does not do that by itself, and the game below does not do it either.
-- **Caïssa had no opening book and did not think on the opponent's time.** Nor did the opponents, but for Colossus at its strongest, which did both. All the opponents can, but we switched it off, so these are not always the settings they start with. Only Chess XL's book cannot be switched off, but the openings leave it.
-- **Colossus's games were not all played out.** There a side that was ahead by a rook for ten half-moves won.
+- **Caïssa had no opening book and did not think on the opponent's time.** Nor did the opponents, but for Colossus at its strongest, which did both. All the opponents can, but we switched it off, so these are not always the settings they start with. Of Caissa 5.2 we have seen no book. Only Chess XL's book cannot be switched off, but the openings leave it.
+- **The games against Colossus and Caissa 5.2 were not all played out.** There a side that was ahead by a rook for ten half-moves won.
 
 [docs/RESULTS.md](docs/RESULTS.md) has every match with its conditions, and one more against Quirkafleeg, in which Caïssa had no clock.
 

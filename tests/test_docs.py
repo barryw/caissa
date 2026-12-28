@@ -197,16 +197,18 @@ def facts():
         f"With it, as the card is sold, the C64 would have asked the card for about {credit} s a move at level 244, so 86.75% is no result against that level as sold.",
         "the times are equal with Caïssa's screen off", "**The clock was kept outside the engine.**",
         "**Caïssa had no opening book and did not think on the opponent's time.**", "All the opponents can, but we switched it off, so these are not always the settings they start with",
+        "Caissa 5.2 played with its screen on, too.", "Of Caissa 5.2 we have seen no book.",
+        "**The games against Colossus and Caissa 5.2 were not all played out.**", "the longest against Caissa 5.2",
         "ahead by a rook for ten half-moves won", "Nine more calls are for a program"]
 
 
 def test_the_scores_of_the_readme_are_those_of_the_results():
     """Opponent, time, games, score and interval of every row; and no match of the delivered engine is left out in silence."""
     ours = summary()
-    assert len(ours) == 13
+    assert len(ours) == 14
     readme, used = (ROOT / "README.md").read_text(), []
     rows = re.findall(r"^\| (.+) \| \*\*([\d.]+%)\*\*<br>([\d.]+–[\d.]+%) \| (.+) \| (\d+) \|$", readme, re.M)
-    assert len(rows) == readme.count("–") == 12
+    assert len(rows) == readme.count("–") == 13
     for opponent, score, interval, time, games in rows:
         interval = interval.replace("–", "% to ")
         (n, text, note), = [(n, text, note) for n, (text, note) in enumerate(ours) if text.startswith(f"**{score}** ({interval}) against ")]
@@ -219,7 +221,7 @@ def test_the_scores_of_the_readme_are_those_of_the_results():
         assert ("UNEQUAL" in text) == ("with its time credit" in opponent), opponent
         assert ("strongest" in text) == ("strongest" in opponent) and ("tournament level" in text) == ("tournament level" in opponent)
         assert ("16 MB REU" in text) == ("16 MB REU, Caïssa without" in opponent)
-    left_out, = set(range(13)) - set(used)
+    left_out, = set(range(14)) - set(used)
     assert "**Caïssa without a clock**" in ours[left_out][0] and "one more against Quirkafleeg, in which Caïssa had no clock" in readme
 
 
@@ -228,7 +230,7 @@ def test_the_chart_shows_the_scores_of_the_readme():
     chart, readme = (ROOT / "docs/strength.svg").read_text(), (ROOT / "README.md").read_text()
     rows = re.findall(r"\| \*\*([\d.]+)%\*\*<br>([\d.]+)–([\d.]+)% \|", readme)
     bars = re.findall(r'class="b" d="M232 \d+H([\d.]+)a4.*?class="i" d="M([\d.]+) .*?class="j" d="M[\d.]+ \d+H([\d.]+)M.*?class="v">([\d.]+)%<', chart)
-    assert len(bars) == len(rows) == 12
+    assert len(bars) == len(rows) == 13
     for (score, low, high), (end, left, right, says) in zip(sorted(rows), sorted(bars, key=lambda bar: bar[3])):
         assert says == score
         for place, percent in (float(end) + 4, score), (left, low), (right, high):

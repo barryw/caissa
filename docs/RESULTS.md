@@ -6,7 +6,7 @@ How strong Caïssa 1.0.0 is, and how long it takes. The programs ran in simulato
 
 ## Matches
 
-Caïssa and Colossus Chess 4.0 ran in simulators that count cycles, The Final ChessCard's own processor too, Quirkafleeg, LEO and Chess XL in VICE. The cycles of the screen are counted for LEO alone, which cannot switch it off. The ChessCard does not depend on the screen, so against it this favours Caïssa. Intervals are 95%, by pairs of games: each opening is played with both colours. Against Colossus a side ahead by a rook for ten half-moves wins, without playing on; all other games were played out. In "uneven time" a move may take up to twice the usual time; the rule is in [INTEGRATION.md](INTEGRATION.md#uneven-time).
+Caïssa and Colossus Chess 4.0 ran in simulators that count cycles, The Final ChessCard's own processor too, Quirkafleeg, LEO, Chess XL and Caissa 5.2 in VICE. The cycles of the screen are counted for LEO, which cannot switch it off, and for Caissa 5.2, which played with it on. The ChessCard does not depend on the screen, so against it this favours Caïssa. Intervals are 95%, by pairs of games: each opening is played with both colours. Against Colossus and Caissa 5.2 a side ahead by a rook for ten half-moves wins, without playing on; all other games were played out. In "uneven time" a move may take up to twice the usual time; the rule is in [INTEGRATION.md](INTEGRATION.md#uneven-time).
 
 | Result | To be said beside it |
 |---|---|
@@ -23,8 +23,9 @@ Caïssa and Colossus Chess 4.0 ran in simulators that count cycles, The Final Ch
 | **73.1%** (69.0% to 77.3%) against The Final ChessCard, BROM 1.5, level 15, **at equal time, without the card's time credit**, 400 games, 13.3 million cycles a move | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** Caïssa used 6.5% less time; equal time holds with the screen off, with it on Caïssa would be at the card's mean or over it. The C64's program would have asked the card for about 27 s a move and not 15, see the next row. With uneven time, as above; no clock on either side, no book, no thinking on the other's time |
 | **61.1%** (56.5% to 65.8%) against the same card and level **with its time credit, at UNEQUAL time in the card's favour**: 24.7 s a move for the card, 13.8 s for Caïssa, 400 games | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate**, and 1.78 times Caïssa's time besides. Otherwise as above. The credit is what the C64 sent in MAME, but for 2 s too much, in the card's favour, in the first search of 87 games |
 | **86.75%** (82.6% to 90.9%) against the same card, level 244, about 170 s a move, **at equal time, without the card's time credit**, 200 games, 161 million cycles a move | **The card has its own 65SC02 at 5 MHz, about five times the C64's clock rate.** Caïssa used 4.5% less time; equal time holds with the screen off, with it on Caïssa would be over the card's mean. Otherwise as above. **Not the product's level 244**: with the credit the C64 would have asked for about 642 s a move. That was not played |
+| **98.0%** (96.5% to 99.5%) against Caissa 5.2 by Friedhelm Wrensch, which shares only the name with this engine, at 30 s a move, 200 games, +676 Elo | **Caissa 5.2 thinks with its screen on**, and that counts; ours is counted with the screen off. With uneven time, as above; a move may take 59 million cycles. Caïssa used 2.3% less time a move; without the cycles of the screen, about 5.5%, it would be about 3% more. Caissa 5.2 thinks on the other's time, but it stood still then. 106 games decided by material, among them 105 of Caïssa's 193 wins. **An earlier run is void and not counted**, by the rule that no more than 5 openings may fail: 6 did, after 109 wins, 4 draws and a loss. In 4 the match program lost a command to VICE, which is mended; in 2 the king of Caissa 5.2 was missing from its screen, for a reason not found, and neither that nor any other fault came again in this match. The copy is that of the [Internet Archive](https://archive.org/details/Caissa_1986_Dynamics_de), in which somebody left a greeting; its program code is the same in a second copy, from elsewhere |
 
-The mean depth was 4.7 half-moves against Colossus at its default level and 7.3 at its strongest. Against Quirkafleeg Caïssa completed 4.78 half-moves and 3,678 positions a move in the mean at 15 s, 7.43 and 48,705 at about 3 minutes.
+The mean depth was 4.7 half-moves against Colossus at its default level and 7.3 at its strongest. Against Quirkafleeg Caïssa completed 4.78 half-moves and 3,678 positions a move in the mean at 15 s, 7.43 and 48,705 at about 3 minutes. Against Caissa 5.2 it was 5.47 and 8,461.
 
 The ChessCard ran in a simulator of the card, with its own ROM, which is not in the repository. Ten games were compared with the whole cartridge in MAME: 431 of 432 moves were the same in move, score, depth and state.
 
@@ -47,6 +48,7 @@ Sides, clocks and levels are explained in `tools/match/engines.py`, the openings
 | `chesscard:15:1.5` | 270 | 45 | 85 | `asm:build/6502/core:14000000:uneven:0.861` | `openings_chesscard.txt`, 0 to 199 |
 | `chesscard:15:1.5:credit` | 217 | 55 | 128 | `asm:build/6502/core:14000000:uneven:0.861` | `openings_chesscard.txt`, 215 to 414 |
 | `chesscard:244:1.5` | 166 | 15 | 19 | `asm:build/6502/core:177344640:uneven:0.878` | `openings_chesscard.txt`, 430 to 529 |
+| `caissa52:30` | 193 | 6 | 1 | `asm:build/6502/core:32000000:uneven:0.93` | `openings_leo.txt`, 100 to 199 |
 
 ## Rating
 
