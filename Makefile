@@ -14,7 +14,7 @@
 # - To run The Final ChessCard: CHESSCARD_ROMS=/path/to/directory with its program ROMs (32 KB files, known by
 #   their SHA-1, see tools/match/chesscard.py). Without it the tests that play it are skipped.
 # - acme, ca65 and KickAssembler (KICKASS=/path/to/KickAss.jar, and java): without one of them its include file is only
-#   compared, not assembled.
+#   compared, not assembled. `make release` and the game for the Plus/4 need acme.
 # - sim6502, the test tool of tests/sim6502, or docker for it: only `make test-sim6502` asks for it.
 # - Stockfish, to make openings (tools/match/make_openings.py) and for matches against `stockfish:ELO`;
 #   without it one test is skipped.
@@ -281,7 +281,7 @@ bump:           ## the next version from the commits, committed and tagged, on m
 	@command -v cog >/dev/null || { echo "cog is not here: https://docs.cocogitto.io" >&2; exit 1; }
 	cog bump --auto --annotated "Caïssa {{version}}"
 release:        ## the archives for a release, build/release/caissa-VERSION.tar.gz and .zip
-	$(MAKE) image relocatable headers game $(IMAGE)/core.prg BOOK=0
+	$(MAKE) image relocatable headers game build/plus4/chess.prg $(IMAGE)/core.prg BOOK=0
 	$(MAKE) image relocatable $(RELEASE)/book/core.prg BOOK=1 TT=0xC000 IMAGE=$(RELEASE)/book
 	$(PY) tools/release.py $(IMAGE) $(RELEASE)/book $(RELEASE)
 	rm -rf "$(RELEASE)/book"
