@@ -13,6 +13,8 @@
 ;   go                              THINKING, BESTMOVE, MOVED, then TURN or GAMEOVER; TICK and INFO after THINKING.
 ;                                   Cancelled, it ends with BESTMOVE
 ;   hint                            THINKING, HINT, with TICK and INFO between them
+;   ponder                          TICK alone; after the right reply INFO too, then MOVED, TURN, BESTMOVE, MOVED, and
+;                                   TURN or GAMEOVER. If nothing comes of it, no more
 ;   resign, draw, flag              GAMEOVER
 ;   any of them, if refused         REFUSED alone, with STATUS. The game is as before, but a bad position leaves none
 ;
@@ -25,15 +27,31 @@
 ; - With NO_TICK in FLAGS neither TICK nor INFO comes. CALLBACK is left alone then, and a search is that of api.s to the
 ;   cycle: without a CALLBACK it costs nothing to have a hook, and needs NODES or DEPTH, and no JIFFIES. What it reports
 ;   can be read as api.s says, and DEPTH_DONE is 0 from THINKING on until there is something.
-; - While a command runs only move_now, cancel, write_text and read_text may be called; any other answers BUSY and does
-;   nothing. The hook may call all four, an interrupt the first two.
-; - move_now and cancel are for a search of go or hint. When none runs they answer NOT_THINKING, and nothing is
+; - While a command runs only move_now, cancel, reply, write_text and read_text may be called; any other answers BUSY and
+;   does nothing. The hook may call all five, an interrupt the first three.
+; - move_now and cancel are for a search of go, hint or ponder. When none runs they answer NOT_THINKING, and nothing is
 ;   kept for the next one.
 ; - Without a hook a search has the host's CALLBACK, and all else is the same but that nobody hears of it.
 ;
+; ponder is for the time of the other side, which is to move. The core takes the reply that its table expects, plays it for
+; itself, and thinks about its own move after that. When the other's move comes, the hook in a TICK, or an interrupt,
+; writes FROM, TO and PROMOTION and calls reply, at any moment. That answers in A:
+;   DONE          it is the one expected. The search goes on, and JIFFIES count from here. In the end ponder plays both
+;                 moves, as play and go would, and answers DONE.
+;   NO_ANSWER     it is not. The search ends, and ponder answers NO_ANSWER: the game is as before, and the host goes on
+;                 with play and go. The table still has what was found.
+;   NOT_THINKING  no ponder waits for a move: it has not begun to, it has ended, or it has one. The host keeps the move
+;                 until ponder has returned, and writes it again.
+; ponder answers NO_ANSWER, too, if there is no legal move to expect or the game would be over after it, and if the search
+; comes to its end, by itself or by an order, before the move does. cancel after the right reply gives up both moves.
+; NODES count from the beginning, and so do JIFFIES if the hook hears no TICK.
+; The guess is taken back before anything is played. So nothing of the game is ever made by a guess: no event, no move in
+; the log. Only the board shows it while the search runs.
+;
 ; reset is for a host that has broken off a command, so that it never returned: see there. It answers DONE.
 ;
-; These four and reset send no event, whatever they answer, and nor does BUSY. targets sends one only if it is refused.
+; These four, reply and reset send no event, whatever they answer, and nor do BUSY and NO_ANSWER. targets sends one only if
+; it is refused.
 ; src/include/caissa_core.h has all numbers for a host.
 
         .include "layout.inc"
@@ -51,7 +69,7 @@ version:
         .byte VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH
 
         .section .game,"ax"
-        .globl game, game_memory, game_memory_end, tick, only_tick
+        .globl game, game_memory, game_memory_end, tick, only_tick, ahead
 
 game:   jmp new_game
         jmp from_fen
@@ -69,6 +87,8 @@ game:   jmp new_game
         jmp write_text
         jmp read_text
         jmp reset
+        jmp ponder
+        jmp reply
 
 ; ---- what the search asks, in place of the host's callback ----
 
@@ -91,6 +111,14 @@ only_tick:
         beq 1f
         jmp (HOOK)
 1:      rts
+
+; The same for ponder. Until the move has come nobody is told what the core thinks, and its time has not begun.
+ahead:  lda hit
+        bne tick
+        jsr only_tick
+        stx started
+        sty started+1
+        rts
 
 inform: lda best_from
         ora best_to
@@ -121,7 +149,7 @@ ticks:  lda HOOK+1
         eor #NO_TICK
 1:      rts
 
-; Puts tick or only_tick, X = its low byte, in CALLBACK, if the hook hears it. Changes A.
+; Puts tick, ahead or only_tick, X = its low byte, in CALLBACK, if the hook hears it. Changes A.
 hook_in:
         lda CALLBACK
         sta callback_kept
@@ -129,7 +157,7 @@ hook_in:
         sta callback_kept+1
         jsr ticks
         beq 1f
-        lda #>tick                      ; link.ld checks that both are in this page
+        lda #>tick                      ; link.ld checks that all are in this page
         sta CALLBACK+1                  ; first: reset goes by it
         stx CALLBACK
 1:      rts
@@ -159,6 +187,32 @@ move_now:
         lda #DONE
         rts
 3:      lda #NOT_THINKING
+        rts
+
+; The other's move has come: FROM, TO, PROMOTION. For ponder, at any moment. Changes A and flags only.
+reply:  cld
+        lda thinking
+        beq 3b
+        lda goal
+        ora hit
+        bne 3b
+        lda STOPPED
+        bne 1f                          ; it ends already
+        lda FROM
+        cmp guess
+        bne 1f
+        lda TO
+        cmp guess+1
+        bne 1f
+        lda guess+2
+        beq 2f                          ; no promotion: then play does not look at it either
+        cmp PROMOTION
+        bne 1f
+2:      inc hit
+        lda #DONE
+        rts
+1:      lda #NO_ANSWER
+        sta STOPPED
         rts
 
 ; ---- after a program that was broken off ----
@@ -330,6 +384,7 @@ send:   ldx HOOK+1
 play:
         ldx #2
         jsr begin
+play_on:
         lda TO
         and #0x88                       ; where a move of api.s has the promotion
         bne bad_move
@@ -417,6 +472,19 @@ back:
 
 ; ---- a move of the core ----
 
+no_limit:
+        lda #NO_LIMIT
+        jmp refuse
+
+in_vain:
+        lda #0
+        sta busy
+        lda #NO_ANSWER
+        sta STATUS
+        rts
+
+ponder: ldy #0
+        beq 1f                          ; always
 go:     ldy #BESTMOVE
         bne 1f                          ; always
 hint:   ldy #HINT
@@ -445,11 +513,19 @@ hint:   ldy #HINT
         sta asked
         sta cancelled
         sta STOPPED
-        inc thinking                    ; from here on move_now and cancel count
+        sta hit
+        tya
+        bne 1f
+        jsr play_guess
+        bcs in_vain
+        inc thinking
+        ldx #<ahead
+        bne 2f                          ; always
+1:      inc thinking                    ; from here on move_now and cancel count
         lda #THINKING
         jsr send
         ldx #<tick
-        jsr hook_in
+2:      jsr hook_in
         jsr search
         jsr hook_out
         lda #0
@@ -458,7 +534,10 @@ hint:   ldy #HINT
         lda STATUS
         beq 3f
         jmp refuse
-3:      jsr find_why
+3:      lda goal
+        beq pondered
+say_best:
+        jsr find_why
         jsr unpack_best
         lda goal
         jsr send
@@ -475,9 +554,122 @@ hint:   ldy #HINT
         jmp play_it
 to_done:
         jmp done
-no_limit:
-        lda #NO_LIMIT
-        jmp refuse
+
+pondered:
+        jsr take_guess_back
+        lda hit
+        beq 1f
+        lda cancelled
+        beq 2f
+1:      jmp in_vain
+2:      ldx #2
+3:      lda guess,x
+        sta FROM,x
+        dex
+        bpl 3b
+        jsr play_on                     ; which ends as a command does; the search has ended, so nothing can come between
+        inc busy
+        lda #BESTMOVE
+        sta goal
+        bne say_best                    ; always
+
+; Plays the reply that the table expects, for the search alone. Out: carry set = there is none, or the game is over after
+; it, and nothing has changed. Changes all registers.
+play_guess:
+        jsr enter
+        jsr eval_reset                  ; as make_move has it
+        jsr table_find
+        bcc 1f
+        jsr table_read
+        jsr move_pseudo_legal           ; it may be of another position with the same hash, or no move
+        bcc 1f
+        jsr in_check
+        sta checker
+        jsr move_legal
+        bcs 2f
+1:      jsr exchange
+        sec
+        rts
+2:      lda mv_from
+        ldy mv_code
+        jsr unpack
+        ldx #2
+3:      lda FROM,x
+        sta guess,x
+        dex
+        bpl 3b
+        lda castle
+        sta before_castle
+        lda ep
+        sta before_ep
+        lda halfmoves
+        sta before_halfmoves
+        lda reversibles
+        sta before_reversibles
+        ldx #1
+4:      lda fullmove,x
+        sta before_fullmove,x
+        lda GAME_STATE,x                ; and COUNT
+        sta before_state,x
+        dex
+        bpl 4b
+        jsr commit
+        lda undo_cap_slot
+        sta before_slot
+        jsr exchange
+        jsr state
+        lda GAME_STATE
+        cmp #CHECKMATE
+        bcc 5f
+        jsr take_guess_back
+        sec
+5:      rts
+
+; What commit does not keep is in before_; the hash of the position is CHECK. commit has moved as many of the earlier ones
+; as now count, and the place that it wrote over first was that of one too old: a game that goes on has under 100.
+take_guess_back:
+        jsr enter
+        lda guess
+        sta undo_from
+        lda guess+1
+        sta undo_to
+        lda before_slot
+        sta undo_cap_slot
+        lda before_castle
+        sta castle
+        lda before_ep
+        sta ep
+        lda side
+        eor #BLACK
+        sta side
+        ldx #0
+        jsr unmake_board
+        ldx #GAME_PLIES
+        ldy reversibles
+        beq 2f
+1:      .irp k, 0,1,2,3
+        lda past_hash+PAST*\k-1,x
+        sta past_hash+PAST*\k,x
+        .endr
+        dex
+        dey
+        bne 1b
+2:      .irp k, 0,1,2,3
+        lda CHECK+\k
+        sta now_hash+PAST*\k
+        .endr
+        lda before_halfmoves
+        sta halfmoves
+        lda before_reversibles
+        sta reversibles
+        ldx #1
+3:      lda before_fullmove,x
+        sta fullmove,x
+        lda before_state,x
+        sta GAME_STATE,x
+        dex
+        bpl 3b
+        jmp exchange
 
 ; Out: WHY. The first of these that is so.
 find_why:
@@ -878,7 +1070,8 @@ busy:           .byte 0                 ; a command runs: 1, or 2 while the hook
 thinking:       .byte 0                 ; and it is a search
 asked:          .byte 0                 ; to end it
 cancelled:      .byte 0                 ;   and to play nothing
-goal:           .byte 0                 ; the event with which it ends
+hit:            .byte 0                 ; ponder: the move that it expected has come
+goal:           .byte 0                 ; the event with which it ends; 0: ponder
 told:           .byte 0, 0, 0           ; best move and depth of the last INFO
 callback_kept:  .byte 0, 0
 rivals:         .byte 0

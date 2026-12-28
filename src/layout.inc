@@ -88,6 +88,7 @@
         .set WHICH_PIECE, 7             ; PROMOTION is missing, and the move is legal with one
         .set BUSY, 8                    ; a command runs: only in A
         .set NOT_THINKING, 9            ; there is no search to end: only in A
+        .set NO_ANSWER, 10              ; ponder: nothing has been played; reply: another move was expected
 
 ; GAME_STATE.
         .set IN_PLAY, 0
@@ -225,12 +226,21 @@
 
         .set history, WORK              ; 6 types x 128, as the model's refuted
 
-; Between calls; 59 bytes are free after these.
+; Between calls; 47 bytes are free after these and what ponder keeps.
         .set fullmove, WORK+0x300       ; 2 bytes
 ; Lasts from one search to the next: 0x20 or 0, in turn, what the entries of the search before
 ; have in bit 5 of their bound. It is the model's search_bit with that bit changed, so a new
 ; game begins with 0x20.
         .set other_search, WORK+0x302
+; What ponder has to know to take its guess back: see game.s. Worth nothing between calls.
+        .set guess, WORK+0x303          ; as FROM, TO and PROMOTION
+        .set before_slot, WORK+0x306    ; undo_cap_slot of the guess, and what was before it:
+        .set before_castle, WORK+0x307
+        .set before_ep, WORK+0x308
+        .set before_halfmoves, WORK+0x309
+        .set before_reversibles, WORK+0x30A
+        .set before_fullmove, WORK+0x30B
+        .set before_state, WORK+0x30D   ; GAME_STATE and COUNT
 
 ; The board lies in its page so that neither board+d,x nor slots+d,x crosses a page for a step
 ; d of a king or knight, whatever the square in X, nor board+d,x for the d of up to 5 king's

@@ -102,8 +102,8 @@ enum { INIT = 0x00, SET_FEN = 0x03, SET_BOARD = 0x06, MAKE_MOVE = 0x09, TAKE_BAC
        SCORE = 0x55, NODES_DONE = 0x57, DEPTH_DONE = 0x5B, GAME_STATE = 0x5C, COUNT = 0x5D, LIST = 0x5E,
        LOG_COUNT = 0x60, STOPPED = 0x62, VALID = 0x63, TROUBLE = 0x64, HOOK = 0x65, SIDE = 0x67, PARAMETERS_END = 0x80 };
 /* The commands of game.s, and the events that this host has to tell from others. */
-enum { GAME = 0x5800, UI_PLAY = GAME + 9, UI_BACK = GAME + 12, UI_GO = GAME + 15, TICK_EVENT = 0, THINKING_EVENT = 2,
-       BESTMOVE_EVENT = 6, HINT_EVENT = 8, NO_TICK_FLAG = 2, BUSY = 8 };
+enum { GAME = 0x5800, UI_PLAY = GAME + 9, UI_BACK = GAME + 12, UI_GO = GAME + 15, UI_PONDER = GAME + 48, TICK_EVENT = 0, THINKING_EVENT = 2,
+       BESTMOVE_EVENT = 6, HINT_EVENT = 8, MOVED_EVENT = 10, NO_TICK_FLAG = 2, BUSY = 8 };
 enum { DONE, BAD_POSITION, ILLEGAL_MOVE, NO_TAKE_BACK, NO_POSITION, NO_LIMIT };
 enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIENT };
 
@@ -231,7 +231,9 @@ static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
     else if (address >= image_start && address < image_end) patched[address] = !put_back(address);
     else if (address >= the.game_memory && address < the.game_memory_end) ;
     else if (address >= at.ROW_LOW && address < at.ROW_LOW + 128) patched[address] = true;
-    else if ((entry_now == MAKE_MOVE || entry_now == UI_PLAY || entry_now == UI_GO) && address >= log_start && address < log_end) ;
+    else if ((entry_now == MAKE_MOVE || entry_now == UI_PLAY || entry_now == UI_GO
+              || (entry_now == UI_PONDER && cpu.mem[the.game_memory + 4]))      /* hit: only when the move has come */
+             && address >= log_start && address < log_end) ;
     else if (tick.on && address == TICKS) ;
     else fail("a write to %04x from %s", address, place(c->pc));       /* pushes do not come here */
     c->mem[address] = value;
@@ -1346,7 +1348,7 @@ static void check_identity(void)
     CHECK(name[11] == TT_ENTRIES / 32 && name[12] == at.zp);
     CHECK((name[13] | name[14] << 8) == symbol("load_end") - image_start);
     CHECK((name[29] | name[30] << 8) == the.board && the.game == image_start + GAME);
-    for (int i = 0; i < 16; i++) CHECK(cpu.mem[the.game + 3 * i] == 0x4C);
+    for (int i = 0; i < 18; i++) CHECK(cpu.mem[the.game + 3 * i] == 0x4C);
     for (int i = 0; i < 9; i++) CHECK(cpu.mem[image_start + 3 * i] == 0x4C);
 }
 
@@ -2532,6 +2534,7 @@ static void ui_hook(void)
 
     if ((cpu.status ^ host_flags) & FLAG_I || cpu.status & FLAG_D) fail("the hook gets a wrong I or D");
     if (event == TICK_EVENT) {
+        if (entry_now == UI_PONDER && !ui.events) ui.counts = ui.ticks > 0;
         ui_time_since_tick();
         now = ui_when.what == 't' && ++ui.ticks == ui_when.at;
         if (ui_when.what != 't') ui.ticks++;
@@ -2542,6 +2545,7 @@ static void ui_hook(void)
         now = ui_when.what == 'e' && ui.events == ui_when.at;
         if (event == BESTMOVE_EVENT || event == HINT_EVENT) ui_time_since_tick(), ui.counts = false;
         else if (event == THINKING_EVENT) ui.counts = true;
+        else if (event == MOVED_EVENT) ui.counts = false;      /* of ponder: the search has ended, and it is as play */
         if (memcmp(cpu.mem, host_zp, sizeof host_zp)) fail("event %d does not find the host's zero page", event);
         for (int i = 0; i < 256; i++) cpu.mem[i] = host_zp[i] = chance(256);
         printf("event %d %llu ", event, (unsigned long long)cpu.cycles);
