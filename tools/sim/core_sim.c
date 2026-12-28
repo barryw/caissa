@@ -41,6 +41,13 @@
  * With the word uneven first, U is what a move takes as a rule, and twice that is all that it may take. The host
  * decides at each of the interrupts, which then take RULE cycles more.
  *
+ * Thinking on the other's time, while the other is to move: "guess" answers with the reply that the table expects, or
+ * 0000. "ponder MOVE cycles C" plays that, searches for C cycles and takes it back, which leaves the table and the
+ * history of the search, and the moves of the game that were not counted yet are in C. The program for it is not in
+ * the core: GUESS and UNPLAY are what it may take. If the guess came true, "ahead A" at the end of the line of go says
+ * that the search began A cycles before the other's move came: they are neither in its cycles nor in its limit, and
+ * the host does not stop it sooner.
+ *
  * --compare ends at the first difference in move, score, nodes, depth, killers, history, table or
  * position. It prints for every line the nodes, the cycles and those before the first move, then
  * what search.s calls and the deepest stack, counted from before the host's JSR.
@@ -120,6 +127,8 @@ enum { IN_PLAY, CHECKED, CHECKMATE, STALEMATE, REPEATED, FIFTY_MOVES, INSUFFICIE
 #define IRQ     219                 /* what the KERNAL's interrupt takes, entry and RTI included: measured with
                                      * Colossus */
 #define RULE    150                 /* and what says_stop would take in it, generously */
+#define GUESS   57000               /* the look into the table, and legal */
+#define UNPLAY  34000               /* as make */
 #define RESERVE 100000              /* cycles from the order to end to the end of the time of a move */
 
 static struct {
@@ -172,6 +181,7 @@ static struct {
     uint64_t next;                  /* when the next interrupt comes, from the start of the moves */
     uint32_t interrupts;
     bool uneven;                    /* says_stop is asked at each of them */
+    uint64_t ahead;                 /* cycles before the time of the move begins */
 } match;
 static uint64_t hz = PAL_HZ;        /* of the processor; the timer of the interrupts keeps its own */
 static uint64_t patience;           /* cycles over 20,000 million that a call may take */
@@ -563,7 +573,8 @@ static int call(int entry, Answer *answer)
             if (!match.uneven) continue;
             cpu.cycles += RULE;
             /* With what comes after it: see says_stop. */
-            if (!says_stop(match.making + cpu.cycles + RESERVE + jiffy_at(1))) continue;
+            uint64_t time = match.making + cpu.cycles + RESERVE + jiffy_at(1);
+            if (!says_stop(time > match.ahead ? time - match.ahead : 0) || time <= match.ahead) continue;
             match.uneven = false;       /* it need not ask again */
             during.cycle = 1;           /* stop is called at once */
         }
@@ -850,6 +861,7 @@ static void core_go(const Position *p, char *args)
         else if (!strcmp(word, "depth")) depth = read_integer(text, 1, MAX_PLY);
         else if (!strcmp(word, "jiffies")) jiffies = read_integer(text, 1, UINT16_MAX);
         else if (!strcmp(word, in_two ? "uneven" : "cycles")) during.cycle = read_integer(text, 1, INT64_MAX / 2);
+        else if (!strcmp(word, "ahead") && whole) match.ahead = read_integer(text, 1, INT64_MAX / 4);
         else if (!strcmp(word, "calls")) during.cancel = read_integer(text, 1, UINT32_MAX);
         else fail("usage: go nodes N [depth D] [jiffies J] [cycles C] [calls K], or go cycles|uneven C [nodes N] [depth D]");
     }
@@ -857,7 +869,7 @@ static void core_go(const Position *p, char *args)
         if (jiffies || during.cancel) fail("a match has no callback");
         if (in_two) begin_uneven(during.cycle);
         match.uneven = in_two;
-        limit = during.cycle * (in_two ? 2 : 1);
+        limit = during.cycle * (in_two ? 2 : 1) + match.ahead;
         during.cycle = in_two ? 0 : limit > RESERVE + match.making ? limit - RESERVE - match.making : 1;
         match.on = true;
         patience = limit;
@@ -874,6 +886,8 @@ static void core_go(const Position *p, char *args)
     cycles = answer.cycles + (whole ? match.making : 0);
     if (whole && cycles > limit)
         fail("a move of %llu cycles is over the limit of %llu", (unsigned long long)cycles, (unsigned long long)limit);
+    cycles = cycles > match.ahead ? cycles - match.ahead : 0;
+    match.ahead = 0;
     if (beside) check_beside(p, depth, &answer.result);
     if (answer.result.best) move_text(p, answer.result.best, best);
     printf("move %s score %d nodes %lu depth %d cycles %llu after %llu", best, answer.result.score,
@@ -883,6 +897,46 @@ static void core_go(const Position *p, char *args)
     putchar('\n');
     match.making = 0;
     if (fflush(stdout)) fail("cannot write the answer");
+}
+
+static void core_guess(Position *p)
+{
+    char text[6] = "0000";
+#if TT_ENTRIES
+    for (int i = p->hash & (TT_ENTRIES - 1), n = 0; n < 2; i ^= 1, n++) {
+        uint8_t e[8];
+        for (int page = 0; page < 8; page++) e[page] = cpu.mem[table_place(i, page)];
+        Move m = e[4] | e[5] << 8;
+        if (!e[BOUND_DEPTH_AT] || !m || e[2] != (uint8_t)(p->hash >> 8) || e[0] != (uint8_t)(p->hash >> 16)
+            || e[1] != p->hash >> 24) continue;
+        move_text(p, m, text);
+        if (find_legal_move(p, text) == m) break;
+        strcpy(text, "0000");
+    }
+#endif
+    match.making += GUESS;
+    printf("move %s\n", text);
+    if (fflush(stdout)) fail("cannot write the answer");
+}
+
+static void core_ponder(const Position *p, char *args)
+{
+    static uint8_t mem[65536];
+    Position there = *p;
+    char *go = strchr(args, ' ');
+
+    if (!go || strncmp(go, " cycles ", 8)) fail("usage: ponder MOVE cycles C");
+    *go++ = '\0';
+    Move m = find_legal_move(&there, args);
+    if (!m) fail("illegal move: %s", args);
+    memcpy(mem, cpu.mem, sizeof mem);
+    play_move(&there, m);
+    core_go(&there, go);
+    memcpy(&mem[at.history], &cpu.mem[at.history], 768);
+    mem[at.other_search] = cpu.mem[at.other_search];
+    if (TT_ENTRIES) memcpy(&mem[at.table_first], &cpu.mem[at.table_first], 8 * TT_ENTRIES);
+    memcpy(cpu.mem, mem, sizeof mem);
+    match.making = UNPLAY;
 }
 
 static void new_game(void)
@@ -912,6 +966,8 @@ static void run_core_protocol(void)
         }
         else if (!strncmp(line, "position ", 9)) set_position(&p, line + 9);
         else if (!strncmp(line, "go ", 3)) core_go(&p, line + 3);
+        else if (!strcmp(line, "guess")) core_guess(&p);
+        else if (!strncmp(line, "ponder ", 7)) core_ponder(&p, line + 7);
         else if (!strncmp(line, "option hz ", 10)) hz = read_integer(line + 10, PAL_HZ / 10, 1000000000);
         else fail("unknown command: %s", line);
     }

@@ -2,7 +2,7 @@
 
 Specs: colossus | colossus:long | colossus:strongest | colossus:strongest-unpredicting |
 model:BINARY:NODES[:option=value,...] |
-asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]][:hz:RATE] | stockfish:ELO[:SECONDS+INCREMENT] |
+asm:IMAGE:CYCLES[:uneven:SHARE[:clock:MOVES/SECONDS+MOVES/SECONDS]][:ponder:here|guess][:hz:RATE] | stockfish:ELO[:SECONDS+INCREMENT] |
 stockfish:skillLEVEL[:SECONDS+INCREMENT] | quirkafleeg:15 | quirkafleeg:tournament |
 leo:15 | leo:tournament | chesscard:SECONDS[:BROM[:credit]] |
 chessxl:SECONDS[:reu], a level by the seconds that it names | caissa52:30
@@ -55,6 +55,10 @@ LONG_POKES = ((0xB468, 0), (0xB469, 45), (0xB46A, 0), (0xB46B, 0), (0xB46C, 45),
 STRONGEST_POKES = ((0xB407, 1), (0xB49B, 1),
                    (0xB468, 0), (0xB469, 0), (0xB46A, 3), (0xB46B, 0), (0xB46C, 0), (0xB46D, 3),
                    (0xB46E, 0), (0xB46F, 3))
+
+
+# Cycles. In less the core may not come to a move, and to the end of a search: no pondering then.
+LEAST_PONDER = 500_000
 
 
 class Engine:
@@ -245,7 +249,12 @@ class ModelEngine(Engine):
 
     def _search(self):
         self._position()
-        self._send(f"go {self.limit}")
+        reply = self._ask(f"go {self.limit}")
+        self._answered(reply)
+        return reply[1], int(reply[reply.index(self.unit) + 1])
+
+    def _ask(self, line):
+        self._send(line)
         timer = threading.Timer(self.timeout, self.proc.kill)
         timer.start()
         try:
@@ -256,8 +265,7 @@ class ModelEngine(Engine):
             self.proc.kill()                      # out of step: restart next game
             self.proc.wait()
             raise RuntimeError(f"bad reply from {self.binary}: {reply}")
-        self._answered(reply)
-        return reply[1], int(reply[reply.index(self.unit) + 1])
+        return reply
 
     def _answered(self, reply):
         pass
@@ -284,17 +292,24 @@ class AsmEngine(ModelEngine):
     CYCLES are its own: with HZ it has a processor of so many a second and not that of a PAL C64. The interrupts and
     the clock keep the time of the wall. What a real machine loses on its slower bus is not in it.
 
+    With ponder it thinks on the other's time, as long as that took: "here" searches the position in which the other is
+    to move. "guess" searches the one after the reply that its table expects, or else as "here"; if that reply comes,
+    the search goes on, and its own time begins only then. The guess is made before it hears of the move.
+
     With a clock too, e.g. 40/7200+20/3600, see clock.py, it is less when time is short, so that no move can
     overstep. If one did, that is a loss on time."""
 
     unit = "cycles"
 
     def __init__(self, image: str, cycles: int, share: float | None = None, rules: str | None = None,
-                 hz: int = CPU_HZ) -> None:
+                 hz: int = CPU_HZ, ponder: str | None = None) -> None:
+        if ponder not in (None, "here", "guess"):
+            raise ValueError(f"no such way to think on the other's time: {ponder}")
         if share is not None and not share > 0:
             raise ValueError(f"no share of the time: {share}")
         super().__init__(str(Path(image).with_name("core_sim")), 0, {} if hz == CPU_HZ else {"hz": str(hz)})
-        self.hz = hz
+        self.hz, self.ponder, self.predicts = hz, ponder, ponder is not None
+        self.ahead, self.pondered = 0, ""
         self.command = [self.binary, image]
         self.runner = self.binary
         self.binary = image + ".bin"
@@ -311,15 +326,50 @@ class AsmEngine(ModelEngine):
     def new_game(self, opening, fen=None):
         super().new_game(opening, fen)
         self.answers, self.clock = [], None
+        self.ahead, self.pondered = 0, ""
         self._position()
 
+    def push(self, uci, cost=0):
+        if self.ponder and cost >= LEAST_PONDER:
+            self._think_ahead(uci, cost)
+        super().push(uci, cost)
+
+    def _think_ahead(self, uci, cost):
+        self._position()
+        guess = self._ask("guess")[1] if self.ponder == "guess" else "0000"
+        if guess == uci:
+            self.ahead, self.pondered = cost, f" guess {guess} hit {cost}"
+            return
+        self.board.push_uci(guess)
+        over = guess != "0000" and not any(self.board.legal_moves)
+        self.board.pop()
+        if over:                                # nothing to think about
+            self.pondered = f" guess {guess} miss 0"
+            return
+        reply = self._ask(f"go cycles {cost}" if guess == "0000" else f"ponder {guess} cycles {cost}")
+        said = dict(zip(reply[::2], reply[1::2]))
+        self.pondered = (f" guess {guess} {'miss' if guess != '0000' else 'none'} {said['cycles']} "
+                         f"to {said['depth']}")
+
     def _search(self):
+        plain, ahead, self.ahead = self.limit, self.ahead, 0
+        if ahead:
+            self.limit += f" ahead {ahead}"
+        try:
+            move, cost = self._timed(f" ahead {ahead}" if ahead else "")
+        finally:
+            self.limit = plain
+        self.answers[-1] += self.pondered
+        self.pondered = ""
+        return move, cost
+
+    def _timed(self, ahead):
         if self.rules is None:
             return super()._search()
         if self.clock is None:                  # the side to move is ours, with as many moves in the opening
             self.clock = Clock(self.rules, len(self.board.move_stack) // 2, self.hz)
         usual = self.clock.usual(self.wanted)
-        self.limit = f"uneven {usual}"
+        self.limit = f"uneven {usual}{ahead}"
         move, cost = super()._search()
         self.clock.charge(cost)
         self.answers[-1] += f" usual {usual} left {self.clock.left}"
@@ -420,11 +470,12 @@ def make_engine(spec: str) -> Engine:
         return ModelEngine(binary, int(nodes), dict(p.split("=", 1) for p in pairs))
     if kind == "asm":
         rest, faster, hz = rest.partition(":hz:")
+        rest, ponders, ponder = rest.partition(":ponder:")
         even, uneven, share = rest.partition(":uneven:")
         share, clock, rules = share.partition(":clock:")
         image, cycles = even.rsplit(":", 1)
         return AsmEngine(image, int(cycles), float(share) if uneven else None, rules if clock else None,
-                         int(hz) if faster else CPU_HZ)
+                         int(hz) if faster else CPU_HZ, ponder if ponders else None)
     if kind == "stockfish":
         strength, _, control = rest.partition(":")
         seconds, increment = control.split("+") if control else (120, 1)
