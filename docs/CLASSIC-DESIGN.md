@@ -49,6 +49,8 @@ Classic is expected to begin 100 Elo or more behind the Caïssa of today. This i
 
 It is there: `tools/match/mm5.c` and `mm5.py`, the engines `mm5:tournament` and `mm5:SECONDS`, its ROM in the directory `MM5_ROM`. In ten games, four of them at 40 moves in 2 hours, everything that its display showed was the same as in MAME, at most 6 cycles apart (`tools/match/mame_mm5.py`). Its library of openings is off. It has no switch for thinking on the opponent's time, but in the simulator it gets no such time, only that of the moves on its board, about 2 seconds a move.
 
+The first reading, with the network: 90.5% (83.2% to 94.8%) in 100 games at 40 moves in 2 hours, both processors at about 4.9 MHz. The conditions are in [RESULTS.md](RESULTS.md#against-a-chess-computer-the-mephisto-mm-v). Classic is measured against the same.
+
 First, because it says how far there is to go, and because it needs nothing of Classic.
 
 - Its hardware is small: a 65C02 at 4.9152 MHz, 8 KB of RAM, 64 KB of ROM, a text display, 64 squares to press, 8 keys, a timer interrupt every 8,192 cycles. MAME has it as `nshort` (`src/mame/hegenerglaser/milano.cpp`), marked as working.
