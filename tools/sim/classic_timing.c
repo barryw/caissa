@@ -241,21 +241,17 @@ static void write_position(const Position *p)
 
 static void clear_cache(void) { memset(cpu.mem + pawn_cache, 0, 9 * CACHE_ENTRIES); }
 
-/* The entry of the position just evaluated. The kernel does not store the files:
- * it has them in the pawns of its state. */
+/* The entry of the position just evaluated. */
 static bool cache_is(const Position *p)
 {
     int i = p->eval.pawn_key & (CACHE_ENTRIES - 1);
     const uint8_t *entry = cpu.mem + pawn_cache + i;
-    uint8_t files[2] = { 0, 0 };
 
-    for (int f = 0; f < 16; f++) files[f / 8] |= (pawn_ranks[f / 8 * 10 + 1 + f % 8] != 0) << f % 8;
     return entry[0] == cache.lock[0][i] && entry[CACHE_ENTRIES] == cache.lock[1][i]
         && entry[2 * CACHE_ENTRIES] == cache.lock[2][i]
         && (int16_t)(entry[3 * CACHE_ENTRIES] | entry[4 * CACHE_ENTRIES] << 8) == cache.mg[i]
         && (int16_t)(entry[5 * CACHE_ENTRIES] | entry[6 * CACHE_ENTRIES] << 8) == cache.eg[i]
-        && entry[7 * CACHE_ENTRIES] == cache.runners[WHITE][i] && entry[8 * CACHE_ENTRIES] == cache.runners[BLACK][i]
-        && files[WHITE] == cache.files[WHITE][i] && files[BLACK] == cache.files[BLACK][i];
+        && entry[7 * CACHE_ENTRIES] == cache.runners[WHITE][i] && entry[8 * CACHE_ENTRIES] == cache.runners[BLACK][i];
 }
 
 /* Sums over most of the range that test_eval proves, for the taper and the limit. */
@@ -457,12 +453,11 @@ int16_t eval(const Position *p)
     return score;
 }
 
-/* Two pawn structures with the same key, as in test_eval: on the second, with the first one's passed
- * pawn, the kernel ends and has the model's score. The model takes the files from the entry and the kernel from its
- * state, which counts for rooks only. */
+/* Two pawn structures with the same key, as in test_eval: on the second, with the first one's passed pawn, the kernel
+ * ends and has the model's score, also for a rook on a file where only the first has a pawn. */
 static void check_false_hit(void)
 {
-    static const char *const FEN[] = { "4k3/8/3P4/8/P7/4p3/P7/4K3 w - - 0 1", "4k3/7p/8/8/8/8/pP3P2/4K3 w - - 0 1" };
+    static const char *const FEN[] = { "4k3/8/3P4/8/P7/4p3/P7/4K3 w - - 0 1", "4k3/7p/8/8/8/8/pP3P2/3RK3 w - - 0 1" };
     uint32_t misses;
     int16_t score;
     Position p;

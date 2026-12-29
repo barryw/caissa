@@ -24,7 +24,7 @@ typedef struct { int16_t mg, eg; } Sum;
 
 /* ---- pawn cache ---- */
 
-/* 32 entries of 11 bytes. Bits 0 to 4 of the pawn key choose the entry, bits 8 to
+/* 32 entries of 9 bytes. Bits 0 to 4 of the pawn key choose the entry, bits 8 to
  * 31 are stored to verify it.
  *
  * False matches: for an entry left by other pawns the chance is 1 in 2^24 per
@@ -38,13 +38,12 @@ typedef struct { int16_t mg, eg; } Sum;
 static struct {
     uint8_t lock[3][CACHE_ENTRIES];
     int16_t mg[CACHE_ENTRIES], eg[CACHE_ENTRIES];
-    uint8_t files[2][CACHE_ENTRIES];    /* by side: bit f set with a pawn on file f */
-    uint8_t runners[2][CACHE_ENTRIES];  /* and with a passed pawn on its fourth rank or further */
+    uint8_t runners[2][CACHE_ENTRIES];  /* by side: bit f set with a passed pawn on file f, on its fourth rank or further */
 } cache;
 
 _Static_assert(sizeof(EvalState) <= 16, "the state is small");
 _Static_assert(sizeof WEIGHT == EVAL_FEATURES * 4, "one weight pair per feature");
-_Static_assert(sizeof cache == 11 * CACHE_ENTRIES, "the pawn cache has no padding");
+_Static_assert(sizeof cache == 9 * CACHE_ENTRIES, "the pawn cache has no padding");
 _Static_assert(sizeof WEIGHT + sizeof cache <= 8192, "evaluation data has 8 KB");
 
 uint32_t eval_pawn_misses;
@@ -75,8 +74,8 @@ static uint16_t square_feature(uint8_t piece, uint8_t sq, uint8_t turn)
     return F_SQUARE + ((PIECE_TYPE(piece) - 1) << 6) + ((sq & 0x70) >> 1) + (sq & 7);
 }
 
-/* Isolated, doubled and passed pawns, and which files hold pawns and runners. */
-static void add_pawns(const Position *p, Sum *sum, uint8_t files[2], uint8_t runners[2])
+/* Isolated, doubled and passed pawns, and which files hold runners. */
+static void add_pawns(const Position *p, Sum *sum, uint8_t runners[2])
 {
     /* By side and file, with an empty file at either edge. Ranks run from 0 at
      * the side's own end; an empty file has its rear at 7, where it stops nobody. */
@@ -85,7 +84,7 @@ static void add_pawns(const Position *p, Sum *sum, uint8_t files[2], uint8_t run
     memset(count, 0, sizeof count);
     memset(front, 0, sizeof front);
     memset(rear, 7, sizeof rear);
-    files[WHITE] = files[BLACK] = runners[WHITE] = runners[BLACK] = 0;
+    runners[WHITE] = runners[BLACK] = 0;
     for (uint8_t side = 0; side < 2; side++)
         for (uint8_t i = 1; i < 16; i++) {
             uint8_t sq = p->list_sq[side][i], file, rank;
@@ -93,7 +92,6 @@ static void add_pawns(const Position *p, Sum *sum, uint8_t files[2], uint8_t run
             file = (sq & 7) + 1;
             rank = sq >> 4;
             if (side == BLACK) rank ^= 7;
-            files[side] |= 1 << (sq & 7);
             count[side][file]++;
             if (rank > front[side][file]) front[side][file] = rank;
             if (rank < rear[side][file]) rear[side][file] = rank;
@@ -118,7 +116,7 @@ static void add_pawns(const Position *p, Sum *sum, uint8_t files[2], uint8_t run
     }
 }
 
-static void add_cached_pawns(const Position *p, Sum *sum, uint8_t files[2], uint8_t runners[2])
+static void add_cached_pawns(const Position *p, Sum *sum, uint8_t runners[2])
 {
     uint32_t key = p->eval.pawn_key;
     uint8_t i = key & (CACHE_ENTRIES - 1), lock[3];
@@ -130,19 +128,15 @@ static void add_cached_pawns(const Position *p, Sum *sum, uint8_t files[2], uint
         || cache.lock[2][i] != lock[2]) {
         Sum pawns = { 0, 0 };
         eval_pawn_misses++;
-        add_pawns(p, &pawns, files, runners);
+        add_pawns(p, &pawns, runners);
         for (uint8_t b = 0; b < 3; b++) cache.lock[b][i] = lock[b];
         cache.mg[i] = pawns.mg;
         cache.eg[i] = pawns.eg;
-        cache.files[WHITE][i] = files[WHITE];
-        cache.files[BLACK][i] = files[BLACK];
         cache.runners[WHITE][i] = runners[WHITE];
         cache.runners[BLACK][i] = runners[BLACK];
     }
     sum->mg += cache.mg[i];
     sum->eg += cache.eg[i];
-    files[WHITE] = cache.files[WHITE][i];
-    files[BLACK] = cache.files[BLACK][i];
     runners[WHITE] = cache.runners[WHITE][i];
     runners[BLACK] = cache.runners[BLACK][i];
 }
@@ -214,9 +208,15 @@ static bool pawn_hits(const Position *p, uint8_t side, uint8_t sq)
 }
 
 /* Everything that is neither incremental nor cached. Returns the phase. */
-static uint8_t add_pieces(const Position *p, Sum *sum, const uint8_t files[2])
+static uint8_t add_pieces(const Position *p, Sum *sum)
 {
     uint8_t phase = 0;      /* at most 48 before the limit */
+    uint8_t files[2] = { 0, 0 };    /* by side: bit f set with a pawn on file f */
+
+    for (uint8_t side = 0; side < 2; side++)
+        for (uint8_t i = 1; i < 16; i++)
+            if (p->list_sq[side][i] != NONE && PIECE_TYPE(p->list_piece[side][i]) == PAWN)
+                files[side] |= 1 << (p->list_sq[side][i] & 7);
 
     for (uint8_t side = 0; side < 2; side++) {
         uint8_t bishops = 0;
@@ -318,13 +318,13 @@ void eval_root(Position *p) { eval_reset(p); }
 int16_t eval(const Position *p)
 {
     Sum sum = { p->eval.mg, p->eval.eg };
-    uint8_t files[2], runners[2], phase;
+    uint8_t runners[2], phase;
     int16_t score;
 
-    add_cached_pawns(p, &sum, files, runners);
+    add_cached_pawns(p, &sum, runners);
     add_runners(p, &sum, runners);
     add(&sum, p->side, F_TEMPO);
-    phase = add_pieces(p, &sum, files);
+    phase = add_pieces(p, &sum);
     score = taper(&sum, phase);
     if (p->side == BLACK) score = -score;
     return score > LIMIT ? LIMIT : score < -LIMIT ? -LIMIT : score;
@@ -345,7 +345,7 @@ const FeatureGroup eval_groups[] = {
 uint8_t eval_features(const Position *p, int8_t count[EVAL_FEATURES])
 {
     Sum unused = { 0, 0 };
-    uint8_t files[2], runners[2], phase;
+    uint8_t runners[2], phase;
 
     memset(count, 0, EVAL_FEATURES);
     trace = count;
@@ -356,10 +356,10 @@ uint8_t eval_features(const Position *p, int8_t count[EVAL_FEATURES])
                 add(&unused, side, feature);
                 if (p->eval.turn[side] & 8) add(&unused, side, F_WINGS + feature);
             }
-    add_pawns(p, &unused, files, runners);
+    add_pawns(p, &unused, runners);
     add_runners(p, &unused, runners);
     add(&unused, p->side, F_TEMPO);
-    phase = add_pieces(p, &unused, files);
+    phase = add_pieces(p, &unused);
     trace = NULL;
     return phase;
 }

@@ -348,7 +348,7 @@ $(CORE_SIMS): tools/sim/core_sim.c tools/sim/state.h tools/sim/nmos6502.h tools/
 	$(CC) $(CFLAGS) $(INCLUDES) -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
 
 # What the evaluation of Classic costs on the 6502, with a pawn cache of 32 and of 64 entries: as it says itself, with
-#   build/classic/timing-64 build/classic/kernel-64 tests/positions.txt 4100
+#   build/classic/timing-32 build/classic/kernel-32 tests/positions.txt 4100
 KERNEL := build/classic
 KERNELS := $(KERNEL)/timing-32 $(KERNEL)/timing-64 $(KERNEL)/kernel-32.bin $(KERNEL)/kernel-64.bin
 .PHONY: kernels
