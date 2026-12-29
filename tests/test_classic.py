@@ -129,12 +129,30 @@ def test_scale_is_the_one_that_made_the_results():
     assert abs(fit_classic.best_scale(records) - 240) <= 15
 
 
+def test_target_is_the_result_and_more_of_the_search_score():
+    records = np.zeros(3, dataset.RECORD)
+    records["result"], records["score"] = [2, 1, 0], [0, 0, 20_000]
+    assert np.allclose(fit_classic.targets(records, 200), [0.4 + 0.3, 0.2 + 0.3, 0.6], atol=1e-6)
+
+
 def test_the_command_writes_a_weight_for_each_feature(classic, played, tmp_path):
     out = tmp_path / "classic_weights.h"
     subprocess.run([sys.executable, ROOT / "tools/train/fit_classic.py", played, "--out", out, "--note", "a test", "--model", classic],
                    check=True, capture_output=True)
     text = out.read_text()
     assert f"WEIGHT[{len(shipped_weights())}][2]" in text and text.count("{") == 1 + len(shipped_weights())
+    queens = re.findall(r"\{(-?\d+),", text.split("/* queen_square */")[1])[:64]
+    assert abs(np.mean([int(q) for q in queens]) - fit_classic.QUEEN) < 1      # the unit is held
+
+
+def test_the_unit_does_not_grow_from_round_to_round():
+    """A fit to its own scores blows the unit up, until the sums do not fit the 6502. The queen's value holds it."""
+    groups = [("pawn_square", 64), ("queen_square", 64), ("passed", 1)]
+    free = np.concatenate([np.full(64, 70.), np.full(64, 1410.), [35.], np.full(64, 140.), np.full(64, 705.), [282.]])
+    held = fit_classic.hold_unit(free, groups).reshape(2, -1)
+    queen = fit_classic.QUEEN
+    assert np.isclose(held[0, 64:128].mean(), queen) and np.isclose(held[1, 64:128].mean(), queen / 2)
+    assert np.allclose(held.ravel() / free, queen / 1410)
 
 
 # ---- the kernel for the 6502, of which only the cost is wanted ----

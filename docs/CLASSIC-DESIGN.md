@@ -74,9 +74,11 @@ Done when: all C tests, also with the sanitizers, pass for both; the image of th
 
 **The kernel first.** Before that match `hand.s` and `run_timing.c` come back from `f65efd0~1` and are measured with the search of today, in the memory that Classic will have: 447 bytes, which is a hard limit, but for up to 32 bytes that `STORAGE_MOVES` may give. The kernel's cache has entries of 7 bytes and needs 20 bytes beside it: 32 entries take 244 bytes, 64 take 468. The faster one that fits is taken, in the model too, and stays. All limits in positions after this rest on it.
 
-**A look at the result.** If Classic is more than 150 Elo behind, the cheaper evaluation of stage 3 is tried before stage 2, and approach C is played as a candidate: material, squares and pawns alone. The better one goes on.
+**A look at the result.** If Classic is more than 150 Elo behind, approach C is played as a candidate before stage 2: material, squares and pawns alone. The better one goes on.
 
 **What came out** (2026-12-28, in [RESULTS.md](RESULTS.md)): 202 Elo behind the network at 14 million cycles a move, 207 at 900 million, and 186 ahead of the Mephisto MM V (+109 to +264, from 100 games). The long match decides: it is more than 150, so approach C is played next. The pawn cache has 64 entries, 468 bytes: 2,016 cycles a position against 2,044 with 32. It takes 11 moves from `STORAGE_MOVES` at the port. The limits in positions rest on 4,623 cycles a position at the short time and 4,809 at the long one, over all 200 positions of `tests/positions.txt`. Openings 0 to 999 of `openings_selfplay.txt` are used.
+
+**Approach C lost** (2026-12-29). Material, squares and pawns alone, with the average of the other terms added, played the full evaluation, 2,000 games each, openings 1000 to 1999 of `openings_selfplay.txt`. Its cost was put too low on purpose, as if nothing but the updates took time: 4,575 positions against 3,006 at 14 million cycles, 282,000 against 187,153 at 900 million. It scored 49.9% and 35.5%, -104 Elo at the long time. The full evaluation goes on.
 
 ## Stage 2: tune it for the search of today
 
@@ -85,13 +87,34 @@ Done when: all C tests, also with the sanitizers, pass for both; the image of th
 
 **How a change is accepted.** SPRT [0, 10] Elo at equal cycles, at most 8,000 games on `openings_selfplay.txt`; undecided is a rejection. Costs in cycles come from the kernel `hand.s`, extended for a new term, before the match. The limits, in positions, follow from 14 million cycles a move.
 
-**What counts is the long time.** At the end of stages 2 and 3 the accepted version plays the one before that stage once more at 900 million cycles a move, 2,000 games of the model fixed in advance, on openings that no fit or SPRT has used. If its score is under 50% there, the changes of that stage are played one by one at that limit, and those that lose are taken out. One game of the model at that limit takes about 7 seconds of one core here, so such a match takes well under an hour on one of our machines for long matches.
+**What counts is the long time.** At the end of stages 2 and 3 the accepted version plays the one before that stage once more at 900 million cycles a move, 2,000 games of the model fixed in advance, on openings that no fit or SPRT has used. They come from `openings_classic.txt`, since an SPRT may use all of `openings_selfplay.txt`. If its score is under 50% there, the changes of that stage are played one by one at that limit, and those that lose are taken out. One game of the model at that limit takes about 7 seconds of one core here, so such a match takes well under an hour on one of our machines for long matches.
+
+**What came out** (2026-12-29). Only new weights were accepted. All of these are matches between two versions of Classic, by the rule above, at 3,006 positions a move unless something else is said:
+
+| Change | Won, drawn, lost | Elo | |
+|---|---|---|---|
+| Weights, round 1 | 290, 116, 200 | +52 | accepted; a match that ends so early flatters |
+| Weights, round 2 | 1,757, 843, 1,614 | +12 | accepted |
+| Weights, round 3 | 3,172, 1,509, 3,143 | +1 | rejected, which ended the rounds |
+| No costly terms where the window is 100 away, 3,159 positions | 3,186, 1,707, 3,107 | +3 | undecided after 8,000 games: rejected |
+| The same with 50, 3,225 positions | 2,109, 1,019, 1,954 | +11 | accepted, but at a cost put too low, see below |
+| The same with 50, 3,150 positions | 1,192, 640, 1,230 | -4 | rejected |
+| `DELTA` 200, 370, 400, 580 for pawn, knight, bishop, rook | 3,076, 1,585, 3,047 | +1 | rejected |
+| `MARGIN` 0.75 times | 3,258, 1,638, 3,104 | +7 | undecided after 8,000 games: rejected |
+| `MARGIN` 1.25 times | 939, 491, 986 | -7 | rejected |
+
+- **The shortcut past the costly terms** was accepted at first. Then the code of the kernel showed that its sums leave out the least mobility of each knight, bishop and rook, which has to be put back before they can be compared with a window. With that counted by hand, not measured, a position costs about 4,400 cycles and not 4,310, and at that limit the shortcut lost. The second verdict counts, and the code is out.
+- `DELTA` and `MARGIN` stay as they are for both evaluations, so they did not move into headers.
+- Each round was fitted to 120,000 games of the best version before it, at 4,000 positions a move, with the seeds 2026122900 to 2026122919 for round 1, 2026123000 to 2026123019 for round 2 and 2026123100 to 2026123119 for round 3.
+- The fitter now holds the unit of the weights: without that they grew from round to round, until the sums no longer fitted.
+
+**The long match** against the version before this stage: 65.95%, +115 Elo in 2,000 games at 900 million cycles, so nothing is taken out. Against the network Classic is now 147 Elo behind there, before it was 207. All matches, with those against the other programs, are in [RESULTS.md](RESULTS.md#without-the-network-classic). **The worst is Quirkafleeg, 35%, then LEO, 42%**, both at 15 seconds a move: stage 3 begins with a look at those losses.
 
 ## Stage 3: new knowledge, one term at a time
 
 In this order, each with its cost: queen mobility; attack on the squares about the king; passed pawns that are protected, or that a rook stands behind; backward pawns; knights on outposts; a bonus for the move. A term is fitted together with all the others, then accepted or rejected as above. Rejected ones are written down too. An attack on the king was tried three times in the old engine without a gain, at 4 half-moves; the search is deeper now, so it gets one more try and no more.
 
-**A cheaper evaluation**: if material and squares alone are outside the window by more than a margin, the costly terms are left out. This is tried once, after the terms, unless stage 1 has called for it before.
+**A cheaper evaluation**: if material and squares alone are outside the window by more than a margin, the costly terms are left out. This is tried once, in stage 2 after the weights: approach C showed that at the short time the costly terms take as much as they give. It was tried and rejected, see stage 2.
 
 Three rejections in a row end the stage.
 

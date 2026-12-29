@@ -4,7 +4,7 @@
     fit_classic.py DATA... --out classic_weights.h --note TEXT [--ridge R] [--model BINARY]
 
 Logistic regression: sigmoid(evaluation / scale), from White's view, is fitted to
-0.7 * game result + 0.3 * sigmoid(search score / scale). The scale, in centipawns,
+0.4 * game result + 0.6 * sigmoid(search score / scale). The scale, in centipawns,
 is the one with which the search scores of the validation games predict their
 results best. Positions with a bare king are left out; see dataset.contested().
 DATA is only what Classic or an evaluation before it played: nothing of the network. What the features are is known to C only: `model features` lists
@@ -25,7 +25,8 @@ import dataset
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = ROOT / "build" / "classic" / "model"
 PHASE_MAX = 16
-RESULT_SHARE = 0.7
+RESULT_SHARE = 0.4
+QUEEN = 1300            # mean middlegame value of a queen, in centipawns: it holds the unit
 MATE = 20000            # scores from here on are mates
 SPLIT_SEED = 1
 CHUNK = 8192            # positions made dense at a time
@@ -137,6 +138,17 @@ def fit(features, target, matrix, rounds=12):
     raise RuntimeError("the fit did not converge")
 
 
+def hold_unit(weights, groups):
+    """The same weights in the unit in which a queen has QUEEN. The fit is to the
+    evaluation's own scores, too, so without this the unit grows with each round."""
+    first = 0
+    for name, n in groups:
+        if name == "queen_square":
+            return weights * (QUEEN / weights[first:first + n].mean())
+        first += n
+    raise ValueError("no queen_square among the features")
+
+
 def score(features, weights):
     """Evaluations from White's view; weights of shape (features, 2)."""
     flat = weights.T.ravel().astype(np.float32)
@@ -187,13 +199,16 @@ def main():
     scale = best_scale(validation)
     parts = [(extract(args.model, r), targets(r, scale)) for r in (train, validation)]
     free = fit(*parts[0], penalty(groups, args.ridge)) * scale
+    held = hold_unit(free, groups)
+    unit = scale * held[0] / free[0]
+    free = held
     weights = np.rint(free.reshape(2, -1).T).astype(int)
     if np.abs(weights).max() > 0x7FFF:
         raise ValueError("a weight does not fit 16 bits")
 
-    losses = [log_loss(sigmoid(score(f, weights) / scale), t) for f, t in parts]
+    losses = [log_loss(sigmoid(score(f, weights) / unit), t) for f, t in parts]
     result = (f"{len(train)} training positions, loss {losses[0]:.5f}; "
-              f"{len(validation)} validation positions, loss {losses[1]:.5f}; scale {scale}")
+              f"{len(validation)} validation positions, loss {losses[1]:.5f}; scale {scale}, of the weights {unit:.0f}")
     print(result)
     describe(weights, groups)
     temporary = args.out.with_name(args.out.name + ".tmp")
