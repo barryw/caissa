@@ -89,6 +89,26 @@ Done when: all C tests, also with the sanitizers, pass for both; the image of th
 
 **What counts is the long time.** At the end of stages 2 and 3 the accepted version plays the one before that stage once more at 900 million cycles a move, 2,000 games of the model fixed in advance, on openings that no fit or SPRT has used. They come from `openings_classic.txt`, since an SPRT may use all of `openings_selfplay.txt`. If its score is under 50% there, the changes of that stage are played one by one at that limit, and those that lose are taken out. One game of the model at that limit takes about 7 seconds of one core here, so such a match takes well under an hour on one of our machines for long matches.
 
+**What came out** (2026-12-29). Only new weights were accepted. All of these are matches between two versions of Classic, by the rule above, at 3,006 positions a move unless something else is said:
+
+| Change | Won, drawn, lost | Elo | |
+|---|---|---|---|
+| Weights, round 1 | 290, 116, 200 | +52 | accepted; a match that ends so early flatters |
+| Weights, round 2 | 1,757, 843, 1,614 | +12 | accepted |
+| Weights, round 3 | 3,172, 1,509, 3,143 | +1 | rejected, which ended the rounds |
+| No costly terms where the window is 100 away, 3,159 positions | 3,186, 1,707, 3,107 | +3 | undecided after 8,000 games: rejected |
+| The same with 50, 3,225 positions | 2,109, 1,019, 1,954 | +11 | accepted, but at a cost put too low, see below |
+| The same with 50, 3,150 positions | 1,192, 640, 1,230 | -4 | rejected |
+| `DELTA` 200, 370, 400, 580 for pawn, knight, bishop, rook | 3,076, 1,585, 3,047 | +1 | rejected |
+| `MARGIN` 0.75 times | 3,258, 1,638, 3,104 | +7 | undecided after 8,000 games: rejected |
+| `MARGIN` 1.25 times | 939, 491, 986 | -7 | rejected |
+
+- **The shortcut past the costly terms** was accepted at first. Then the code of the kernel showed that its sums leave out the least mobility of each knight, bishop and rook, which has to be put back before they can be compared with a window. With that counted by hand, not measured, a position costs about 4,400 cycles and not 4,310, and at that limit the shortcut lost. The second verdict counts, and the code is out.
+- `DELTA` and `MARGIN` stay as they are for both evaluations, so they did not move into headers.
+- The fitter now holds the unit of the weights: without that they grew from round to round, until the sums no longer fitted.
+
+**The long match** against the version before this stage: 66.0%, +115 Elo in 2,000 games at 900 million cycles, so nothing is taken out. Against the network Classic is now 147 Elo behind there, before it was 207. All matches, with those against the other programs, are in [RESULTS.md](RESULTS.md#without-the-network-classic). **The worst is Quirkafleeg, 35%, then LEO, 42%**, both at 15 seconds a move: stage 3 begins with a look at those losses.
+
 ## Stage 3: new knowledge, one term at a time
 
 In this order, each with its cost: queen mobility; attack on the squares about the king; passed pawns that are protected, or that a rook stands behind; backward pawns; knights on outposts; a bonus for the move. A term is fitted together with all the others, then accepted or rejected as above. Rejected ones are written down too. An attack on the king was tried three times in the old engine without a gain, at 4 half-moves; the search is deeper now, so it gets one more try and no more.

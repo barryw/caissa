@@ -63,9 +63,36 @@ Sides, clocks and levels are explained in `tools/match/engines.py`, the openings
 
 The sides were `asm:build/6502/core:886723200:uneven:0.87:clock:40/7200+40/7200:hz:4926240` and `mm5:tournament`, the openings `openings_mm5.txt`, 0 to 49, each with both colours. No game was void, and no move was illegal.
 
-## Without the network: Classic, first readings
+## Without the network: Classic
 
-[Caïssa Classic](CLASSIC-DESIGN.md) has terms with names and fixed weights in place of the network. **These are readings of the model in C, not of an engine on a 6502**: there is no 6502 image of it yet. Its weights are old ones, not yet fitted for the search of today.
+[Caïssa Classic](CLASSIC-DESIGN.md) has terms with names and fixed weights in place of the network. **These are readings of the model in C, not of an engine on a 6502**: there is no 6502 image of it yet.
+
+### With weights for the search of today
+
+| Against | Limit a move | Games | Won, drawn, lost | Score | Elo |
+|---|---|---|---|---|---|
+| Classic before the new weights | 900 million cycles: 187,153 positions each | 2,000 | 1,106, 426, 468 | 66.0% (63.8 to 68.0) | +115 (+99 to +131) |
+| the network | 900 million cycles: 187,153 positions, the network 242,007 | 1,000 | 226, 149, 625 | 30.0% (27.3 to 33.0) | -147 (-170 to -123) |
+| the Mephisto MM V, tournament level | 770 million cycles: 160,096 positions | 100 | 71, 11, 18 | 76.5% (67.3 to 83.7) | +205 (+125 to +285) |
+| The Final ChessCard, BROM 1.5, level 15 | 2,960 positions | 100 | 47, 16, 37 | 55.0% (45.2 to 64.4) | +35 (-33 to +103) |
+| Colossus Chess 4.0, default level | 2,900 positions | 100 | 85, 5, 10 | 87.5% (79.6 to 92.6) | +338 (+237 to +439) |
+| Quirkafleeg 1.4.0, 15 s a move | 2,760 positions | 100 | 32, 6, 62 | 35.0% (26.4 to 44.8) | -108 (-178 to -37) |
+| LEO VIII.1, 15 s a move | 2,690 positions | 100 | 33, 18, 49 | 42.0% (32.8 to 51.8) | -56 (-125 to +12) |
+| Chess XL 1.1.2 without an REU, level of 20 s | 3,560 positions | 100 | 51, 8, 41 | 55.0% (45.2 to 64.4) | +35 (-33 to +103) |
+| Caissa 5.2, 30 s a move | 6,190 positions | 100 | 96, 4, 0 | 98.0% (93.0 to 99.5) | +676 (+449 to +903) |
+
+2026-12-29. **At the short time it loses to Quirkafleeg**; against LEO, The Final ChessCard and Chess XL 100 games do not say who is stronger. To be said beside it:
+
+- The limits rest on the estimated cost of a position that is described below. In the six matches at the short time Classic was given 3% less than the known mean of its opponent, from earlier matches; the cycles of the screen (LEO, Caissa 5.2, 5.5%) and what is counted for Colossus alone were taken off first. By that estimate Classic used 13.8 million cycles a move and the ChessCard 15.0, Colossus 13.5 and 15.3, Quirkafleeg 12.9 and 13.4, LEO 12.5 and 14.0, Chess XL 16.6 and 17.7, Caissa 5.2 28.8 and 31.5. The Final ChessCard has its own processor at 5 MHz.
+- Every move of Classic had the same number of positions. The scores of the network at the top of this page were made with uneven time, so the two are not to be compared one to one.
+- The rule for a side ahead by a rook held in all of them, also where the network's match was played out: it ended 50 to 69 of each 100 games against another program.
+- The openings are `openings_classic.txt`, which no fit and no SPRT has used: 0 to 999, 1000 to 1499, 1500 to 1549, The Final ChessCard from 1550, Quirkafleeg from 1600, LEO from 1650, Chess XL from 1700, Colossus from 1750 and Caissa 5.2 from 1800, 50 each. They were not chosen to leave the book of Chess XL, as those of its own matches were; 18 of its 4,805 moves took less than 0.4 million cycles.
+- The number of games and the settings were fixed before the first game. No game was void, no opening was replaced and no move was illegal. One opening against each of the six was played beforehand as a trial, from `openings_selfplay.txt`, and is not counted.
+- One change to the plan, made before these matches: 1,000 games against the network in place of 2,000, so that enough unused openings were left for the opponents.
+
+What was tried for this version, and what was rejected, is in [CLASSIC-DESIGN.md](CLASSIC-DESIGN.md).
+
+### First readings, with the old weights
 
 | Against | Limit a move | Games | Won, drawn, lost | Score | Elo |
 |---|---|---|---|---|---|
