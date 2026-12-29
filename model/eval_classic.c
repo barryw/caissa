@@ -264,6 +264,28 @@ int16_t eval(const Position *p)
     return score > LIMIT ? LIMIT : score < -LIMIT ? -LIMIT : score;
 }
 
+/* The score lies between the two sums, whatever the phase. Mobility, shelter, the pair and the files of the rooks
+ * take it further than LAZY in one position of twenty: a window that is further away is taken as missed without them. */
+bool eval_outside(const Position *p, int16_t alpha, int16_t beta, int16_t *score)
+{
+    Sum sum = { p->eval.mg, p->eval.eg };
+    uint8_t files[2];
+    int16_t low, high;
+
+    add_cached_pawns(p, &sum, files);
+    if (p->side == BLACK) {
+        sum.mg = -sum.mg;
+        sum.eg = -sum.eg;
+    }
+    low = sum.mg < sum.eg ? sum.mg : sum.eg;
+    high = sum.mg < sum.eg ? sum.eg : sum.mg;
+    if (low > LIMIT) low = LIMIT;           /* as eval() has it: a beta beyond is a mate */
+    if (high < -LIMIT) high = -LIMIT;
+    if (low - LAZY < beta && high + LAZY > alpha) return false;
+    *score = low - LAZY >= beta ? low : high;
+    return true;
+}
+
 /* ---- host only ---- */
 
 const FeatureGroup eval_groups[] = {

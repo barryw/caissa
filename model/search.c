@@ -25,6 +25,9 @@ uint32_t search_no_room;
 /* Each can be turned off, to measure what it is worth. */
 static uint8_t see_prune = 1;   /* quiescence leaves out losing captures */
 static uint8_t delta = 1;       /* and those that win too little to reach alpha */
+#ifdef EVAL_CLASSIC
+static uint8_t lazy = 1;        /* in quiescence no dear terms where the window is far away */
+#endif
 static uint8_t qtable = 1;      /* and it uses the table too */
 static uint8_t pvs = 1;         /* later moves need only prove that they are no better */
 static uint8_t aspiration = 1;  /* the root first looks for a score near the last one */
@@ -41,6 +44,9 @@ static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "aspiration", &aspiration }, { "nullmove", &nullmove }, { "killers", &killers },
     { "history", &history }, { "check_ext", &check_ext }, { "rfp", &rfp },
     { "futility", &futility }, { "lmr", &lmr },
+#ifdef EVAL_CLASSIC
+    { "lazy", &lazy },
+#endif
 };
 
 bool search_set_option(const char *name, int value)
@@ -609,6 +615,9 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
                 && static_eval + MARGIN[depth] <= alpha;
         }
     } else if (!checked) {
+#ifdef EVAL_CLASSIC
+        if (!lazy || !pos->others[WHITE] || !pos->others[BLACK] || !eval_outside(pos, alpha, beta, &best))
+#endif
         best = evaluate();
         if (best >= beta) {
             *score = best;

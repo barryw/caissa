@@ -4,6 +4,7 @@
 #ifndef EVAL_H
 #define EVAL_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 struct Position;
@@ -34,5 +35,10 @@ void eval_piece(struct Position *p, uint8_t piece, uint8_t sq, int8_t sign);
 
 /* Centipawns for the side to move, within -10000 to 10000. */
 int16_t eval(const struct Position *p);
+
+#ifdef EVAL_CLASSIC
+/* Is the score surely enough at most alpha, or at least beta? Then *score is about what it is, on the same side. */
+bool eval_outside(const struct Position *p, int16_t alpha, int16_t beta, int16_t *score);
+#endif
 
 #endif

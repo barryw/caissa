@@ -859,6 +859,9 @@ static const struct {
     { "pvs", true, true }, { "aspiration", true, true }, { "nullmove", true, false },
     { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
     { "rfp", true, false }, { "futility", true, false }, { "lmr", true, false },
+#ifdef EVAL_CLASSIC
+    { "lazy", true, false },
+#endif
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -920,6 +923,18 @@ static void test_delta_and_the_last_piece(void)
         CHECK(run_fresh(&p, (Limits){ .depth = depth }).score == 0);
 }
 
+/* What quiescence takes for the evaluation: Classic's is without the dear terms where the window is far away. */
+static int looks_like(const Position *p, int alpha)
+{
+#ifdef EVAL_CLASSIC
+    int16_t bound;
+    if (lazy && eval_outside(p, alpha, alpha + 1, &bound)) return bound;
+#endif
+    (void)alpha;
+    pos = (Position *)p;
+    return evaluate();
+}
+
 /* Quiescence leaves out a capture that cannot reach alpha, and all that win less. The
  * score is then above the evaluation but no better than alpha. Promotions, queens and
  * the ways out of check are always tried. */
@@ -934,9 +949,9 @@ static void test_delta(void)
     now = evaluate();
     CHECK(quiescence_moves(TWO, false, now + 50, &best) == 2 && best == now);
     CHECK(quiescence_moves(TWO, false, now + 300, &best) == (delta ? 1 : 2));
-    CHECK(best == (delta ? now + DELTA[PAWN] : now));
+    CHECK(best == looks_like(&p, now + 300) + (delta ? DELTA[PAWN] : 0));
     CHECK(quiescence_moves(TWO, false, now + 2000, &best) == (delta ? 0 : 2));
-    CHECK(best == (delta ? now + DELTA[KNIGHT] : now));
+    CHECK(best == looks_like(&p, now + 2000) + (delta ? DELTA[KNIGHT] : 0));
 
     CHECK(quiescence_moves("k7/6P1/8/8/8/8/8/K7 w - - 0 1", false, 9000, &best) >= 1);
     CHECK(quiescence_moves("k7/8/8/3q4/4P3/8/8/K7 w - - 0 1", false, 9000, &best) == 1);
