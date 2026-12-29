@@ -241,7 +241,7 @@ static void test_interrupted_iteration(void)
 }
 
 /* The best move so far comes first, so the first score to come out of the next
- * iteration is its score. */
+ * iteration is its score. It may be the score of the iteration before. */
 static void test_best_move_goes_first(void)
 {
     static const char *const FENS[] = {
@@ -253,11 +253,12 @@ static void test_best_move_goes_first(void)
     for (size_t i = 0; i < sizeof FENS / sizeof *FENS; i++) {
         Position p = from_fen(FENS[i]);
         Result one_move = run_fresh(&p, (Limits){ .nodes = 1 });    /* best is the first in order */
-        Result two = run_fresh(&p, (Limits){ .depth = 2 }), r = two;
-        for (uint32_t nodes = two.nodes + 1; r.score == two.score && r.depth == 2; nodes++) {
-            r = run_fresh(&p, (Limits){ .nodes = nodes, .depth = 3 });
+        Result two = run_fresh(&p, (Limits){ .depth = 2 }), r;
+        uint32_t nodes = two.nodes;
+        do {
+            r = run_fresh(&p, (Limits){ .nodes = ++nodes, .depth = 3 });
             CHECK(r.best == two.best || r.depth == 3);
-        }
+        } while (r.depth == 2 && node.best[0] == -INFINITE);
         told_apart += two.best != one_move.best && r.depth == 2;
     }
     CHECK(told_apart > 0);

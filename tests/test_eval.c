@@ -52,13 +52,19 @@ static void test_extra_queen(void)
 
 /* From the board alone, by the words of eval_classic.h and with none of the code of eval_classic.c. Files and ranks
  * run from 0 at White's a1; up is where the pawns of a side go. sum gets White's points less Black's. */
-static void score_board(const uint8_t *board, int sum[2], int *phase)
+static void score_board(const uint8_t *board, int to_move, int sum[2], int *phase)
 {
     static const int WEIGHS[7] = { [KNIGHT] = 1, [BISHOP] = 1, [ROOK] = 1, [QUEEN] = 2 };
 
-    sum[0] = sum[1] = *phase = 0;
+    int king[2] = { 0, 0 };
+
+    for (int sq = 0; sq < 128; sq++)
+        if (!(sq & 0x88) && (board[sq] & 7) == KING) king[board[sq] >> 3] = sq;
+    for (int i = 0; i < 2; i++) sum[i] = (to_move ? -1 : 1) * WEIGHT[437][i];
+    *phase = 0;
     for (int black = 0; black < 2; black++) {
         int own = black << 3, enemy = own ^ 8, up = black ? -16 : 16, bishops = 0, terms[64], n = 0;
+        bool turned = (king[black] & 7) < 4, apart = turned != ((king[!black] & 7) < 4);
 
 #define AT(f, r) ((f) < 0 || (f) > 7 ? EMPTY : board[(black ? 7 - (r) : (r)) << 4 | (f)])   /* as the side sees it */
         for (int f = 0; f < 8; f++)
@@ -66,7 +72,14 @@ static void score_board(const uint8_t *board, int sum[2], int *phase)
                 int sq = (black ? 7 - r : r) << 4 | f, type = AT(f, r) & 7, reach = 0, near = 0, ours = 0, theirs = 0;
 
                 if (!type || (AT(f, r) & 8) != own) continue;
-                terms[n++] = (type - 1) * 64 + 8 * r + f;
+                terms[n++] = (type - 1) * 64 + 8 * r + (turned ? 7 - f : f);
+                if (apart) terms[n++] = 438 + (type - 1) * 64 + 8 * r + (turned ? 7 - f : f);
+                if (type != PAWN && type != KING)
+                    for (int from = 0; from < 128; from++)
+                        if (!(from & 0x88) && board[from] == (PAWN | enemy) && attacks(board, from, sq)) {
+                            terms[n++] = type >= ROOK ? 436 : 435;      /* once, also if two attack it */
+                            break;
+                        }
                 *phase += WEIGHS[type];
                 for (int to = 0; to < 128; to++)
                     reach += !(to & 0x88) && attacks(board, sq, to) && !(board[to] && (board[to] & 8) == own);
@@ -84,6 +97,11 @@ static void score_board(const uint8_t *board, int sum[2], int *phase)
                         for (int g = f - 1; g <= f + 1; g++) stopped |= AT(g, i) == (PAWN | enemy);
                     }
                     if (foremost && !stopped) terms[n++] = 384 + r - 1;
+                    if (foremost && !stopped && r >= 3)
+                        for (int whose = 0; whose < 2; whose++) {
+                            int k = king[whose ? !black : black], file = abs((k & 7) - f), rank = abs((k >> 4) - ((sq + up) >> 4));
+                            for (int i = file > rank ? file : rank; i; i--) terms[n++] = 822 + whose;
+                        }
                     if (!near) terms[n++] = 390;
                     if (!first) terms[n++] = 391;
                 }
@@ -121,7 +139,7 @@ static void check_score(const Position *p)
 {
     int sum[2], phase;
 
-    score_board(p->board, sum, &phase);
+    score_board(p->board, p->side, sum, &phase);
     CHECK(eval(p) == blend(sum[0], sum[1], phase, p->side));
 }
 
@@ -191,6 +209,28 @@ static void test_features(void)
         { "4k3/8/8/8/3R4/8/8/4K3 w - - 0 1", F_ROOK_MOBILITY + 14, 1 },
         { "4k3/8/3p4/8/1P1R4/8/8/4K3 w - - 0 1", F_ROOK_MOBILITY + 10, 1 },
         { "4k3/8/8/8/3r4/8/8/4K3 w - - 0 1", F_ROOK_MOBILITY + 14, -1 },
+        /* attacked by a pawn: twice counts once, a pawn's own side and the wrong way do not */
+        { "4k3/8/8/2p1p3/3N4/8/8/4K3 w - - 0 1", F_PAWN_HITS, 1 },
+        { "4k3/8/8/2p5/3Q4/8/8/4K3 w - - 0 1", F_PAWN_HITS + 1, 1 },
+        { "4k3/8/8/2P5/3R4/8/8/4K3 w - - 0 1", F_PAWN_HITS + 1, 0 },
+        { "4k3/8/8/8/3B4/2p5/8/4K3 w - - 0 1", F_PAWN_HITS, 0 },
+        { "4k3/8/8/3b4/2P5/8/8/4K3 w - - 0 1", F_PAWN_HITS, -1 },
+        { "4k3/8/8/p7/7N/8/8/4K3 w - - 0 1", F_PAWN_HITS, 0 },       /* files do not wrap */
+        { "4k3/8/8/8/8/8/8/4K3 w - - 0 1", F_TEMPO, 1 },
+        { "4k3/8/8/8/8/8/8/4K3 b - - 0 1", F_TEMPO, -1 },
+        /* the files are turned for a king on a to d; the second set counts when the kings are on two wings */
+        { "3k4/8/8/8/8/2N5/8/3K4 w - - 0 1", F_SQUARE + 1 * 64 + 21, 1 },
+        { "3k4/8/8/8/8/2N5/8/3K4 w - - 0 1", F_WINGS + 1 * 64 + 21, 0 },
+        { "3k4/8/8/8/8/2N5/8/4K3 w - - 0 1", F_SQUARE + 1 * 64 + 18, 1 },
+        { "3k4/8/8/8/8/2N5/8/4K3 w - - 0 1", F_WINGS + 1 * 64 + 18, 1 },
+        { "4k3/8/2n5/8/8/8/8/3K4 w - - 0 1", F_WINGS + 1 * 64 + 18, -1 },
+        /* kings to the square before a passed pawn, from the fourth rank */
+        { "7k/8/8/8/P7/8/8/4K3 w - - 0 1", F_PASSED_KINGS, 4 },
+        { "7k/8/8/8/P7/8/8/4K3 w - - 0 1", F_PASSED_KINGS + 1, 7 },
+        { "7k/8/8/8/8/P7/8/4K3 w - - 0 1", F_PASSED_KINGS, 0 },
+        { "7k/8/8/K7/P7/8/8/8 w - - 0 1", F_PASSED_KINGS, 0 },
+        { "7k/8/8/7p/8/8/8/K7 w - - 0 1", F_PASSED_KINGS, -4 },
+        { "7k/1p6/8/8/P7/8/8/4K3 w - - 0 1", F_PASSED_KINGS, 0 },
     };
 
     for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++)
@@ -227,7 +267,7 @@ static void test_taper(void)
         Position p = from_fen(FEN[phase]);
         int now[2], counted;
 
-        score_board(p.board, now, &counted);
+        score_board(p.board, p.side, now, &counted);
         CHECK(counted == phase);
         for (int i = 0; i < N * N; i++) {
             Position q = p;
@@ -246,6 +286,18 @@ static int most(const int16_t w[][2], int n, int phase, int direction)
     return best;
 }
 
+/* A piece's greatest weight of a square, with the kings on the same wing or on two. */
+static int square_most(int type, int phase, int direction)
+{
+    int best = INT16_MIN;
+    for (int i = F_SQUARE + (type - 1) * 64; i < F_SQUARE + type * 64; i++)
+        for (int apart = 0; apart < 2; apart++) {
+            int w = (WEIGHT[i][phase] + apart * WEIGHT[F_WINGS - F_SQUARE + i][phase]) * direction;
+            if (w > best) best = w;
+        }
+    return best;
+}
+
 /* The ranges the comment in eval_classic.c promises. For each side, every piece is
  * taken at its best (or worst) square, mobility and file, whether or not one
  * position has them all: the starting pieces, eight more of the piece that adds
@@ -260,11 +312,15 @@ static void test_bounds(void)
             int one[] = { F_ISOLATED, F_DOUBLED }, gain;
 
             for (int type = PAWN; type <= KING; type++)
-                value[type] = most(&WEIGHT[F_SQUARE + (type - 1) * 64], 64, phase, direction);
+                value[type] = square_most(type, phase, direction);
             gain = most(&WEIGHT[F_PASSED], 6, phase, direction);
             if (gain > 0) value[PAWN] += gain;
             for (int i = 0; i < 2; i++) {
                 gain = WEIGHT[one[i]][phase] * direction;
+                if (gain > 0) value[PAWN] += gain;
+            }
+            for (int i = 0; i < 2; i++) {       /* no distance is over 7 */
+                gain = 7 * WEIGHT[F_PASSED_KINGS + i][phase] * direction;
                 if (gain > 0) value[PAWN] += gain;
             }
             gain = most(&WEIGHT[F_SHELTER], 2, phase, direction);
@@ -274,6 +330,10 @@ static void test_bounds(void)
             value[ROOK] += most(&WEIGHT[F_ROOK_MOBILITY], 15, phase, direction);
             gain = most(&WEIGHT[F_ROOK_OPEN], 2, phase, direction);     /* open or half-open */
             if (gain > 0) value[ROOK] += gain;
+            for (int type = KNIGHT; type <= QUEEN; type++) {
+                gain = WEIGHT[F_PAWN_HITS + (type >= ROOK)][phase] * direction;
+                if (gain > 0) value[type] += gain;
+            }
 
             total = value[KING];
             gain = WEIGHT[F_BISHOP_PAIR][phase] * direction;
@@ -284,8 +344,33 @@ static void test_bounds(void)
             }
             range += total + 8 * extra;
         }
+        range += abs(WEIGHT[F_TEMPO][phase]);
         printf("%s sum: at most %d\n", phase ? "endgame" : "middlegame", range);
         CHECK(range < 16384);
+    }
+}
+
+/* A king that crosses the middle, also by castling, turns the board for its side and may part the kings. */
+static void test_wings(void)
+{
+    static const struct { const char *fen; uint8_t from, to; bool turns; } CASES[] = {
+        { "r3k2r/pppq1ppp/2npbn2/4p3/4P3/2NPBN2/PPPQ1PPP/R3K2R w KQkq - 0 1", 0x04, 0x02, true },
+        { "r3k2r/pppq1ppp/2npbn2/4p3/4P3/2NPBN2/PPPQ1PPP/R3K2R w KQkq - 0 1", 0x04, 0x06, false },
+        { "r3k2r/pppq1ppp/2npbn2/4p3/4P3/2NPBN2/PPPQ1PPP/2KR3R b kq - 0 1", 0x74, 0x72, true },
+        { "8/8/4k3/2p5/4K3/6P1/8/8 w - - 0 1", 0x34, 0x33, true },
+        { "8/8/4k3/2p1p3/3K4/6P1/8/8 w - - 0 1", 0x33, 0x44, true },        /* with a capture */
+        { "8/8/4k3/2p5/4K3/6P1/8/8 w - - 0 1", 0x34, 0x35, false },
+    };
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        Position p = from_fen(CASES[i].fen), before = p;
+        uint8_t us = p.side;
+
+        pos_make(&p, move_new(CASES[i].from, CASES[i].to, 0));
+        CHECK((p.eval.turn[us] != before.eval.turn[us]) == CASES[i].turns);
+        check_incremental(&p);
+        check_score(&p);
+        pos_unmake(&p);
+        check_same(&p, &before);
     }
 }
 
@@ -330,6 +415,21 @@ static void test_cache(void)
     misses = eval_pawn_misses - misses;
     printf("pawn cache: %u of %d looks missed\n", (unsigned)misses, 2 * N);
     CHECK(misses > CACHE_ENTRIES && misses < 2 * N);
+}
+
+/* Two pawn structures with the same key: the second one gets the first one's passed pawn on the d-file,
+ * where it has no pawn. That may cost a wrong score but not an endless search for the pawn. */
+static void test_false_hit(void)
+{
+    Position first = from_fen("4k3/8/3P4/8/P7/4p3/P7/4K3 w - - 0 1"), second = from_fen("4k3/7p/8/8/8/8/pP3P2/4K3 w - - 0 1");
+    uint32_t misses;
+
+    CHECK(first.eval.pawn_key == second.eval.pawn_key);
+    eval_clear();
+    eval(&first);
+    misses = eval_pawn_misses;
+    eval(&second);
+    CHECK(eval_pawn_misses == misses);
 }
 
 /* More pieces than a game has: all that a FEN may bring. */
@@ -512,7 +612,9 @@ int main(void)
     test_features();
     test_taper();
     test_bounds();
+    test_wings();
     test_cache();
+    test_false_hit();
     test_crowds();
     test_nothing_is_carried_over();
 #else

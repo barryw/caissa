@@ -32,6 +32,13 @@ void eval_root(struct Position *p);
  * every piece that appears or leaves a square. */
 void eval_piece(struct Position *p, uint8_t piece, uint8_t sq, int8_t sign);
 
+/* Make and unmake call this when a king has moved and the lists are right again. */
+#ifdef EVAL_CLASSIC
+void eval_king_moved(struct Position *p, uint8_t from, uint8_t to);
+#else
+static inline void eval_king_moved(struct Position *p, uint8_t from, uint8_t to) { (void)p; (void)from; (void)to; }
+#endif
+
 /* Centipawns for the side to move, within -10000 to 10000. */
 int16_t eval(const struct Position *p);
 

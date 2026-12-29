@@ -348,7 +348,7 @@ $(CORE_SIMS): tools/sim/core_sim.c tools/sim/state.h tools/sim/nmos6502.h tools/
 	$(CC) $(CFLAGS) $(INCLUDES) -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
 
 # What the evaluation of Classic costs on the 6502, with a pawn cache of 32 and of 64 entries: as it says itself, with
-#   build/classic/timing-64 build/classic/kernel-64 tests/positions.txt 4100
+#   build/classic/timing-32 build/classic/kernel-32 tests/positions.txt 4100
 KERNEL := build/classic
 KERNELS := $(KERNEL)/timing-32 $(KERNEL)/timing-64 $(KERNEL)/kernel-32.bin $(KERNEL)/kernel-64.bin
 .PHONY: kernels
@@ -361,7 +361,7 @@ $(KERNEL)/kernel-%.elf: tools/sim/classic.s $(KERNEL)/timing-%
 	@mkdir -p $(@D)/$*
 	$(KERNEL)/timing-$* tables > $(@D)/$*/tables.inc
 	$(MOS)/llvm-mc -triple=mos -mcpu=mos6502 -filetype=obj --defsym=ENTRIES=$* -I$(@D)/$* $< -o $(@D)/$*/kernel.o
-	$(MOS)/ld.lld --image-base=0 -e 0 --section-start=.text=0x0800 --section-start=.rodata=0x1000 \
+	$(MOS)/ld.lld --image-base=0 -e 0 --section-start=.text=0x0800 --section-start=.rodata=0x1800 \
 	    --section-start=.work=0x6000 --section-start=.shared=0x7000 --section-start=.position=0x8000 $(@D)/$*/kernel.o -o $@
 $(KERNEL)/kernel-%.bin: $(KERNEL)/kernel-%.elf
 	$(MOS)/llvm-nm -g $< > $(KERNEL)/kernel-$*.sym

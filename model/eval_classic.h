@@ -12,13 +12,17 @@
 typedef struct {
     uint32_t pawn_key;      /* XOR of the hash keys of all pawns; 0 without pawns */
     int16_t mg, eg;         /* material and piece-square sums, White's less Black's */
+    /* By side, what makes a square of the board its number in the piece-square sets when it is added by
+     * exclusive or: 0x70 for Black, 7 with the own king on files a to d, 8 with the kings on two wings. */
+    uint8_t turn[2];
 } EvalState;
 
 /* Feature numbers. Squares and ranks are seen from the piece's own side: Black's
  * are flipped top to bottom. */
 enum {
     /* Piece on a square, a1, b1, ... h8, for pawn, knight, ... king. The mean of
-     * a piece's 64 weights is its material value. */
+     * a piece's 64 weights is its material value. The files are exchanged for a
+     * side whose king is on a to d. */
     F_SQUARE = 0,
     /* The foremost pawn of a file, by rank 2 to 7, when no enemy pawn stands
      * further on, on its file or the files beside it. */
@@ -36,7 +40,13 @@ enum {
     F_KNIGHT_MOBILITY = F_SHELTER + 2,  /* 0 to 8 */
     F_BISHOP_MOBILITY = F_KNIGHT_MOBILITY + 9,      /* 0 to 13 */
     F_ROOK_MOBILITY = F_BISHOP_MOBILITY + 14,       /* 0 to 14 */
-    EVAL_FEATURES = F_ROOK_MOBILITY + 15
+    F_PAWN_HITS = F_ROOK_MOBILITY + 15, /* knight or bishop (0), rook or queen (1) that a pawn attacks */
+    F_TEMPO = F_PAWN_HITS + 2,          /* the side to move */
+    F_WINGS,                /* as F_SQUARE, and beside it, when one king is on a to d and one on e to h */
+    /* For each pawn of F_PASSED from the fourth rank on, how far the own king (0)
+     * and the enemy's (1) are from the square before it, in moves of a king. */
+    F_PASSED_KINGS = F_WINGS + 6 * 64,
+    EVAL_FEATURES = F_PASSED_KINGS + 2
 };
 
 /* 16 with all pieces on the board, 0 with only kings and pawns: 1 for a knight,
@@ -44,7 +54,7 @@ enum {
 #define PHASE_MAX 16
 
 #ifndef CACHE_ENTRIES
-#define CACHE_ENTRIES 64    /* pawn structures that are kept, a power of 2 */
+#define CACHE_ENTRIES 32    /* pawn structures that are kept, a power of 2 */
 #endif
 
 struct Position;
