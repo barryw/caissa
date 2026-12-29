@@ -47,10 +47,6 @@ enum {
 #define CACHE_ENTRIES 64    /* pawn structures that are kept, a power of 2 */
 #endif
 
-#ifndef LAZY
-#define LAZY 50             /* eval_outside() takes the dear terms for at most this; 100 did not gain */
-#endif
-
 struct Position;
 
 /* ---- host only, for training and tests ---- */

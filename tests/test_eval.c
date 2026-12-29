@@ -50,8 +50,6 @@ static void test_extra_queen(void)
 
 /* ---- the score once more ---- */
 
-static int terms_until = 435;       /* 392 for material, squares and pawns alone */
-
 /* From the board alone, by the words of eval_classic.h and with none of the code of eval_classic.c. Files and ranks
  * run from 0 at White's a1; up is where the pawns of a side go. sum gets White's points less Black's. */
 static void score_board(const uint8_t *board, int sum[2], int *phase)
@@ -102,8 +100,7 @@ static void score_board(const uint8_t *board, int sum[2], int *phase)
                 if (type == ROOK) terms[n++] = 420 + reach;
                 CHECK(n <= 64 - 8);
                 for (; n; n--)
-                    for (int i = 0; i < 2 && terms[n - 1] < terms_until; i++)
-                        sum[i] += (black ? -1 : 1) * WEIGHT[terms[n - 1]][i];
+                    for (int i = 0; i < 2; i++) sum[i] += (black ? -1 : 1) * WEIGHT[terms[n - 1]][i];
             }
 #undef AT
     }
@@ -126,33 +123,6 @@ static void check_score(const Position *p)
 
     score_board(p->board, sum, &phase);
     CHECK(eval(p) == blend(sum[0], sum[1], phase, p->side));
-}
-
-/* Without the dear terms both sums have to be outside the window, by LAZY or more, and the score is
- * the nearer sum. */
-static int check_outside(const Position *p)
-{
-    int sum[2], phase, low, high, found = 0;
-
-    terms_until = 392;
-    score_board(p->board, sum, &phase);
-    terms_until = 435;
-    if (p->side == BLACK) { sum[0] = -sum[0]; sum[1] = -sum[1]; }
-    low = sum[0] < sum[1] ? sum[0] : sum[1];
-    high = sum[0] < sum[1] ? sum[1] : sum[0];
-    for (int d = -1; d <= 1; d++) {
-        int16_t score = 12345;
-        int edge = low - LAZY + d;
-        CHECK(eval_outside(p, edge - 1, edge, &score) == (d <= 0 || high + LAZY <= edge - 1));
-        if (d <= 0) CHECK(score == low && ++found);
-        edge = high + LAZY + d;
-        score = 12345;
-        CHECK(eval_outside(p, edge, 20000, &score) == (d >= 0));
-        CHECK(score == (d >= 0 ? high : 12345));
-        found += d >= 0;
-    }
-    CHECK(!eval_outside(p, -32000, 32000, &(int16_t){ 0 }));
-    return found;
 }
 
 static int count_of(const char *fen, int feature)
@@ -360,7 +330,6 @@ static void test_cache(void)
     misses = eval_pawn_misses - misses;
     printf("pawn cache: %u of %d looks missed\n", (unsigned)misses, 2 * N);
     CHECK(misses > CACHE_ENTRIES && misses < 2 * N);
-    for (int i = 0; i < N; i++) CHECK(check_outside(&positions[i]) == 4);
 }
 
 /* More pieces than a game has: all that a FEN may bring. */
