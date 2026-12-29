@@ -63,6 +63,26 @@ Sides, clocks and levels are explained in `tools/match/engines.py`, the openings
 
 The sides were `asm:build/6502/core:886723200:uneven:0.87:clock:40/7200+40/7200:hz:4926240` and `mm5:tournament`, the openings `openings_mm5.txt`, 0 to 49, each with both colours. No game was void, and no move was illegal.
 
+## Without the network: Classic, first readings
+
+[Caïssa Classic](CLASSIC-DESIGN.md) has terms with names and fixed weights in place of the network. **These are readings of the model in C, not of an engine on a 6502**: there is no 6502 image of it yet. Its weights are old ones, not yet fitted for the search of today.
+
+| Against | Limit a move | Games | Won, drawn, lost | Score | Elo |
+|---|---|---|---|---|---|
+| the network | 13.9 million cycles: 3,006 positions, the network 4,082 | 2,000 | 396, 159, 1,445 | 23.8% (22.0 to 25.7) | -202 |
+| the network | 900 million cycles: 199,468 positions, the network 251,959 | 2,000 | 282, 253, 1,465 | 20.4% (18.7 to 22.2) | -236 |
+| the Mephisto MM V, tournament level | 770 million cycles: 170,631 positions | 100 | 65, 9, 26 | 69.5% (59.9 to 77.7) | +143 |
+
+To be said beside it:
+
+- **The speed of Classic is an estimate.** Its evaluation is written and timed for the 6502 by itself; the rest is the measured time of the engine without its network. That makes 4,624 cycles a position at the short limit and 4,512 at the long one, the network 3,405 and 3,572.
+- Every move had the same number of positions: no uneven time, no clock. No books, and nobody thought on the other's time, but for what is said of the MM V above.
+- The limit against the MM V is the mean of what the network took a move against it, 156 s at 4,926,240 cycles a second. The MM V took 186.5 s, so Classic had 16% less.
+- The rule for a side ahead by a rook held in all three; it ended 78 of the 100 games against the MM V.
+- **The match against the MM V was played twice.** The first stopped after 78 games and does not count: the MM V showed an error of itself, `Err1`, which the simulator did not know. MAME's machine shows the same error at the same cycle, and goes on after the key CL as the simulator does now. Then all 100 games were played from the start.
+
+The openings are `openings_selfplay.txt`, 0 to 999, and `openings_mm5.txt`, 0 to 49, each with both colours. The number of games and the settings were fixed before the first game. No game was void, and no move was illegal.
+
 ## Rating
 
 | Rating | To be said beside it |

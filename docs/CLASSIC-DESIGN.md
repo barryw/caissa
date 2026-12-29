@@ -22,6 +22,7 @@ Thorsten Czub's tournament The Final Frontier asks whether chess programming has
 - **No network anywhere.** No network code or data in the image. Weights are fitted only to games that Classic's own evaluations played against themselves, with their results and their own search scores. No position, score or game of the network, of Stockfish or of another program goes into the fit. The chain begins with the weights of commit `3717881`, which come from a hand-set evaluation (material and a bonus for the centre) through three rounds of its own games.
 - **The opening book too.** The present book was made by the network (`tools/train/make_book.py` plays `build/curve/model`), so Classic does not get it. After stage 3 the same tool makes one with the final model of Classic. It is checked as the present one is, and it is no larger.
 - **Opponents may measure, not teach.** Matches against the network, the Nigel Short and others tell how strong Classic is. The choice between two versions of Classic is made in matches between those two.
+- **No tuning for one opponent.** Classic is to beat all of them. At the end of each stage it plays every opponent that there is at equal time, on openings that no fit or SPRT has used. Where it does worst, the reason is looked for in its chess, and a remedy stays only if it wins between two versions of Classic.
 - The search was developed with the network in place, and some of its constants (`DELTA`, `MARGIN`) were set by it. They are measured again with Classic, see stage 2. That the search has this history is said in the documents.
 - **8 KB**: 4 KB of working memory (`WORK`) and the 4 KB table. The zero page (at most 96 bytes), the processor's stack, the parameter block and the code that changes itself in the image, and what the host needs (screen, list of moves) come on top. The operator guide lists each with its size. The image is loaded into RAM and patches itself, so it is not called ROM code.
 
@@ -74,6 +75,8 @@ Done when: all C tests, also with the sanitizers, pass for both; the image of th
 **The kernel first.** Before that match `hand.s` and `run_timing.c` come back from `f65efd0~1` and are measured with the search of today, in the memory that Classic will have: 447 bytes, which is a hard limit, but for up to 32 bytes that `STORAGE_MOVES` may give. The kernel's cache has entries of 7 bytes and needs 20 bytes beside it: 32 entries take 244 bytes, 64 take 468. The faster one that fits is taken, in the model too, and stays. All limits in positions after this rest on it.
 
 **A look at the result.** If Classic is more than 150 Elo behind, the cheaper evaluation of stage 3 is tried before stage 2, and approach C is played as a candidate: material, squares and pawns alone. The better one goes on.
+
+**What came out** (2026-12-28, in [RESULTS.md](RESULTS.md)): 202 Elo behind the network at 14 million cycles a move, 236 at 900 million, and 143 ahead of the Mephisto MM V. The long match decides: it is more than 150, so approach C is played next. The pawn cache has 64 entries, 468 bytes: 2,016 cycles a position against 2,044 with 32. It takes 11 moves from `STORAGE_MOVES` at the port. The limits in positions rest on 4,624 cycles a position at the short time and 4,512 at the long one. Openings 0 to 999 of `openings_selfplay.txt` are used.
 
 ## Stage 2: tune it for the search of today
 
