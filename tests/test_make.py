@@ -22,7 +22,7 @@ def test_make_alone_lists_the_targets():
     assert code == 0 and said == run("make", "-s", "help")[1]
     listed = re.findall(r"^  (\S+) +\S", said, re.M)
     phony = " ".join(re.findall(r"^\.PHONY: (.*)", (ROOT / "Makefile").read_text(), re.M)).split()
-    assert set(phony) - set(listed) == {"FORCE", "has-python", "size-limits", "c-test"}
+    assert set(phony) - set(listed) == {"FORCE", "has-python", "needs-image", "size-limits", "c-test", "c-test-classic"}
     assert set(listed) <= set(phony) and len(listed) == len(set(listed))
 
 
@@ -163,7 +163,7 @@ def test_a_test_that_hangs_ends_the_run_and_is_named(tmp_path):
     for name in ("Makefile", "VERSION"):
         shutil.copy2(ROOT / name, tree)
     (tree / "tests/test_sleeps.py").write_text("import time\n\n\ndef test_that_sleeps():\n    time.sleep(60)\n")
-    code, said = run("make", "-s", "-o", "all", "-o", "c-test", "TEST_LIMIT=2", "test-fast", cwd=tree)
+    code, said = run("make", "-s", "-o", "all", "-o", "c-test", "-o", "c-test-classic", "TEST_LIMIT=2", "test-fast", cwd=tree)
     assert code != 0 and "Timeout (0:00:02)!" in said and "in test_that_sleeps" in said
 
 

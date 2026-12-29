@@ -1,9 +1,14 @@
-/* Evaluation tests: it is near 0 at the start, a queen is worth over 600, colours are treated alike, the
- * state that make and unmake keep is exact, and the network does what eval_curve.c says. */
+/* Evaluation tests, for both: it is near 0 at the start, a queen is worth over 600, colours are treated alike,
+ * and the state that make and unmake keep is exact. Then for each its own: the network does what eval_curve.c
+ * says, and the score of Classic is the one that is worked out here, from the board alone. */
 #include "moves.h"
 #include "oracle.h"
 #include "search.h"
+#ifdef EVAL_CLASSIC
+#include "classic_weights.h"
+#else
 #include "curve_weights.h"
+#endif
 
 static int eval_fen(const char *fen)
 {
@@ -40,6 +45,323 @@ static void test_extra_queen(void)
     CHECK(eval_fen("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") > 600);
     CHECK(eval_fen("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1") < -600);
 }
+
+#ifdef EVAL_CLASSIC
+
+/* ---- the score once more ---- */
+
+/* From the board alone, by the words of eval_classic.h and with none of the code of eval_classic.c. Files and ranks
+ * run from 0 at White's a1; up is where the pawns of a side go. sum gets White's points less Black's. */
+static void score_board(const uint8_t *board, int sum[2], int *phase)
+{
+    static const int WEIGHS[7] = { [KNIGHT] = 1, [BISHOP] = 1, [ROOK] = 1, [QUEEN] = 2 };
+
+    sum[0] = sum[1] = *phase = 0;
+    for (int black = 0; black < 2; black++) {
+        int own = black << 3, enemy = own ^ 8, up = black ? -16 : 16, bishops = 0, terms[64], n = 0;
+
+#define AT(f, r) ((f) < 0 || (f) > 7 ? EMPTY : board[(black ? 7 - (r) : (r)) << 4 | (f)])   /* as the side sees it */
+        for (int f = 0; f < 8; f++)
+            for (int r = 0; r < 8; r++) {
+                int sq = (black ? 7 - r : r) << 4 | f, type = AT(f, r) & 7, reach = 0, near = 0, ours = 0, theirs = 0;
+
+                if (!type || (AT(f, r) & 8) != own) continue;
+                terms[n++] = (type - 1) * 64 + 8 * r + f;
+                *phase += WEIGHS[type];
+                for (int to = 0; to < 128; to++)
+                    reach += !(to & 0x88) && attacks(board, sq, to) && !(board[to] && (board[to] & 8) == own);
+                for (int i = 1; i < 7; i++) {
+                    near += AT(f - 1, i) == (PAWN | own) || AT(f + 1, i) == (PAWN | own);
+                    ours += AT(f, i) == (PAWN | own);
+                    theirs += AT(f, i) == (PAWN | enemy);
+                }
+                if (type == PAWN) {
+                    bool foremost = true, stopped = false, first = true;
+                    for (int i = 1; i < 7; i++) {
+                        if (i < r && AT(f, i) == (PAWN | own)) first = false;
+                        if (i <= r) continue;
+                        if (AT(f, i) == (PAWN | own)) foremost = false;
+                        for (int g = f - 1; g <= f + 1; g++) stopped |= AT(g, i) == (PAWN | enemy);
+                    }
+                    if (foremost && !stopped) terms[n++] = 384 + r - 1;
+                    if (!near) terms[n++] = 390;
+                    if (!first) terms[n++] = 391;
+                }
+                if (type == BISHOP && ++bishops == 2) terms[n++] = 392;
+                if (type == ROOK && !ours) terms[n++] = theirs ? 394 : 393;
+                if (type == KING)
+                    for (int step = 1; step <= 2; step++)
+                        for (int g = -1; g <= 1; g++) {
+                            int to = sq + step * up + g;
+                            if (!(to & ~0x77) && board[to] == (PAWN | own)) terms[n++] = g ? 396 : 395;
+                        }
+                if (type == KNIGHT) terms[n++] = 397 + reach;
+                if (type == BISHOP) terms[n++] = 406 + reach;
+                if (type == ROOK) terms[n++] = 420 + reach;
+                CHECK(n <= 64 - 8);
+                for (; n; n--)
+                    for (int i = 0; i < 2; i++) sum[i] += (black ? -1 : 1) * WEIGHT[terms[n - 1]][i];
+            }
+#undef AT
+    }
+    if (*phase > 16) *phase = 16;
+}
+
+/* What eval() makes of the sums: the distance from the endgame's, less what is left over 16ths. */
+static int blend(int mg, int eg, int phase, int side)
+{
+    int score = eg + (mg - eg) * phase / 16;
+
+    if (score > 10000) score = 10000;
+    if (score < -10000) score = -10000;
+    return side == BLACK ? -score : score;
+}
+
+static void check_score(const Position *p)
+{
+    int sum[2], phase;
+
+    score_board(p->board, sum, &phase);
+    CHECK(eval(p) == blend(sum[0], sum[1], phase, p->side));
+}
+
+static int count_of(const char *fen, int feature)
+{
+    Position p = from_fen(fen);
+    int8_t count[EVAL_FEATURES];
+
+    eval_features(&p, count);
+    return count[feature];
+}
+
+static int phase_of(const char *fen)
+{
+    Position p = from_fen(fen);
+    int8_t count[EVAL_FEATURES];
+
+    return eval_features(&p, count);
+}
+
+/* Each feature on a position where its count is known. */
+static void test_features(void)
+{
+    static const struct { const char *fen; int feature, count; } CASES[] = {
+        { "4k3/8/8/8/8/2N5/8/4K3 w - - 0 1", F_SQUARE + 1 * 64 + 18, 1 },
+        { "4k3/8/2n5/8/8/8/8/4K3 w - - 0 1", F_SQUARE + 1 * 64 + 18, -1 },
+        /* passed: free, stopped from beside, stopped ahead, passed by, level */
+        { "4k3/8/8/3P4/8/8/8/4K3 w - - 0 1", F_PASSED + 3, 1 },
+        { "4k3/2p5/8/3P4/8/8/8/4K3 w - - 0 1", F_PASSED + 3, 0 },
+        { "4k3/3p4/8/3P4/8/8/8/4K3 w - - 0 1", F_PASSED + 3, 0 },
+        { "4k3/8/8/3P4/8/2p5/8/4K3 w - - 0 1", F_PASSED + 3, 1 },
+        { "4k3/8/8/3P4/8/2p5/8/4K3 w - - 0 1", F_PASSED + 4, -1 },
+        { "4k3/8/8/2pP4/8/8/8/4K3 w - - 0 1", F_PASSED + 3, 1 },
+        { "4k3/8/8/2pP4/8/8/8/4K3 w - - 0 1", F_PASSED + 2, -1 },
+        { "4k3/P7/8/8/8/8/7p/4K3 w - - 0 1", F_PASSED + 5, 0 },
+        { "4k3/P7/8/8/8/8/P7/4K3 w - - 0 1", F_PASSED + 5, 1 },
+        { "4k3/P7/8/8/8/8/P7/4K3 w - - 0 1", F_PASSED + 0, 0 },      /* only the foremost */
+        { "4k3/8/8/8/8/8/P7/4K3 w - - 0 1", F_PASSED + 0, 1 },
+        { "4k3/7p/8/8/8/8/P7/4K3 w - - 0 1", F_PASSED + 0, 0 },      /* files do not wrap */
+        /* isolated and doubled */
+        { "4k3/8/8/8/8/P7/P2PP2P/4K3 w - - 0 1", F_ISOLATED, 3 },
+        { "4k3/8/8/8/P7/P7/P2PP2P/4K3 w - - 0 1", F_DOUBLED, 2 },
+        { "4k3/pp6/p7/8/8/8/8/4K3 w - - 0 1", F_DOUBLED, -1 },
+        { "4k3/pp6/p7/8/8/8/8/4K3 w - - 0 1", F_ISOLATED, 0 },
+        { "4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1", F_BISHOP_PAIR, 1 },
+        { "4k3/8/8/8/8/8/8/2B1K3 w - - 0 1", F_BISHOP_PAIR, 0 },
+        { "2b1kb2/8/8/8/8/8/2B5/2B1KB2 w - - 0 1", F_BISHOP_PAIR, 0 },
+        /* rook files */
+        { "4k3/8/8/8/8/8/7P/R3K3 w - - 0 1", F_ROOK_OPEN, 1 },
+        { "4k3/p7/8/8/8/8/7P/R3K3 w - - 0 1", F_ROOK_OPEN, 0 },
+        { "4k3/p7/8/8/8/8/7P/R3K3 w - - 0 1", F_ROOK_HALF_OPEN, 1 },
+        { "4k3/p7/8/8/8/8/P7/R3K3 w - - 0 1", F_ROOK_HALF_OPEN, 0 },
+        { "r3k3/8/8/8/8/8/P7/4K3 w - - 0 1", F_ROOK_HALF_OPEN, -1 },
+        /* shelter: g1 with f2 g2 h3, and h4 too far; black mirrored; edges */
+        { "4k3/8/8/8/7P/7P/5PP1/6K1 w - - 0 1", F_SHELTER, 1 },
+        { "4k3/8/8/8/7P/7P/5PP1/6K1 w - - 0 1", F_SHELTER + 1, 2 },
+        { "6k1/5ppp/8/8/8/8/8/4K3 w - - 0 1", F_SHELTER + 1, -2 },
+        { "4k3/8/8/8/8/8/PP5P/K7 w - - 0 1", F_SHELTER + 1, 1 },
+        { "4k3/8/8/8/8/8/P5PP/7K w - - 0 1", F_SHELTER + 1, 1 },
+        { "K7/8/1P6/P3k3/8/8/8/8 w - - 0 1", F_SHELTER + 1, 0 },     /* behind the king */
+        /* mobility: an own piece stops a line before it, an enemy's on it */
+        { "4k3/8/8/8/8/8/8/N3K3 w - - 0 1", F_KNIGHT_MOBILITY + 2, 1 },
+        { "4k3/8/8/8/3N4/1P6/8/4K3 w - - 0 1", F_KNIGHT_MOBILITY + 7, 1 },
+        { "4k3/8/8/8/3N4/1p6/8/4K3 w - - 0 1", F_KNIGHT_MOBILITY + 8, 1 },
+        { "4k3/8/8/8/3B4/8/8/4K3 w - - 0 1", F_BISHOP_MOBILITY + 13, 1 },
+        { "4k3/8/1p6/8/3B4/2P5/8/4K3 w - - 0 1", F_BISHOP_MOBILITY + 9, 1 },
+        { "4k3/8/8/8/3R4/8/8/4K3 w - - 0 1", F_ROOK_MOBILITY + 14, 1 },
+        { "4k3/8/3p4/8/1P1R4/8/8/4K3 w - - 0 1", F_ROOK_MOBILITY + 10, 1 },
+        { "4k3/8/8/8/3r4/8/8/4K3 w - - 0 1", F_ROOK_MOBILITY + 14, -1 },
+    };
+
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++)
+        if (count_of(CASES[i].fen, CASES[i].feature) != CASES[i].count) {
+            fprintf(stderr, "%s: feature %d is %d, not %d\n", CASES[i].fen, CASES[i].feature,
+                    count_of(CASES[i].fen, CASES[i].feature), CASES[i].count);
+            exit(1);
+        }
+    CHECK(phase_of(START) == PHASE_MAX);
+    CHECK(phase_of("4k3/pppppppp/8/8/8/8/8/4K3 w - - 0 1") == 0);
+    CHECK(phase_of("rq2k3/8/8/8/8/8/8/2B1K1N1 w - - 0 1") == 5);
+    CHECK(phase_of("qqqqk3/qqq5/8/8/8/8/QQQ5/QQQQ1K2 w - - 0 1") == PHASE_MAX);
+}
+
+/* The taper and the limit over the whole range that test_bounds allows. */
+static void test_taper(void)
+{
+    static const char *const FEN[] = {      /* phases 0 to 16, White less Black near 0 */
+        "4k3/8/8/8/8/8/8/4K3 w - - 0 1", "4k3/8/8/8/8/8/8/N3K3 w - - 0 1",
+        "n3k3/8/8/8/8/8/8/N3K3 b - - 0 1", "nn2k3/8/8/8/8/8/8/N3K3 w - - 0 1",
+        "nn2k3/8/8/8/8/8/8/NN2K3 b - - 0 1", "nnr1k3/8/8/8/8/8/8/NN2K3 w - - 0 1",
+        "nnr1k3/8/8/8/8/8/8/NNR1K3 b - - 0 1", "nnr1kb2/8/8/8/8/8/8/NNR1K3 w - - 0 1",
+        "nnr1kb2/8/8/8/8/8/8/NNR1KB2 b - - 0 1", "nnr1kbb1/8/8/8/8/8/8/NNR1KB2 w - - 0 1",
+        "nnrqkb2/8/8/8/8/8/8/NNR1KB2 b - - 0 1", "nnrqkbb1/8/8/8/8/8/8/NNR1KB2 w - - 0 1",
+        "nnrqkb2/8/8/8/8/8/8/NNRQKB2 b - - 0 1", "nnrqkbb1/8/8/8/8/8/8/NNRQKB2 w - - 0 1",
+        "nnrqkbb1/8/8/8/8/8/8/NNRQKBB1 b - - 0 1", "nnrqkbbr/8/8/8/8/8/8/NNRQKBB1 w - - 0 1",
+        "nnrqkbbr/8/8/8/8/8/8/NNRQKBBR b - - 0 1",
+    };
+    static const int SUM[] = { -16383, -16382, -10001, -9999, -1000, -17, -1, 0, 1, 16, 777,
+                               9999, 10000, 12345, 16383 };
+    enum { N = sizeof SUM / sizeof *SUM };
+
+    for (int phase = 0; phase <= PHASE_MAX; phase++) {
+        Position p = from_fen(FEN[phase]);
+        int now[2], counted;
+
+        score_board(p.board, now, &counted);
+        CHECK(counted == phase);
+        for (int i = 0; i < N * N; i++) {
+            Position q = p;
+            q.eval.mg += SUM[i / N] - now[0];
+            q.eval.eg += SUM[i % N] - now[1];
+            CHECK(eval(&q) == blend(SUM[i / N], SUM[i % N], phase, q.side));
+        }
+    }
+}
+
+static int most(const int16_t w[][2], int n, int phase, int direction)
+{
+    int best = w[0][phase] * direction;
+    for (int i = 1; i < n; i++)
+        if (w[i][phase] * direction > best) best = w[i][phase] * direction;
+    return best;
+}
+
+/* The ranges the comment in eval_classic.c promises. For each side, every piece is
+ * taken at its best (or worst) square, mobility and file, whether or not one
+ * position has them all: the starting pieces, eight more of the piece that adds
+ * most, and the king. A piece that would bring the total back is left out. */
+static void test_bounds(void)
+{
+    for (int phase = 0; phase < 2; phase++) {
+        int range = 0;
+        for (int direction = 1; direction >= -1; direction -= 2) {
+            static const int STARTING[7] = { [KNIGHT] = 2, [BISHOP] = 2, [ROOK] = 2, [QUEEN] = 1 };
+            int value[7], extra = 0, total;
+            int one[] = { F_ISOLATED, F_DOUBLED }, gain;
+
+            for (int type = PAWN; type <= KING; type++)
+                value[type] = most(&WEIGHT[F_SQUARE + (type - 1) * 64], 64, phase, direction);
+            gain = most(&WEIGHT[F_PASSED], 6, phase, direction);
+            if (gain > 0) value[PAWN] += gain;
+            for (int i = 0; i < 2; i++) {
+                gain = WEIGHT[one[i]][phase] * direction;
+                if (gain > 0) value[PAWN] += gain;
+            }
+            gain = most(&WEIGHT[F_SHELTER], 2, phase, direction);
+            if (gain > 0) value[PAWN] += gain;
+            value[KNIGHT] += most(&WEIGHT[F_KNIGHT_MOBILITY], 9, phase, direction);
+            value[BISHOP] += most(&WEIGHT[F_BISHOP_MOBILITY], 14, phase, direction);
+            value[ROOK] += most(&WEIGHT[F_ROOK_MOBILITY], 15, phase, direction);
+            gain = most(&WEIGHT[F_ROOK_OPEN], 2, phase, direction);     /* open or half-open */
+            if (gain > 0) value[ROOK] += gain;
+
+            total = value[KING];
+            gain = WEIGHT[F_BISHOP_PAIR][phase] * direction;
+            if (gain > 0) total += gain;
+            for (int type = PAWN; type < KING; type++) {
+                if (value[type] > 0) total += STARTING[type] * value[type];
+                if (value[type] > extra) extra = value[type];
+            }
+            range += total + 8 * extra;
+        }
+        printf("%s sum: at most %d\n", phase ? "endgame" : "middlegame", range);
+        CHECK(range < 16384);
+    }
+}
+
+/* Emptying the cache changes nothing, search_clear empties it, and it saves work. */
+static void check_cache(const Position *p)
+{
+    int warm = eval(p);
+    uint32_t misses;
+
+    search_clear();
+    misses = eval_pawn_misses;
+    CHECK(eval(p) == warm);
+    CHECK(eval_pawn_misses - misses == (p->eval.pawn_key != 0));
+    CHECK(eval(p) == warm);
+    CHECK(eval_pawn_misses - misses == (p->eval.pawn_key != 0));
+}
+
+/* Goes through pawn structures twice without emptying the cache, so each entry
+ * is overwritten many times, and compares with an empty cache. */
+static void test_cache(void)
+{
+    enum { N = 2000 };
+    static Position positions[N];
+    static int cold[N];
+    uint32_t misses;
+
+    for (int i = 0; i < N; ) {
+        Position p = from_fen(START);
+        for (int ply = 0; ply < 100 && i < N; ply++) {
+            Move moves[MAX_MOVES];
+            int n = legal_moves(&p, moves);
+            if (!n) break;
+            pos_commit(&p, moves[rnd(n)]);
+            eval_clear();
+            cold[i] = eval(&p);
+            positions[i++] = p;
+        }
+    }
+    eval_clear();
+    misses = eval_pawn_misses;
+    for (int i = 0; i < 2 * N; i++) CHECK(eval(&positions[i % N]) == cold[i % N]);
+    misses = eval_pawn_misses - misses;
+    printf("pawn cache: %u of %d looks missed\n", (unsigned)misses, 2 * N);
+    CHECK(misses > CACHE_ENTRIES && misses < 2 * N);
+}
+
+/* More pieces than a game has: all that a FEN may bring. */
+static void test_crowds(void)
+{
+    static const char *const FEN[] = {
+        "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1", "4k3/pp6/8/8/8/8/QQQQQRBN/QQQQKBNR b - - 0 1",
+        "nnnnk3/nnnnnn2/rrbb3q/8/8/RRBB3Q/NNNNNN2/NNNNK3 w - - 0 1", "rrrrk3/rrrrrr2/nnbb3q/8/8/BBBBBB2/BBBB4/NNRRKQ2 b - - 0 1",
+    };
+    for (size_t i = 0; i < sizeof FEN / sizeof *FEN; i++) {
+        Position p = from_fen(FEN[i]);
+        check_score(&p);
+        check_mirror(&p);
+    }
+}
+
+/* A search finds the same after search_clear, whatever was searched before. */
+static void test_nothing_is_carried_over(void)
+{
+    Limits limits = { .nodes = 3000 };
+    Result first, again;
+    Position p = from_fen(PERFT[1].fen), q = from_fen(PERFT[4].fen);
+
+    search_clear();
+    search(&p, &limits, &first);
+    search(&q, &limits, &again);
+    search_clear();
+    search(&p, &limits, &again);
+    CHECK(first.best == again.best && first.score == again.score && first.nodes == again.nodes && first.depth == again.depth);
+}
+
+#else
 
 /* What the 6502 code takes for granted: bytes, and for the units with half a table that nothing
  * below 0 counts. And no sum leaves 16 bits, whatever the order of its additions: a side never has more
@@ -129,6 +451,8 @@ static void test_king_half(void)
     CHECK(memcmp(p.eval.flip, before.eval.flip, sizeof p.eval.flip));
 }
 
+#endif
+
 static void test_random_games(void)
 {
     int plies = 0, captures = 0, ep = 0, castles = 0, promotions = 0;
@@ -169,6 +493,10 @@ static void test_random_games(void)
             check_incremental(&p);
             eval_root(&p);
             check_mirror(&p);
+#ifdef EVAL_CLASSIC
+            check_score(&p);
+            if (i % 8 == 0) check_cache(&p);
+#endif
         }
     }
     printf("eval games: %d plies, %d captures, %d en passant, %d castles, %d promotions\n",
@@ -180,9 +508,18 @@ int main(void)
 {
     test_start();
     test_extra_queen();
+#ifdef EVAL_CLASSIC
+    test_features();
+    test_taper();
+    test_bounds();
+    test_cache();
+    test_crowds();
+    test_nothing_is_carried_over();
+#else
     test_curve_bounds();
     test_curve_output();
     test_king_half();
+#endif
     test_random_games();
     printf("test_eval: ok\n");
     return 0;

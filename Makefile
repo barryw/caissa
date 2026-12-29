@@ -48,12 +48,22 @@ CFLAGS ?= -O2
 CFLAGS += -std=c99 -D_DEFAULT_SOURCE -Wall -Wextra
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all
 
+# The evaluation: curve, the network, or classic, which has none and is there in the model only: docs/CLASSIC-DESIGN.md.
+EVAL := curve
+EVALS := curve classic
+ifneq ($(words $(EVAL))$(filter $(EVALS),$(EVAL)),1$(EVAL))
+$(error EVAL is curve or classic, not '$(EVAL)')
+endif
 # The model in C and its tests go here.
-B := build/curve
+B := build/$(EVAL)
 INCLUDES := -Imodel -Ibuild
-MODEL := model/position.c model/moves.c model/search.c model/eval_curve.c
-MODEL_DEPS := $(MODEL) model/curve_weights.h model/position.h model/moves.h model/search.h model/eval.h \
+MODEL := model/position.c model/moves.c model/search.c model/eval_$(EVAL).c
+MODEL_DEPS := $(MODEL) model/$(EVAL)_weights.h model/position.h model/moves.h model/search.h model/eval.h \
               build/hash_keys.h
+ifeq ($(EVAL),classic)
+INCLUDES += -DEVAL_CLASSIC
+MODEL_DEPS += model/eval_classic.h
+endif
 # test_search is also built with other table and move storage sizes.
 SIZES := tt0 tt256 s330
 SIZE_tt0 := -DTT_ENTRIES=0
@@ -87,16 +97,18 @@ CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK ROMS STORAGE_MOVES,--de
     $(join --defsym=VERSION_MAJOR= --defsym=VERSION_MINOR= --defsym=VERSION_PATCH=,$(subst ., ,$(VERSION)))
 CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen game book tables)
 
-.PHONY: image FORCE
+.PHONY: image FORCE needs-image
+needs-image:
+	@test $(EVAL) = curve || { echo "there is no 6502 image of EVAL=$(EVAL) yet" >&2; exit 1; }
 image: $(IMAGE)/core.bin          ## the engine, build/6502/core.bin, and its symbols, core.sym; BASE, TT_KB and others place it
 
 # Changes when a variable does, so that the image is built again. A second later, for make 3.81 of macOS compares
 # whole seconds: what was built in this one would pass for newer.
-$(IMAGE)/variables: FORCE
+$(IMAGE)/variables: FORCE | needs-image
 	@mkdir -p $(@D)
 	@echo '$(CORE_VARIABLES)' | cmp -s - $@ || { test ! -e $@ || sleep 1; echo '$(CORE_VARIABLES)' > $@; }
 
-$(IMAGE)/gen_tables: $(ASM)/gen_tables.c model/curve_weights.h build/hash_keys.h
+$(IMAGE)/gen_tables: $(ASM)/gen_tables.c model/curve_weights.h build/hash_keys.h | needs-image
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Imodel -Ibuild $< -o $@
 
@@ -328,12 +340,32 @@ build/6502/search_for_shadow.c: model/search.c Makefile
 	    -e 's/^\} TableEntry;$$/& static TableEntry *table_entry(uint32_t, uint8_t *, bool *);/' \
 	    $< > $@.tmp && mv $@.tmp $@
 $(SHADOWS): tools/sim/shadow.c tools/sim/state.h tools/sim/nmos6502.h tools/sim/cpu6502.h $(SIM) \
-                   model/main.c build/6502/search_for_shadow.c $(MODEL_DEPS)
+                   model/main.c build/6502/search_for_shadow.c $(MODEL_DEPS) | needs-image
 	$(CC) $(CFLAGS) $(INCLUDES) -Ibuild/6502 -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
 $(CORE_SIMS): tools/sim/core_sim.c tools/sim/state.h tools/sim/nmos6502.h tools/sim/cpu6502.h $(SIM) \
-              model/main.c $(MODEL_DEPS)
+              model/main.c $(MODEL_DEPS) | needs-image
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
+
+# What the evaluation of Classic costs on the 6502, with a pawn cache of 32 and of 64 entries: as it says itself, with
+#   build/classic/timing-64 build/classic/kernel-64 tests/positions.txt 4100
+KERNEL := build/classic
+KERNELS := $(KERNEL)/timing-32 $(KERNEL)/timing-64 $(KERNEL)/kernel-32.bin $(KERNEL)/kernel-64.bin
+.PHONY: kernels
+kernels: $(KERNELS)     ## the evaluation of Classic for the 6502, and the program that times it
+CLASSIC_DEPS := model/eval_classic.c model/eval_classic.h model/classic_weights.h
+$(KERNEL)/timing-%: tools/sim/classic_timing.c model/main.c tools/sim/cpu6502.c tools/sim/cpu6502.h $(MODEL_DEPS) $(CLASSIC_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDES) -DEVAL_CLASSIC -DCACHE_ENTRIES=$* -Itools/sim $< tools/sim/cpu6502.c $(filter-out model/eval_%.c,$(MODEL)) -o $@
+$(KERNEL)/kernel-%.elf: tools/sim/classic.s $(KERNEL)/timing-%
+	@mkdir -p $(@D)/$*
+	$(KERNEL)/timing-$* tables > $(@D)/$*/tables.inc
+	$(MOS)/llvm-mc -triple=mos -mcpu=mos6502 -filetype=obj --defsym=ENTRIES=$* -I$(@D)/$* $< -o $(@D)/$*/kernel.o
+	$(MOS)/ld.lld --image-base=0 -e 0 --section-start=.text=0x0800 --section-start=.rodata=0x1000 \
+	    --section-start=.work=0x6000 --section-start=.shared=0x7000 --section-start=.position=0x8000 $(@D)/$*/kernel.o -o $@
+$(KERNEL)/kernel-%.bin: $(KERNEL)/kernel-%.elf
+	$(MOS)/llvm-nm -g $< > $(KERNEL)/kernel-$*.sym
+	$(MOS)/llvm-objcopy -O binary $< $@
 
 TOOLS := $(FC) build/keycolossus build/chesscard build/mm5        # what the tests in Python play with
 
@@ -403,12 +435,12 @@ has-python:
 	@$(PY) -c 'import chess, numpy, pytest' || \
 	    { echo "$(PY) does not run, or lacks one of chess, numpy and pytest: PY= is a Python 3 that has them" >&2; exit 1; }
 
-test: has-python all c-test     ## every test; those of programs that are not here are skipped
+test: has-python all c-test c-test-classic     ## every test; those of programs that are not here are skipped
 	$(PYTEST) tests
 
 # These took 385 of 426 seconds.
 SLOW := core shadow match colossus quirkafleeg leo chessxl
-test-fast: has-python all c-test        ## without the longest: engine against model, matches, real opponents
+test-fast: has-python all c-test c-test-classic        ## without the longest: engine against model, matches, real opponents
 	$(PYTEST) tests $(SLOW:%=--ignore=tests/test_%.py)
 
 # Whole searches of the 6502 core, through its jump table, and of the model: 1,200 positions twice, the second
@@ -458,6 +490,10 @@ test-vice: has-python hosts     ## the example hosts, the placed engine and the 
 
 c-test: $(C_TESTS) $(C_TESTS:$(B)/%=run-%) size-limits
 
+.PHONY: c-test-classic
+c-test-classic: build/hash_keys.h       # made first, or both would make it
+	@$(MAKE) --no-print-directory EVAL=classic c-test
+
 test-san: $(C_TESTS:$(B)/%=run-san_%)   ## the tests in C with the sanitizers of the compiler
 
 run-%: $(B)/%
@@ -491,7 +527,8 @@ clean:          ## removes what the build made, by name: matches and data in bui
 	rm -rf build/pycache build/pytest $(COVERAGE) "$(IMAGE)/links" "$(RELEASE)/book"
 	rm -f $(addprefix build/plus4/,smoke.prg chess.prg chess.labels caissa.d64) $(RELEASE)/caissa-$(VERSION).tar.gz $(RELEASE)/caissa-$(VERSION).zip
 	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/mm5 build/curve.dylib
-	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
+	rm -f $(KERNELS) $(foreach n,32 64,$(addprefix $(KERNEL)/,kernel-$(n).elf kernel-$(n).sym $(n)/tables.inc $(n)/kernel.o))
+	rm -f $(foreach e,$(EVALS),build/$(e)/model $(C_TESTS:$(B)/%=build/$(e)/%) $(C_TESTS:$(B)/%=build/$(e)/san_%))
 	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i
 	rm -f $(foreach model,pal ntsc,$(PICTURES:%=build/chess/%-$(model).png))
 	rm -f $(patsubst $(IMAGE)/%,$(TOURNAMENT)/%,$(CORE_OBJECTS)) $(addprefix $(TOURNAMENT)/,variables gen_tables tables.s constants.inc core.elf \

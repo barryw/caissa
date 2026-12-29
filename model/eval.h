@@ -1,4 +1,5 @@
-/* The evaluation: a small network, described in eval_curve.c. position.h includes this file, so it must
+/* The evaluation: a small network, described in eval_curve.c, or with EVAL=classic one without, in
+ * eval_classic.c. position.h includes this file, so it must
  * not include position.h. */
 #ifndef EVAL_H
 #define EVAL_H
@@ -7,12 +8,20 @@
 
 struct Position;
 
+/* eval_clear empties what the evaluation keeps from one position to the next: with search_clear the same
+ * searches give the same results. */
+#ifdef EVAL_CLASSIC
+#include "eval_classic.h"
+void eval_clear(void);
+#else
 typedef struct {
     int16_t sum[2][8];      /* the hidden layer as White, as Black sees the board */
     uint8_t flip[2];        /* 7 for a side that sees the files exchanged, else 0 */
 } EvalState;
+static inline void eval_clear(void) {}
+#endif
 
-/* Builds the sums from the piece lists. */
+/* Builds the state from the piece lists. */
 void eval_reset(struct Position *p);
 
 /* The same for a position that is set up, or where a search begins: only there is it chosen how each side

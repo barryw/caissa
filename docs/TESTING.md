@@ -19,6 +19,8 @@
 
 **The model.** `model/` is the engine in C. `tests/test_*.c` test it by itself: moves by perft, positions made and unmade, the search against a plain minimax, the evaluation by what must hold for it, such as that both colours are treated alike.
 
+**Classic.** `make EVAL=classic build/classic/model` builds the model with the evaluation that has no network; the 6502 image has only the network so far. `test` and `test-fast` run the tests in C for both evaluations. For Classic, `tests/test_eval.c` works the score out a second time, straight from the board. `make EVAL=classic kernels` builds its evaluation for the 6502 and the program that times it, `build/classic/timing-64`, which stops at the first score that is not the model's. `tests/test_classic.py` runs it and shows that a wrong kernel is noticed.
+
 **Perft of the assembly.** `test_perft_of_the_assembly` in `tests/test_shadow.py` lets the 6502 code itself count the moves in six known positions, 4 or 5 half-moves deep, 15 million positions in all. Its own routines generate each move, test whether it is legal, play it and take it back, on the memory of the C64; no move comes from the model. The numbers are those of python-chess.
 
 **Engine against model.** The simulator in `tools/sim/` runs the 6502 code cycle by cycle, with the model beside it. `shadow` compares every single routine at each call (`tests/test_shadow.py`), `core_sim` whole searches: move, score, nodes, depth and all that is left in memory (`tests/test_core.py`, `tests/exact.py`). Both also stop at a write outside the engine's memory, `core_sim` at a read of the ROMs, too. To show that they can fail, some tests put a fault into the engine and expect that it is found.
@@ -29,7 +31,7 @@
 
 **The tournament program.** `tests/test_tournament.py` plays `examples/tournament` in the same simulator. Every move and every main line on the screen has to be legal, it has to say truly whether it expected a move, and the clocks have to go on over midnight and over the time control.
 
-**The Mephisto MM V.** `tests/test_mm5.py` plays the chess computer in the simulator of `tools/match/mm5.c` and replays a game whose display was recorded in MAME; `MM5_ALL=1` replays all ten. It needs the ROM, in the directory `MM5_ROM`, and what needs it is skipped without.
+**The Mephisto MM V.** `tests/test_mm5.py` plays the chess computer in the simulator of `tools/match/mm5.c` and replays a game whose display was recorded in MAME; `MM5_ALL=1` replays all ten and one in which the MM V shows an error of its own. It needs the ROM, in the directory `MM5_ROM`, and what needs it is skipped without.
 
 **The release.** `tests/test_release.py` makes the archive in two directories, which must give the same bytes, and lets a small program play that is made from the unpacked archive alone.
 
