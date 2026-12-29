@@ -112,11 +112,41 @@ Done when: all C tests, also with the sanitizers, pass for both; the image of th
 
 ## Stage 3: new knowledge, one term at a time
 
-In this order, each with its cost: queen mobility; attack on the squares about the king; passed pawns that are protected, or that a rook stands behind; backward pawns; knights on outposts; a bonus for the move. A term is fitted together with all the others, then accepted or rejected as above. Rejected ones are written down too. An attack on the king was tried three times in the old engine without a gain, at 4 half-moves; the search is deeper now, so it gets one more try and no more.
+Three things were changed before it began (2026-12-29), with the user's agreement. The order comes from a look at the games of stage 2, and with it came new ideas: space, pieces that a pawn attacks, and piece-square tables by the wings of the kings. Every term gets its one try, so three rejections in a row do not end the stage. And the kernel gets code only for a term that was accepted: a match is played at an estimated cost, and again if the measured one is higher. An attack on the king was tried three times in the old engine without a gain, at 4 half-moves; the search is deeper now, so it gets one more try and no more.
 
-**A cheaper evaluation**: if material and squares alone are outside the window by more than a margin, the costly terms are left out. This is tried once, in stage 2 after the weights: approach C showed that at the short time the costly terms take as much as they give. It was tried and rejected, see stage 2.
+**A cheaper evaluation**, without the costly terms where material and squares alone are outside the window by more than a margin, was tried and rejected in stage 2.
 
-Three rejections in a row end the stage.
+**The look at the losses.** Stockfish 19 judged the 80,013 positions of the 700 games against the seven programs, 20,000 nodes each. That told where to look; no weight comes from it. Classic makes 6.0 serious mistakes a game against Quirkafleeg, which makes 5.6, and 6.1 against LEO, which makes 5.6. Of those mistakes about 26% are played differently in a second search of 3,000 positions, and about 65% with 30,000: most of what is missing is depth. All the terms that were thought of explain 19% of the error of the evaluation in the middlegame and 11% in the endgame.
+
+**What came out** (2026-12-29). Matches between two versions of Classic, by the rule of stage 2, each term against the best version before it and at the positions that its cost leaves:
+
+| Term | Positions | Won, drawn, lost | Elo | |
+|---|---|---|---|---|
+| A bonus for the move | 2,987 : 3,006 | 1,154, 509, 1,031 | +16 | accepted |
+| A second set of piece-square tables for kings on two wings | 2,924 : 2,987 | 688, 260, 580 | +25 | accepted, but at a cost put too low |
+| The same at the measured cost | 2,899 : 2,987 | 1,311, 558, 1,183 | +15 | accepted; this one counts |
+| Backward pawns | 2,887 : 2,924 | 1,150, 636, 1,188 | -4 | rejected |
+| Space | 2,899 : 2,924 | 1,851, 964, 1,865 | -1 | rejected |
+| Pieces that a pawn attacks | 2,806 : 2,924 | 660, 263, 555 | +25 | accepted |
+| Knights on outposts | 2,750 : 2,806 | 1,031, 525, 1,076 | -6 | rejected |
+| Bishops on outposts | 2,745 : 2,806 | 1,304, 677, 1,339 | -4 | rejected |
+| Passed pawns that are blocked | 2,750 : 2,806 | 2,401, 1,177, 2,398 | 0 | rejected |
+| The distance of both kings to a passed pawn | 2,734 : 2,806 | 3,204, 1,582, 3,010 | +9 | accepted |
+| Passed pawns that are protected | 2,723 : 2,734 | 3,213, 1,685, 3,102 | +5 | undecided after 8,000 games: rejected |
+| A rook behind a passed pawn | 2,681 : 2,734 | 716, 440, 768 | -9 | rejected |
+| Queen mobility | 2,512 : 2,734 | 324, 191, 393 | -26 | rejected |
+| Attack on the squares about the king | 2,489 : 2,734 | 610, 370, 666 | -12 | rejected |
+| Weights, round 1 | 2,775 each | 817, 376, 707 | +20 | accepted |
+| Weights, round 2 | 2,775 each | 1,162, 597, 1,041 | +15 | accepted |
+| Weights, round 3 | 2,775 each | 1,208, 716, 1,242 | -4 | rejected, which ended the rounds |
+
+- The Elo of a match that ended early flatters, and those of the table do not add up. The long match against the version before this stage was won clearly, so nothing is taken out. **Its score and those against the network and the other programs are held back until Thorsten Czub's tournament has been played**, so as not to spoil it; then they go into [RESULTS.md](RESULTS.md).
+- **The look at the losses once more**, at the new games: about 24% of the serious mistakes against Quirkafleeg and LEO are played differently in a second search of 3,000 positions, about 65% with 30,000 and about 81% with 300,000, as before. More terms explain less in the middlegame than they did, 12% of the error. What is missing most is depth, so the search comes next.
+- **824 features, two weights each.** The unit of the weights had to shrink, a queen from 1,300 to 1,200, so that every sum stays under 16,384.
+- **Cost, measured with the final weights**: the evaluation takes 2,384 cycles a position, before it was 1,996, and 2,441 at the long time, before it was 2,042. So a position costs 5,011 cycles at the short time and 5,208 at the long one, and Classic gets 2,775 positions for 14 million cycles and 172,821 for 900 million.
+- **Memory**: an entry of the pawn cache is 9 bytes now, for it also names the files with a passed pawn from the fourth rank on. There are 32 entries, not 64: with the 20 bytes of the kernel and 15 of its state 323 of 447 bytes. The second set of tables takes no room, since it lies in the half of the 0x88 board that is off the board. All of it is made anew when a king changes wing, 0.043 times a position.
+- Each round was fitted to 120,000 games of the best version before it, at 4,000 positions a move. Seeds: 2027010100 to 2027010139 for round 1, 2027010200 to 2027010219 for round 2, 2027010300 to 2027010319 for round 3.
+- **A fault was found in round 1**: four of its 20 processes never came back. Two pawn structures can have the same key, and the model then looked without end for a passed pawn that was not there. The code for the 6502 cannot do that, for it takes the rank from the pawns themselves. The search for the pawn has an end now, a test has two such structures, and the games of the four were replaced with new seeds.
 
 ## Stage 4: the port
 
@@ -128,6 +158,8 @@ Three rejections in a row end the stage.
 Done when the checks pass and the cycles a position are within 5% of the estimate. If they are not, the limits of stages 2 and 3 were wrong: the long match of each stage is played again with the measured cost, and a term that now loses is taken out.
 
 ## Stage 5: qualification and delivery
+
+**Not against the Nigel Short for now** (2026-12-29): Thorsten Czub asked that it is not tested before his tournament, so that the result stays a surprise. The Mephisto MM V takes its place below and in goal 3, as stage 0 provides for.
 
 1. **Against the Nigel Short**, in the simulators: 200 games, 100 new openings with both colours, 40 moves in 2 hours for both, Caïssa at 4,926,240 cycles a second, no books, no permanent brain. The number of games and the openings are fixed before the first game. The result goes into `RESULTS.md` whatever it is. From the speed of the last long match this takes about 8 hours on one machine, 4 on both.
 2. The same, 100 games, with permanent brain on both sides, if the simulator can let both think at once: Thorsten plays with it.
