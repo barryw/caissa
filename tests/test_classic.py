@@ -129,6 +129,12 @@ def test_scale_is_the_one_that_made_the_results():
     assert abs(fit_classic.best_scale(records) - 240) <= 15
 
 
+def test_target_is_the_result_and_more_of_the_search_score():
+    records = np.zeros(3, dataset.RECORD)
+    records["result"], records["score"] = [2, 1, 0], [0, 0, 20_000]
+    assert np.allclose(fit_classic.targets(records, 200), [0.4 + 0.3, 0.2 + 0.3, 0.6], atol=1e-6)
+
+
 def test_the_command_writes_a_weight_for_each_feature(classic, played, tmp_path):
     out = tmp_path / "classic_weights.h"
     subprocess.run([sys.executable, ROOT / "tools/train/fit_classic.py", played, "--out", out, "--note", "a test", "--model", classic],

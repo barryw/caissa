@@ -78,6 +78,8 @@ Done when: all C tests, also with the sanitizers, pass for both; the image of th
 
 **What came out** (2026-12-28, in [RESULTS.md](RESULTS.md)): 202 Elo behind the network at 14 million cycles a move, 207 at 900 million, and 186 ahead of the Mephisto MM V (+109 to +264, from 100 games). The long match decides: it is more than 150, so approach C is played next. The pawn cache has 64 entries, 468 bytes: 2,016 cycles a position against 2,044 with 32. It takes 11 moves from `STORAGE_MOVES` at the port. The limits in positions rest on 4,623 cycles a position at the short time and 4,809 at the long one, over all 200 positions of `tests/positions.txt`. Openings 0 to 999 of `openings_selfplay.txt` are used.
 
+**Approach C lost** (2026-12-29). Material, squares and pawns alone, with the average of the other terms added, played the full evaluation, 2,000 games each, openings 1000 to 1999 of `openings_selfplay.txt`. Its cost was put too low on purpose, as if nothing but the updates took time: 4,575 positions against 3,006 at 14 million cycles, 282,000 against 187,153 at 900 million. It scored 49.9% and 35.5%, -104 Elo at the long time. The full evaluation goes on.
+
 ## Stage 2: tune it for the search of today
 
 1. **Weights.** Rounds of 120,000 games of the best Classic so far, at about 4,000 positions a move, as the last network had. The target is 0.4 of the result and 0.6 of its own search score: for the network that share was better than the older 0.7 and 0.3. Positions with a bare king are left out. The next round is played by the weights that were accepted; it ends when a round is not accepted.
@@ -85,13 +87,13 @@ Done when: all C tests, also with the sanitizers, pass for both; the image of th
 
 **How a change is accepted.** SPRT [0, 10] Elo at equal cycles, at most 8,000 games on `openings_selfplay.txt`; undecided is a rejection. Costs in cycles come from the kernel `hand.s`, extended for a new term, before the match. The limits, in positions, follow from 14 million cycles a move.
 
-**What counts is the long time.** At the end of stages 2 and 3 the accepted version plays the one before that stage once more at 900 million cycles a move, 2,000 games of the model fixed in advance, on openings that no fit or SPRT has used. If its score is under 50% there, the changes of that stage are played one by one at that limit, and those that lose are taken out. One game of the model at that limit takes about 7 seconds of one core here, so such a match takes well under an hour on one of our machines for long matches.
+**What counts is the long time.** At the end of stages 2 and 3 the accepted version plays the one before that stage once more at 900 million cycles a move, 2,000 games of the model fixed in advance, on openings that no fit or SPRT has used. They come from `openings_classic.txt`, since an SPRT may use all of `openings_selfplay.txt`. If its score is under 50% there, the changes of that stage are played one by one at that limit, and those that lose are taken out. One game of the model at that limit takes about 7 seconds of one core here, so such a match takes well under an hour on one of our machines for long matches.
 
 ## Stage 3: new knowledge, one term at a time
 
 In this order, each with its cost: queen mobility; attack on the squares about the king; passed pawns that are protected, or that a rook stands behind; backward pawns; knights on outposts; a bonus for the move. A term is fitted together with all the others, then accepted or rejected as above. Rejected ones are written down too. An attack on the king was tried three times in the old engine without a gain, at 4 half-moves; the search is deeper now, so it gets one more try and no more.
 
-**A cheaper evaluation**: if material and squares alone are outside the window by more than a margin, the costly terms are left out. This is tried once, after the terms, unless stage 1 has called for it before.
+**A cheaper evaluation**: if material and squares alone are outside the window by more than a margin, the costly terms are left out. This is tried once, in stage 2 after the weights: approach C showed that at the short time the costly terms take as much as they give.
 
 Three rejections in a row end the stage.
 

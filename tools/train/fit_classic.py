@@ -4,7 +4,7 @@
     fit_classic.py DATA... --out classic_weights.h --note TEXT [--ridge R] [--model BINARY]
 
 Logistic regression: sigmoid(evaluation / scale), from White's view, is fitted to
-0.7 * game result + 0.3 * sigmoid(search score / scale). The scale, in centipawns,
+0.4 * game result + 0.6 * sigmoid(search score / scale). The scale, in centipawns,
 is the one with which the search scores of the validation games predict their
 results best. Positions with a bare king are left out; see dataset.contested().
 DATA is only what Classic or an evaluation before it played: nothing of the network. What the features are is known to C only: `model features` lists
@@ -25,7 +25,7 @@ import dataset
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = ROOT / "build" / "classic" / "model"
 PHASE_MAX = 16
-RESULT_SHARE = 0.7
+RESULT_SHARE = 0.4
 MATE = 20000            # scores from here on are mates
 SPLIT_SEED = 1
 CHUNK = 8192            # positions made dense at a time
