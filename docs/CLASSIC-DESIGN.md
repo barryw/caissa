@@ -74,7 +74,7 @@ Done when: all C tests, also with the sanitizers, pass for both; the image of th
 
 **The kernel first.** Before that match `hand.s` and `run_timing.c` come back from `f65efd0~1` and are measured with the search of today, in the memory that Classic will have: 447 bytes, which is a hard limit, but for up to 32 bytes that `STORAGE_MOVES` may give. The kernel's cache has entries of 7 bytes and needs 20 bytes beside it: 32 entries take 244 bytes, 64 take 468. The faster one that fits is taken, in the model too, and stays. All limits in positions after this rest on it.
 
-**A look at the result.** If Classic is more than 150 Elo behind, the cheaper evaluation of stage 3 is tried before stage 2, and approach C is played as a candidate: material, squares and pawns alone. The better one goes on.
+**A look at the result.** If Classic is more than 150 Elo behind, approach C is played as a candidate before stage 2: material, squares and pawns alone. The better one goes on.
 
 **What came out** (2026-12-28, in [RESULTS.md](RESULTS.md)): 202 Elo behind the network at 14 million cycles a move, 207 at 900 million, and 186 ahead of the Mephisto MM V (+109 to +264, from 100 games). The long match decides: it is more than 150, so approach C is played next. The pawn cache has 64 entries, 468 bytes: 2,016 cycles a position against 2,044 with 32. It takes 11 moves from `STORAGE_MOVES` at the port. The limits in positions rest on 4,623 cycles a position at the short time and 4,809 at the long one, over all 200 positions of `tests/positions.txt`. Openings 0 to 999 of `openings_selfplay.txt` are used.
 
@@ -105,15 +105,16 @@ Done when: all C tests, also with the sanitizers, pass for both; the image of th
 
 - **The shortcut past the costly terms** was accepted at first. Then the code of the kernel showed that its sums leave out the least mobility of each knight, bishop and rook, which has to be put back before they can be compared with a window. With that counted by hand, not measured, a position costs about 4,400 cycles and not 4,310, and at that limit the shortcut lost. The second verdict counts, and the code is out.
 - `DELTA` and `MARGIN` stay as they are for both evaluations, so they did not move into headers.
+- Each round was fitted to 120,000 games of the best version before it, at 4,000 positions a move, with the seeds 2026122900 to 2026122919 for round 1, 2026123000 to 2026123019 for round 2 and 2026123100 to 2026123119 for round 3.
 - The fitter now holds the unit of the weights: without that they grew from round to round, until the sums no longer fitted.
 
-**The long match** against the version before this stage: 66.0%, +115 Elo in 2,000 games at 900 million cycles, so nothing is taken out. Against the network Classic is now 147 Elo behind there, before it was 207. All matches, with those against the other programs, are in [RESULTS.md](RESULTS.md#without-the-network-classic). **The worst is Quirkafleeg, 35%, then LEO, 42%**, both at 15 seconds a move: stage 3 begins with a look at those losses.
+**The long match** against the version before this stage: 65.95%, +115 Elo in 2,000 games at 900 million cycles, so nothing is taken out. Against the network Classic is now 147 Elo behind there, before it was 207. All matches, with those against the other programs, are in [RESULTS.md](RESULTS.md#without-the-network-classic). **The worst is Quirkafleeg, 35%, then LEO, 42%**, both at 15 seconds a move: stage 3 begins with a look at those losses.
 
 ## Stage 3: new knowledge, one term at a time
 
 In this order, each with its cost: queen mobility; attack on the squares about the king; passed pawns that are protected, or that a rook stands behind; backward pawns; knights on outposts; a bonus for the move. A term is fitted together with all the others, then accepted or rejected as above. Rejected ones are written down too. An attack on the king was tried three times in the old engine without a gain, at 4 half-moves; the search is deeper now, so it gets one more try and no more.
 
-**A cheaper evaluation**: if material and squares alone are outside the window by more than a margin, the costly terms are left out. This is tried once, in stage 2 after the weights: approach C showed that at the short time the costly terms take as much as they give.
+**A cheaper evaluation**: if material and squares alone are outside the window by more than a margin, the costly terms are left out. This is tried once, in stage 2 after the weights: approach C showed that at the short time the costly terms take as much as they give. It was tried and rejected, see stage 2.
 
 Three rejections in a row end the stage.
 

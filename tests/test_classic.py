@@ -141,6 +141,8 @@ def test_the_command_writes_a_weight_for_each_feature(classic, played, tmp_path)
                    check=True, capture_output=True)
     text = out.read_text()
     assert f"WEIGHT[{len(shipped_weights())}][2]" in text and text.count("{") == 1 + len(shipped_weights())
+    queens = re.findall(r"\{(-?\d+),", text.split("/* queen_square */")[1])[:64]
+    assert abs(np.mean([int(q) for q in queens]) - fit_classic.QUEEN) < 1      # the unit is held
 
 
 def test_the_unit_does_not_grow_from_round_to_round():

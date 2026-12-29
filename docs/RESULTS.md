@@ -71,8 +71,8 @@ The sides were `asm:build/6502/core:886723200:uneven:0.87:clock:40/7200+40/7200:
 
 | Against | Limit a move | Games | Won, drawn, lost | Score | Elo |
 |---|---|---|---|---|---|
-| Classic before the new weights | 900 million cycles: 187,153 positions each | 2,000 | 1,106, 426, 468 | 66.0% (63.8 to 68.0) | +115 (+99 to +131) |
-| the network | 900 million cycles: 187,153 positions, the network 242,007 | 1,000 | 226, 149, 625 | 30.0% (27.3 to 33.0) | -147 (-170 to -123) |
+| Classic before the new weights | 900 million cycles: 187,153 positions each | 2,000 | 1,106, 426, 468 | 65.95% (63.8 to 68.0) | +115 (+99 to +131) |
+| the network | 900 million cycles: 187,153 positions, the network 242,007 | 1,000 | 226, 149, 625 | 30.05% (27.3 to 33.0) | -147 (-170 to -123) |
 | the Mephisto MM V, tournament level | 770 million cycles: 160,096 positions | 100 | 71, 11, 18 | 76.5% (67.3 to 83.7) | +205 (+125 to +285) |
 | The Final ChessCard, BROM 1.5, level 15 | 2,960 positions | 100 | 47, 16, 37 | 55.0% (45.2 to 64.4) | +35 (-33 to +103) |
 | Colossus Chess 4.0, default level | 2,900 positions | 100 | 85, 5, 10 | 87.5% (79.6 to 92.6) | +338 (+237 to +439) |
@@ -83,7 +83,19 @@ The sides were `asm:build/6502/core:886723200:uneven:0.87:clock:40/7200+40/7200:
 
 2026-12-29. **At the short time it loses to Quirkafleeg**; against LEO, The Final ChessCard and Chess XL 100 games do not say who is stronger. To be said beside it:
 
-- The limits rest on the estimated cost of a position that is described below. In the six matches at the short time Classic was given 3% less than the known mean of its opponent, from earlier matches; the cycles of the screen (LEO, Caissa 5.2, 5.5%) and what is counted for Colossus alone were taken off first. By that estimate Classic used 13.8 million cycles a move and the ChessCard 15.0, Colossus 13.5 and 15.3, Quirkafleeg 12.9 and 13.4, LEO 12.5 and 14.0, Chess XL 16.6 and 17.7, Caissa 5.2 28.8 and 31.5. The Final ChessCard has its own processor at 5 MHz.
+- The limits rest on the estimated cost of a position that is described below, 4,623 cycles at the short time. In the six matches at the short time Classic was given about 4% less than the known mean of its opponent, from earlier matches, after the cycles of the screen (LEO, Caissa 5.2, 5.5%) and about a tenth that is counted for Colossus alone. In million cycles a move, what the opponent took being all that was counted, so with the screen and that tenth:
+
+  | | Classic, estimated | The opponent |
+  |---|---|---|
+  | The Final ChessCard, with its own processor at 5 MHz | 13.7 | 15.0 |
+  | Colossus | 13.4 | 15.3, without the tenth about 13.8 |
+  | Quirkafleeg | 12.8 | 13.4 |
+  | LEO | 12.4 | 14.0, without the screen about 13.3 |
+  | Chess XL | 16.5 | 17.7 |
+  | Caissa 5.2 | 28.6 | 31.5, without the screen about 29.8 |
+
+- The MM V took 186.2 s a move in the mean, more than the 180 s of its level, and was not scored as a loss for it. Classic had 156 s, 16% less.
+- The intervals here and in the table of the first readings are 95% by single games, not by pairs as at the top of this page. By pairs they are a little narrower, and no conclusion changes.
 - Every move of Classic had the same number of positions. The scores of the network at the top of this page were made with uneven time, so the two are not to be compared one to one.
 - The rule for a side ahead by a rook held in all of them, also where the network's match was played out: it ended 50 to 69 of each 100 games against another program.
 - The openings are `openings_classic.txt`, which no fit and no SPRT has used: 0 to 999, 1000 to 1499, 1500 to 1549, The Final ChessCard from 1550, Quirkafleeg from 1600, LEO from 1650, Chess XL from 1700, Colossus from 1750 and Caissa 5.2 from 1800, 50 each. They were not chosen to leave the book of Chess XL, as those of its own matches were; 18 of its 4,805 moves took less than 0.4 million cycles.
