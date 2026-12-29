@@ -147,6 +147,18 @@ def test_it_mates_by_a_promotion(built, rom):
     assert "bestmove b2b1q " in answers(built, rom, "new", "level 1", *(f"move {uci}" for uci in line.split()), "go")[-1]
 
 
+def test_it_promotes_in_a_mate_that_it_has_announced(built, rom):
+    """Then INFO has its line without the piece."""
+    line = ("g1h3 g8f6 b1c3 f6g8 a1b1 g7g6 e2e4 d7d6 f1c4 c8h3 g2h3 b8c6 e1g1 f8g7 d2d3 c6a5 d1f3 a5c4 d3c4 g8f6 "
+            "e4e5 d6e5 f3b7 e8g8 f1d1 d8c8 b7c8 f8c8 c1e3 a7a5 c3d5 f6d5 d1d5 c8d8 b1e1 f7f5 d5d8 a8d8 g1g2 g8f7 "
+            "b2b3 e5e4 e3f4 d8d7 g2g3 e7e5 f4c1 f7e6 g3g2 g7f8 e1e2 d7d1 c1b2 g6g5 a2a3 d1d7 b2c3 f8a3 c3a5 a3c1 "
+            "c4c5 c7c6 a5b4 c1f4 e2e1 h7h5 b4c3 h5h4 c3a5 f4d2 a5d2 d7d2 c2c3 e6d5 g2g1 d2d3 g1g2 d5c5 e1c1 e4e3 "
+            "c1e1 d3c3 f2e3 c3b3 e1e2 c5d5 e2e1 b3b2 g2g1 d5e4 e1c1 e4e3 c1c3 e3f4 c3c6 e5e4 c6c1 e4e3 c1f1 f4e4 "
+            "f1a1 f5f4 a1a4 e4f3 a4a1 f3e2 a1f1 f4f3 g1h1 g5g4 f1a1 g4h3 a1f1 e2d2 f1a1 e3e2 h1g1")
+    said = answers(built, rom, "new", "level 1", *(f"move {uci}" for uci in line.split()), "go", "move a1e1", "go")
+    assert said[-3].startswith("bestmove e2e1q ") and said[-2] == "ok" and said[-1].startswith("bestmove d2e1 ")
+
+
 @pytest.mark.parametrize("seed", range(4))
 def test_whole_games(built, rom, seed):
     """Against moves by chance, those first that are special: every answer is legal, none of ours is refused."""

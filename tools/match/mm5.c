@@ -178,10 +178,8 @@ static void press(int row, int bit) {
 }
 #define CL    press(0, 0)
 #define MEM   press(0, 2)
-#define INFO  press(0, 3)
 #define LEV   press(0, 4)
 #define ENT   press(0, 5)
-#define NEXT  press(0, 6)                       /* the key 0, by which INFO goes on */
 
 static void digit(int n) {                      /* 1 to 6 */
     static const uint8_t BIT[] = { 0, 3, 5, 6, 7, 0, 1 };
@@ -293,28 +291,27 @@ static void move(const char *uci) {
     puts("ok");
 }
 
-/* Into what it promotes, asked of a copy of the machine, for which the time then has not passed. */
-static char its_promotion(void) {
+/* Into what it promotes. A copy of the machine makes the move, MEM ends its thinking, and its own board tells: ten bytes
+ * a file from $0416, white P N B R Q K 1 to 6, black 7 to 12. The display does not always name the piece. */
+static char its_promotion(int from, int to) {
     static struct machine machine;
     G65sc02 processor = cpu;
     FILE *kept = note;
-    char piece = 0;
+    char pieces[8][8];
     note = NULL;
     machine = m;
-    INFO;
-    digit(1);
-    for (int i = 0; i < 6 && !piece; i++) {
-        const char *text = display();
-        if (!strcmp(text, "____")) piece = 'q';     /* nothing to tell: it is mate. By a knight the next move would fail */
-        if (!strncmp(text, "Pr", 2))
-            piece = text[3] == 'D' ? 'q' : text[3] == 't' ? 'r' : text[3] == 'L' ? 'b' : text[3] == '5' ? 'n' : 0;
-        NEXT;
-    }
+    memcpy(pieces, board, sizeof board);
+    listen("");
+    bool made = carry_out(from, to, 0);
+    MEM;
+    run(300 * MS);
+    int piece = m.ram[0x416 + 10 * (to & 7) + (to >> 3)] - (to < 8 ? 8 : 2);
     m = machine;
     cpu = processor;
     note = kept;
-    if (!piece) fail("it does not tell into what it promotes");
-    return piece;
+    memcpy(board, pieces, sizeof board);
+    if (!made || piece < 0 || piece > 3) fail("it does not tell into what it promotes");
+    return "nbrq"[piece];
 }
 
 static void go(void) {
@@ -338,7 +335,7 @@ static void go(void) {
     if (!*on(from)) fail("it moves a piece that is not there");
     run(1000 * MS);                     /* a hand is not faster; keys and pieces are not seen while it beeps */
     if (!strncmp(display(), "Err", 3)) CL;      /* rarely it shows one of itself: see AN_ERROR_OF_ITS_OWN in test_mm5.py */
-    if ((*on(from) == 'P' && to >= 56) || (*on(from) == 'p' && to < 8)) uci[4] = its_promotion();
+    if ((*on(from) == 'P' && to >= 56) || (*on(from) == 'p' && to < 8)) uci[4] = its_promotion(from, to);
     listen("");
     if (!carry_out(from, to, uci[4])) fail("it refuses its own move");
     printf("bestmove %s cycles %llu\n", uci, cycles);
