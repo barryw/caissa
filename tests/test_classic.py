@@ -143,6 +143,16 @@ def test_the_command_writes_a_weight_for_each_feature(classic, played, tmp_path)
     assert f"WEIGHT[{len(shipped_weights())}][2]" in text and text.count("{") == 1 + len(shipped_weights())
 
 
+def test_the_unit_does_not_grow_from_round_to_round():
+    """A fit to its own scores blows the unit up, until the sums do not fit the 6502. The queen's value holds it."""
+    groups = [("pawn_square", 64), ("queen_square", 64), ("passed", 1)]
+    free = np.concatenate([np.full(64, 70.), np.full(64, 1410.), [35.], np.full(64, 140.), np.full(64, 705.), [282.]])
+    held = fit_classic.hold_unit(free, groups).reshape(2, -1)
+    queen = fit_classic.QUEEN
+    assert np.isclose(held[0, 64:128].mean(), queen) and np.isclose(held[1, 64:128].mean(), queen / 2)
+    assert np.allclose(held.ravel() / free, queen / 1410)
+
+
 # ---- the kernel for the 6502, of which only the cost is wanted ----
 
 EDGES = """startpos
