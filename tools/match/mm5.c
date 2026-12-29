@@ -338,6 +338,7 @@ static void go(void) {
     if (!*on(from)) fail("it moves a piece that is not there");
     run(1000 * MS);                     /* a hand is not faster; keys and pieces are not seen while it beeps */
     if ((*on(from) == 'P' && to >= 56) || (*on(from) == 'p' && to < 8)) uci[4] = its_promotion();
+    if (!strncmp(display(), "Err", 3)) CL;      /* rarely it shows one of itself: see AN_ERROR_OF_ITS_OWN in test_mm5.py */
     listen("");
     if (!carry_out(from, to, uci[4])) fail("it refuses its own move");
     printf("bestmove %s cycles %llu\n", uci, cycles);

@@ -291,7 +291,19 @@ def test_missing_rom(monkeypatch, tmp_path):
 GAMES = [line.split() for line in (ROOT / "tests/mm5_games.txt").read_text().splitlines() if line[0] != "#"]
 
 
-@pytest.mark.parametrize("game", GAMES if os.environ.get("MM5_ALL") else GAMES[:1], ids=lambda game: game[0])
+# It answers a1b1, and 448 of its interrupts later, with every piece in its place, it says Err1. MAME's machine does the
+# same at the same cycle. After CL it takes its own move, and plays on.
+AN_ERROR_OF_ITS_OWN = """
+    tournament b1c3 g8h6 g1h3 c7c6 c3d5 h8g8 d5c3/1328229551 d7d5 d2d4/943717296 c8h3 g2h3/168522914 h6f5 e2e3/1362063439
+    g7g6 a2a4/1303867557 b8d7 e3e4/1356691290 d5e4 c3e4/145585617 f8g7 c2c3/746250214 e7e5 d4d5/1447586653 d7f6
+    c1g5/613513530 d8e7 d5d6/1339944874 e7e6 g5f6/1213235491 g7f6 f1c4/1179739377 e6c4 e4f6/138376869 e8f8 d6d7/1725891763
+    a8d8 d1g4/773872393 c4e6 f6g8/1152939640 d8d7 g8h6/1090645586 e6d5 e1g1/672920009 f5h6 g4e2/1083145111 e5e4
+    e2e3/1000500348 h6f5 e3a7/953776665 f5h4 a7b8/1044767728 f8g7 b8f4/750189096 h4f3 g1g2/548953548 g6g5 f4g3/645726810
+    d5b3 g3b8/1307174660 d7d2 a1b1/774274526 f3h4 g2h1/1535079358 h4f5 b8e5/731114256
+""".split()
+
+
+@pytest.mark.parametrize("game", [*GAMES, AN_ERROR_OF_ITS_OWN] if os.environ.get("MM5_ALL") else GAMES[:1], ids=lambda game: game[0])
 def test_as_mame(built, rom, monkeypatch, game):
     """Games in which MAME's machine showed the same at the same cycles: tools/match/mame_mm5.py."""
     monkeypatch.setattr(mm5, "SIMULATOR", built)
