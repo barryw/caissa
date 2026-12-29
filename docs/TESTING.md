@@ -19,7 +19,7 @@
 
 **The model.** `model/` is the engine in C. `tests/test_*.c` test it by itself: moves by perft, positions made and unmade, the search against a plain minimax, the evaluation by what must hold for it, such as that both colours are treated alike.
 
-**Classic.** `make EVAL=classic` builds the model with the evaluation that has no network; the 6502 image has only the network so far. `test` and `test-fast` run the tests in C for both evaluations. For Classic, `tests/test_eval.c` works the score out a second time, straight from the board. `make EVAL=classic kernels` builds its evaluation for the 6502 and the program that times it, `build/classic/timing-64`, which stops at the first score that is not the model's. No test runs that program.
+**Classic.** `make EVAL=classic build/classic/model` builds the model with the evaluation that has no network; the 6502 image has only the network so far. `test` and `test-fast` run the tests in C for both evaluations. For Classic, `tests/test_eval.c` works the score out a second time, straight from the board. `make EVAL=classic kernels` builds its evaluation for the 6502 and the program that times it, `build/classic/timing-64`, which stops at the first score that is not the model's. `tests/test_classic.py` runs it and shows that a wrong kernel is noticed.
 
 **Perft of the assembly.** `test_perft_of_the_assembly` in `tests/test_shadow.py` lets the 6502 code itself count the moves in six known positions, 4 or 5 half-moves deep, 15 million positions in all. Its own routines generate each move, test whether it is legal, play it and take it back, on the memory of the C64; no move comes from the model. The numbers are those of python-chess.
 

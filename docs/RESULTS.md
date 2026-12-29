@@ -69,19 +69,27 @@ The sides were `asm:build/6502/core:886723200:uneven:0.87:clock:40/7200+40/7200:
 
 | Against | Limit a move | Games | Won, drawn, lost | Score | Elo |
 |---|---|---|---|---|---|
-| the network | 13.9 million cycles: 3,006 positions, the network 4,082 | 2,000 | 396, 159, 1,445 | 23.8% (22.0 to 25.7) | -202 |
-| the network | 900 million cycles: 199,468 positions, the network 251,959 | 2,000 | 282, 253, 1,465 | 20.4% (18.7 to 22.2) | -236 |
-| the Mephisto MM V, tournament level | 770 million cycles: 170,631 positions | 100 | 65, 9, 26 | 69.5% (59.9 to 77.7) | +143 |
+| the network | 13.9 million cycles: 3,006 positions, the network 4,082 | 2,000 | 396, 159, 1,445 | 23.8% (22.0 to 25.7) | -202 (-220 to -184) |
+| the network | 900 million cycles: 187,153 positions, the network 242,007 | 2,000 | 333, 264, 1,403 | 23.3% (21.5 to 25.2) | -207 (-225 to -189) |
+| the Mephisto MM V, tournament level | 770 million cycles: 160,096 positions | 100 | 69, 11, 20 | 74.5% (65.2 to 82.0) | +186 (+109 to +264) |
 
 To be said beside it:
 
-- **The speed of Classic is an estimate.** Its evaluation is written and timed for the 6502 by itself; the rest is the measured time of the engine without its network. That makes 4,624 cycles a position at the short limit and 4,512 at the long one, the network 3,405 and 3,572.
-- Every move had the same number of positions: no uneven time, no clock. No books, and nobody thought on the other's time, but for what is said of the MM V above.
-- The limit against the MM V is the mean of what the network took a move against it, 156 s at 4,926,240 cycles a second. The MM V took 186.5 s, so Classic had 16% less.
-- The rule for a side ahead by a rook held in all three; it ended 78 of the 100 games against the MM V.
-- **The match against the MM V was played twice.** The first stopped after 78 games and does not count: the MM V showed an error of itself, `Err1`, which the simulator did not know. MAME's machine shows the same error at the same cycle, and goes on after the key CL as the simulator does now. Then all 100 games were played from the start.
+- **The speed of Classic is an estimate**, the sum of two measurements over the 200 positions of `tests/positions.txt`. The engine with its network was run in the simulator with its cycles counted by address, and those of the network's code were taken away. The evaluation of Classic is written for the 6502 and was timed by itself in the searches of the model, by `build/classic/timing-64`. The count by address was made with a changed copy of `core_sim` that is not in the repository. In cycles a position:
 
-The openings are `openings_selfplay.txt`, 0 to 999, and `openings_mm5.txt`, 0 to 49, each with both colours. The number of games and the settings were fixed before the first game. No game was void, and no move was illegal.
+  | Positions a search | Engine with its network | of it the network | Evaluation of Classic | Classic |
+  |---|---|---|---|---|
+  | 4,100 | 3,405 | 797 | 2,016 | 4,623 |
+  | 150,000 | 3,719 | 962 | 2,052 | 4,809 |
+
+- Every move had the same number of positions: no uneven time, no clock. No books, and nobody thought on the other's time, but for what is said of the MM V above.
+- The limit against the MM V is the mean of what the network took a move against it, 156 s at 4,926,240 cycles a second. The MM V took 184.8 s in the mean, more than the 180 s of its level, and was not scored as a loss for it; Classic had 15% less.
+- The rule for a side ahead by a rook held in all three; it ended 61 of the 100 games against the MM V.
+- **The two long matches were played again, and only the last run of each counts.** Nothing in Classic was changed in between. The earlier runs, in wins, draws and losses:
+  - Against the network, 282, 253, 1,465, and against the MM V, 65, 9, 26: with 199,468 and 170,631 positions for Classic and 251,959 for the network. The cycles a position had been measured on 20 positions that are cheaper than the rest. Before that, a match against the MM V stopped after 78 games at 48, 7, 23: the MM V showed an error of itself, `Err1`, which the simulator did not know. MAME's machine shows it at the same cycle, and goes on after the key CL as the simulator does now.
+  - Against the MM V, 69, 12, 19, with the right limit: one opening had been replaced, because the simulator could not read into what the MM V promotes in a mate that it has announced. That takes out only games that the MM V is winning. The piece is now read from the machine's own board.
+
+The openings are `openings_selfplay.txt`, 0 to 999, and `openings_mm5.txt`, 0 to 49, each with both colours. The number of games and the settings were fixed before the first game of each run. In the runs that count no game was void, no opening was replaced and no move was illegal.
 
 ## Rating
 
