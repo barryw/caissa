@@ -13,6 +13,8 @@
 #   FC_CHARGEN=/path/to/file. It only draws the pieces: moves and cycle counts were the same without it.
 # - To run The Final ChessCard: CHESSCARD_ROMS=/path/to/directory with its program ROMs (32 KB files, known by
 #   their SHA-1, see tools/match/chesscard.py). Without it the tests that play it are skipped.
+# - To run the Mephisto MM V: MM5_ROM=/path/to/directory with its program ROM (32 KB, v5.1, known by its SHA-1, see
+#   tests/test_mm5.py). Without it the tests that play it are skipped.
 # - acme, ca65 and KickAssembler (KICKASS=/path/to/KickAss.jar, and java): without one of them its include file is only
 #   compared, not assembled. `make release` and the game for the Plus/4 need acme.
 # - sim6502, the test tool of tests/sim6502, or docker for it: only `make test-sim6502` asks for it.
@@ -333,7 +335,7 @@ $(CORE_SIMS): tools/sim/core_sim.c tools/sim/state.h tools/sim/nmos6502.h tools/
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
 
-TOOLS := $(FC) build/keycolossus build/chesscard        # what the tests in Python play with
+TOOLS := $(FC) build/keycolossus build/chesscard build/mm5        # what the tests in Python play with
 
 .PHONY: all
 all: image $(B)/model $(SHADOWS) $(CORE_SIMS) $(TOOLS)   ## the engine, its model in C and all simulators
@@ -349,6 +351,11 @@ build/keycolossus: tools/match/keycolossus.c tools/match/fastcolossus.c tools/si
 
 # The Final ChessCard; its ROM is looked for in CHESSCARD_ROMS, see tools/match/chesscard.py.
 build/chesscard: tools/match/chesscard.c tools/match/g65sc02.h
+	@mkdir -p build
+	$(CC) -O2 -std=c99 -Wall -Wextra $< -o $@
+
+# The Mephisto MM V; its ROM is looked for in MM5_ROM.
+build/mm5: tools/match/mm5.c tools/match/g65sc02.h
 	@mkdir -p build
 	$(CC) -O2 -std=c99 -Wall -Wextra $< -o $@
 
@@ -483,7 +490,7 @@ match: has-python all   ## a match, ARGS="SIDE SIDE --openings FILE --count N --
 clean:          ## removes what the build made, by name: matches and data in build/ stay
 	rm -rf build/pycache build/pytest $(COVERAGE) "$(IMAGE)/links" "$(RELEASE)/book"
 	rm -f $(addprefix build/plus4/,smoke.prg chess.prg chess.labels caissa.d64) $(RELEASE)/caissa-$(VERSION).tar.gz $(RELEASE)/caissa-$(VERSION).zip
-	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/curve.dylib
+	rm -f $(FC) build/gen_hash build/hash_keys.h build/keycolossus build/chesscard build/mm5 build/curve.dylib
 	rm -f $(B)/model $(C_TESTS) $(C_TESTS:$(B)/%=$(B)/san_%)
 	rm -f $(SUITES) $(foreach place,$(SUITE_PLACES),$(addprefix build/sim6502/$(place)/,host.o host.elf)) build/sim6502/caissa.i
 	rm -f $(foreach model,pal ntsc,$(PICTURES:%=build/chess/%-$(model).png))

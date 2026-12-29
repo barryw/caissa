@@ -1,5 +1,7 @@
 # Caïssa Classic
 
+**The approach has changed: [CLASSIC-DESIGN.md](CLASSIC-DESIGN.md) is what is built.** Section 2 here still describes where the network sits in the 6502 code.
+
 **Goal:** ship an optional, fully classical 6502 evaluator for The Final Frontier while keeping the existing neural build as the default. Share the search, rules, move generator, transposition table, game API and platform hosts. Choose the evaluator at build time. Keep that choice independent of C64 versus [Plus/4](PLUS4-PORT-PLAN.md).
 
 **Status:** the [host prototype](#host-prototype) below passes the checks listed here on [4840508](https://github.com/barryw/caissa/tree/48405080aa0c855153f2353ef49b1612d1757f27). The production targets, 6502 implementation, performance and tournament eligibility are still open.

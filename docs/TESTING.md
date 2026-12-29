@@ -29,6 +29,8 @@
 
 **The tournament program.** `tests/test_tournament.py` plays `examples/tournament` in the same simulator. Every move and every main line on the screen has to be legal, it has to say truly whether it expected a move, and the clocks have to go on over midnight and over the time control.
 
+**The Mephisto MM V.** `tests/test_mm5.py` plays the chess computer in the simulator of `tools/match/mm5.c` and replays a game whose display was recorded in MAME; `MM5_ALL=1` replays all ten. It needs the ROM, in the directory `MM5_ROM`, and what needs it is skipped without.
+
 **The release.** `tests/test_release.py` makes the archive in two directories, which must give the same bytes, and lets a small program play that is made from the unpacked archive alone.
 
 **The simulator.** `tests/test_nmos6502.py` tests the instructions and their cycles, `tests/vice_opcodes.py` compares them with VICE.

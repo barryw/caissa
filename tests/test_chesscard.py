@@ -33,12 +33,12 @@ def built(tmp_path_factory):
     cc = [os.environ.get("CC", "cc"), "-O2", "-std=c99", "-Wall", "-Wextra", "-Werror"]
     subprocess.run([*cc, str(ROOT / "tools/match/chesscard.c"), "-o", str(folder / "chesscard")], check=True)
     subprocess.run([*cc, "-shared", "-fPIC", str(ROOT / "tests/flat65.c"), "-o", str(folder / "flat65.so")], check=True)
+    subprocess.run([*cc, "-DROCKWELL", "-shared", "-fPIC", str(ROOT / "tests/flat65.c"), "-o", str(folder / "rockwell.so")], check=True)
     return folder
 
 
-@pytest.fixture(scope="module")
-def cpu(built):
-    library = ctypes.CDLL(str(built / "flat65.so"))
+def runner(path):
+    library = ctypes.CDLL(str(path))
     library.registers.restype = ctypes.POINTER(Registers)
     memory = (ctypes.c_uint8 * 65536).in_dll(library, "mem")
     r = library.registers().contents
@@ -61,6 +61,17 @@ def cpu(built):
 
     run.memory = memory
     return run
+
+
+@pytest.fixture(scope="module")
+def cpu(built):
+    return runner(built / "flat65.so")
+
+
+@pytest.fixture(scope="module")
+def rockwell(built):
+    """The same with the bit instructions, as the 65C02 of a Mephisto has them."""
+    return runner(built / "rockwell.so")
 
 
 # (code, registers before, cycles): from the data sheet of the G65SC02. Where a 6502 differs it says so.
@@ -94,6 +105,27 @@ def test_what_a_65c02_does_otherwise_than_a_6502(cpu):
     # BBR, RMB, WAI and STP are of other makers: here they do nothing
     for code in ("0f", "07", "cb", "db"):
         assert cpu(code).pc == 0x1001
+
+
+@pytest.mark.parametrize("flags", [0x00, 0xCB])
+@pytest.mark.parametrize("bit", range(8))
+def test_rockwell_bits(rockwell, bit, flags):
+    value = 0xA5
+    for code, after in ((0x07 + 16 * bit, value & ~(1 << bit)), (0x87 + 16 * bit, value | 1 << bit)):   # RMB, SMB
+        r = rockwell(f"{code:02x}40", memory_at=[(0x40, value)], p=flags)
+        assert (rockwell.memory[0x40], r.pc, r.cycles, r.p, r.a) == (after, 0x1002, 5, flags, 0)
+    is_set = bool(value & 1 << bit)
+    for code, taken in ((0x0F + 16 * bit, not is_set), (0x8F + 16 * bit, is_set)):                      # BBR, BBS
+        for at, offset, to, cycles in ((0x1000, "10", 0x1013, 6), (0x1000, "80", 0x0F83, 7)):
+            r = rockwell(f"{code:02x}40{offset}", at=at, memory_at=[(0x40, value)], p=flags)
+            assert (r.pc, r.cycles) == ((to, cycles) if taken else (at + 3, 5))
+            assert (rockwell.memory[0x40], r.p) == (value, flags)
+
+
+def test_the_cards_processor_has_no_bit_instructions(cpu):
+    for code in range(0x07, 0x100, 8):      # RMB, BBR, SMB and BBS by turns
+        r = cpu(f"{code:02x}4010", memory_at=[(0x40, 0xA5)])
+        assert (cpu.memory[0x40], r.pc, r.cycles) == (0xA5, 0x1001, 1)
 
 
 def test_nmi_is_served_once_and_comes_back(cpu):

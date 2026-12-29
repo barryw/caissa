@@ -1,0 +1,131 @@
+# Caïssa Classic: design
+
+2026-12-28. This takes the place of the approach in [CAISSA-CLASSIC-PLAN.md](CAISSA-CLASSIC-PLAN.md), which began from a hand-set baseline. Its notes on where the network sits in the 6502 code (section 2) still hold.
+
+## Why
+
+Thorsten Czub's tournament The Final Frontier asks whether chess programming has come far enough to overtake Ed Schröder's Mephisto Nigel Short on comparable hardware: a 6502 at about 5 MHz, 64 KB of ROM and 8 KB of RAM, 40 moves in 2 hours. He doubts that a neural network belongs in that comparison. Classic is Caïssa without one.
+
+**Goals**
+
+1. A build of the engine whose evaluation is a traditional one: terms that a person can name, with fixed weights.
+2. The strongest play that we can reach at 5 MHz and 3 minutes a move, within 8 KB of working memory.
+3. A measured score against the Nigel Short, before Thorsten plays his first game.
+4. The disk of `make tournament` with Classic on it.
+
+**Not goals**: replacing the network, which stays the default, byte for byte; a new search; strength at 15 seconds on a stock C64, which is reported and decides nothing; a Classic build of the Plus/4 or of `examples/chess`.
+
+**What would make it a failure**, even if it plays well: anything of a network in it or in how its weights were found; or a claim about memory or strength that a careful reader can take apart.
+
+## Rules that it keeps
+
+- **No network anywhere.** No network code or data in the image. Weights are fitted only to games that Classic's own evaluations played against themselves, with their results and their own search scores. No position, score or game of the network, of Stockfish or of another program goes into the fit. The chain begins with the weights of commit `3717881`, which come from a hand-set evaluation (material and a bonus for the centre) through three rounds of its own games.
+- **The opening book too.** The present book was made by the network (`tools/train/make_book.py` plays `build/curve/model`), so Classic does not get it. After stage 3 the same tool makes one with the final model of Classic. It is checked as the present one is, and it is no larger.
+- **Opponents may measure, not teach.** Matches against the network, the Nigel Short and others tell how strong Classic is. The choice between two versions of Classic is made in matches between those two.
+- The search was developed with the network in place, and some of its constants (`DELTA`, `MARGIN`) were set by it. They are measured again with Classic, see stage 2. That the search has this history is said in the documents.
+- **8 KB**: 4 KB of working memory (`WORK`) and the 4 KB table. The zero page (at most 96 bytes), the processor's stack, the parameter block and the code that changes itself in the image, and what the host needs (screen, list of moves) come on top. The operator guide lists each with its size. The image is loaded into RAM and patches itself, so it is not called ROM code.
+
+## Approaches
+
+| | | |
+|---|---|---|
+| **A, picked** | Revive the evaluation of `3717881`, tune it for the search of today, test new terms one at a time | Its terms, fitter, tests and a timed 6502 kernel exist. It lost by only 14 Elo to the first network at equal cycles. Needs a pawn cache in working memory |
+| B | Begin with the hand-set baseline of the plan and earn every term | Cleanest history, but repeats three rounds that are done |
+| C | Few terms, the most positions a second | Smallest; at 3 minutes and 5 MHz probably the weakest |
+
+All decisions about the evaluation are made in the C model, where a match costs minutes. The port to the 6502 is done once, when the terms and weights are fixed.
+
+## Where it starts
+
+`git show 3717881:core/model/eval_hand.c`: material and piece-square tables with a middlegame and an endgame weight, blended by a phase of 16 steps; passed, isolated and doubled pawns, cached by a pawn key; bishop pair; rooks on open and half-open files; pawns before the king; mobility of knights, bishops and rooks. 435 features, two weights each.
+
+The kernel `6502/timing/hand.s` (at `f65efd0~1`) measured, with documented opcodes only: 2,046 bytes of code, 5,627 of tables, 468 of working memory, 94 cycles an update, 1,872 an evaluation, 2,058 a position for both. The first network took 1,913.
+
+Classic is expected to begin 100 Elo or more behind the Caïssa of today. This is an estimate, and two things in it are weak. The network has gained roughly 100 Elo since that contest by better weights and response curves, measured at other limits. And the contest took 5,600 cycles a position for all that is not evaluation, which was a target: the finished engine needs about 3,400 with the network's part in it. So a dear evaluation costs a larger share of the positions now than it did then. Stage 1 measures the distance.
+
+## Stage 0: the Nigel Short as an opponent
+
+**The Mephisto MM V comes first**, by the user's decision: there is no ROM of the Nigel Short that its owners have released, and the MM V is by the same author, with the same class of processor at the same 4.9152 MHz and 8 KB of RAM. What follows holds for it, too, with its own ROM and memory map; it takes the place of the Nigel Short in stage 5 as well if there is still no ROM by then.
+
+It is there: `tools/match/mm5.c` and `mm5.py`, the engines `mm5:tournament` and `mm5:SECONDS`, its ROM in the directory `MM5_ROM`. In ten games, four of them at 40 moves in 2 hours, everything that its display showed was the same as in MAME, at most 6 cycles apart (`tools/match/mame_mm5.py`). Its library of openings is off. It has no switch for thinking on the opponent's time, but in the simulator it gets no such time, only that of the moves on its board, about 2 seconds a move.
+
+The first reading, with the network: 90.5% (83.2% to 94.8%) in 100 games at 40 moves in 2 hours, both processors at about 4.9 MHz. The conditions are in [RESULTS.md](RESULTS.md#against-a-chess-computer-the-mephisto-mm-v). Classic is measured against the same.
+
+First, because it says how far there is to go, and because it needs nothing of Classic.
+
+- Its hardware is small: a 65C02 at 4.9152 MHz, 8 KB of RAM, 64 KB of ROM, a text display, 64 squares to press, 8 keys, a timer interrupt every 8,192 cycles. MAME has it as `nshort` (`src/mame/hegenerglaser/milano.cpp`), marked as working.
+- `tools/match/nigelshort.c` and `.py` run the original ROM in a simulator of our own, as `chesscard.c` does for The Final ChessCard: it presses squares and keys, and reads moves from the display or the lamps. `g65sc02.h` gets the instructions that this 65C02 has and the ChessCard's has not (`RMB`, `SMB`, `BBR`, `BBS`).
+- **The ROM is not ours and stays out of the repository.** The user provides it; `NIGELSHORT_ROM` names a directory, and the file is found by its SHA-1, `3f55cc1c55dae8818b7e9384b6b8d43dc4f0a1af`. Without it the tests are skipped and say so.
+- **Checked against MAME**: ten games with the same moves given to both; each move, and the time it took, must be the same. MAME is not a real machine, and the results say that.
+- Cost is time: its cycles at 4.9152 MHz, against ours at the rate of the match.
+
+First reading: today's Caïssa with its network, at 5 MHz (`:hz:`), against the Nigel Short at its level of 40 moves in 2 hours, 50 openings with both colours. Book and permanent brain off on both sides, as far as the machine can switch them off; what it cannot is said beside the result. Classic has no 6502 image yet, so its first reading comes after stage 1: the C model on the same openings, with a limit in positions that follows from its estimated cycles, and said to be an estimate. Neither reading decides anything.
+
+**If there is no ROM** the rest goes on without this stage, and The Final ChessCard, which has the same class of processor, is the outside opponent.
+
+## Stage 1: the evaluation back in the model
+
+- `EVAL=curve` (default) or `EVAL=classic`, chosen when it is built; another value is an error. Each has its own directory under `build/`. `EVAL=classic` with a target that needs the 6502 image fails with one line until stage 4.
+- `model/eval_classic.c`, `model/classic_weights.h`, `tools/train/fit_classic.py`, and `model features`, from `3717881`, adapted to what has changed since: the hash keys and the bare king, which `search.c` judges itself now.
+- `tests/test_eval.c` runs for both. For Classic, a second computation of the score straight from the board, which shares no code with `eval_classic.c`.
+
+Done when: all C tests, also with the sanitizers, pass for both; the image of the network is the same byte for byte; and one match of 2,000 games says how far Classic is behind the network at equal cycles.
+
+**The kernel first.** Before that match `hand.s` and `run_timing.c` come back from `f65efd0~1` and are measured with the search of today, in the memory that Classic will have: 447 bytes, which is a hard limit, but for up to 32 bytes that `STORAGE_MOVES` may give. The kernel's cache has entries of 7 bytes and needs 20 bytes beside it: 32 entries take 244 bytes, 64 take 468. The faster one that fits is taken, in the model too, and stays. All limits in positions after this rest on it.
+
+**A look at the result.** If Classic is more than 150 Elo behind, the cheaper evaluation of stage 3 is tried before stage 2, and approach C is played as a candidate: material, squares and pawns alone. The better one goes on.
+
+## Stage 2: tune it for the search of today
+
+1. **Weights.** Rounds of 120,000 games of the best Classic so far, at about 4,000 positions a move, as the last network had. The target is 0.4 of the result and 0.6 of its own search score: for the network that share was better than the older 0.7 and 0.3. Positions with a bare king are left out. The next round is played by the weights that were accepted; it ends when a round is not accepted.
+2. **Search constants.** `DELTA` from the statistics of Classic by the rule in `search.c`; `MARGIN` with two or three candidates. They go into the header of the evaluation, so the network keeps its own.
+
+**How a change is accepted.** SPRT [0, 10] Elo at equal cycles, at most 8,000 games on `openings_selfplay.txt`; undecided is a rejection. Costs in cycles come from the kernel `hand.s`, extended for a new term, before the match. The limits, in positions, follow from 14 million cycles a move.
+
+**What counts is the long time.** At the end of stages 2 and 3 the accepted version plays the one before that stage once more at 900 million cycles a move, 2,000 games of the model fixed in advance, on openings that no fit or SPRT has used. If its score is under 50% there, the changes of that stage are played one by one at that limit, and those that lose are taken out. One game of the model at that limit takes about 7 seconds of one core here, so such a match takes well under an hour on one of our machines for long matches.
+
+## Stage 3: new knowledge, one term at a time
+
+In this order, each with its cost: queen mobility; attack on the squares about the king; passed pawns that are protected, or that a rook stands behind; backward pawns; knights on outposts; a bonus for the move. A term is fitted together with all the others, then accepted or rejected as above. Rejected ones are written down too. An attack on the king was tried three times in the old engine without a gain, at 4 half-moves; the search is deeper now, so it gets one more try and no more.
+
+**A cheaper evaluation**: if material and squares alone are outside the window by more than a margin, the costly terms are left out. This is tried once, after the terms, unless stage 1 has called for it before.
+
+Three rejections in a row end the stage.
+
+## Stage 4: the port
+
+- `src/eval_classic.s` takes the place of `eval.s`, and `gen_tables.c` makes the tables of the chosen evaluation. What `position.s`, `search.s` and `bareking.s` do for the network (rows, deferred updates, the log of overflows) stays in the network's build only, by macros at assembly time. No test at run time chooses between the two.
+- **Room.** The network's sums, log and marks leave 400 bytes of working memory; 47 more are free. The pawn cache has the size that was fixed in stage 1. Code that does not fit into the 14,336 bytes for code goes into the 8,192 for the evaluation, of which the tables need about 5,700. Addresses and limits of the image stay as they are, so the hosts and placers work without a change.
+- **The same checks as for the network**: `shadow` for each routine, `core_sim --compare` for whole searches, `test-exact`, `test-place`, coverage with its limits, faults planted to show that they are found. Move, score, positions and depth must equal the model's.
+- `make image EVAL=classic` goes to `build/classic/6502`. A test looks through that image and its map for the network's weights, tables and code, and checks that the book is Classic's own.
+
+Done when the checks pass and the cycles a position are within 5% of the estimate. If they are not, the limits of stages 2 and 3 were wrong: the long match of each stage is played again with the measured cost, and a term that now loses is taken out.
+
+## Stage 5: qualification and delivery
+
+1. **Against the Nigel Short**, in the simulators: 200 games, 100 new openings with both colours, 40 moves in 2 hours for both, Caïssa at 4,926,240 cycles a second, no books, no permanent brain. The number of games and the openings are fixed before the first game. The result goes into `RESULTS.md` whatever it is. From the speed of the last long match this takes about 8 hours on one machine, 4 on both.
+2. The same, 100 games, with permanent brain on both sides, if the simulator can let both think at once: Thorsten plays with it.
+3. Classic against the network at the same limits, and against The Final ChessCard.
+4. `make tournament EVAL=classic` makes the disk; the first screen says "CAISSA CLASSIC" and "NO NEURAL NETWORK", and the key B switches Classic's own book. `docs/TOURNAMENT.md` gets the table of the memory. The result against the Nigel Short does not stop the disk: the user sees it and decides whether Classic goes out, or back to stage 3. The mail to Thorsten waits for the user's word, as does any release.
+
+## What is tested where
+
+| | |
+|---|---|
+| the score of Classic | the second computation in `tests/test_eval.c`; colours exchanged; make and unmake against a fresh start |
+| the 6502 against the model | `shadow`, `core_sim`, `exact.py` with `EVAL=classic` |
+| the network is untouched | the SHA-256 of `core.bin` in the README |
+| nothing of the network in Classic | a test on the image and its map |
+| the Nigel Short simulator | ten games against MAME, kept as a text file of moves and times; a test that plays one from it if the ROM is there |
+
+`test-fast` in the CI gets the C tests of both evaluations and, after stage 4, the short comparisons of Classic, in a step beside the present one.
+
+## Order and pull requests
+
+One each for stage 0, 1, 2 with 3, 4, and 5. Long matches run on machines set aside for them. Stage 0 waits for the ROM; stage 1 does not wait for stage 0.
+
+Thorsten has been asked for a date and has not named one. If it leaves no time for all of this, the port comes after stage 2, and new terms go into a later version.
+
+## Left to the builder
+
+The layout of the tables, the order of the terms within `eval_classic.s`, how the simulator reads the display, and the numbers of games in the screens before an SPRT.

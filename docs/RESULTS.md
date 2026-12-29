@@ -50,6 +50,19 @@ Sides, clocks and levels are explained in `tools/match/engines.py`, the openings
 | `chesscard:244:1.5` | 166 | 15 | 19 | `asm:build/6502/core:177344640:uneven:0.878` | `openings_chesscard.txt`, 430 to 529 |
 | `caissa52:30` | 193 | 6 | 1 | `asm:build/6502/core:32000000:uneven:0.93` | `openings_leo.txt`, 100 to 199 |
 
+## Against a chess computer: the Mephisto MM V
+
+**90.5%** (83.2% to 94.8%), 88 won, 5 drawn, 7 lost, 100 games, +392 Elo (+278 to +505), against the Mephisto MM V with ROM v5.1 at its tournament level, 40 moves in 2 hours. **This is no result for a C64**: Caïssa's processor ran at 4,926,240 cycles a second, five times the C64's rate, to be level with the 65C02 of the MM V at 4,915,200. The number of games, the settings and the openings were fixed before the first game. To be said beside it:
+
+- **The MM V did not keep to its own 2 hours.** At its first control it was over in 38 of 65 games, by 2.1 minutes in the median and 3.3 at the most; with the second control, 41 of the 100 games have an overstep. None was scored as a loss. Caïssa never overstepped. The moves of the opening count among the 40 and take no time.
+- The MM V used more time: 186.6 s a move in the mean, Caïssa 156.3 s, 16% less.
+- **Caïssa's uneven time and its clock are kept by the host**, not by the engine, and its cycles are counted with the screen off.
+- No books. The MM V cannot switch off its thinking on the other's time, but in the simulator it gets only the time in which the moves are entered, about 2 seconds a move. Caïssa did not think on the other's time. With a person at the board the MM V would have more.
+- A side ahead by a rook for ten half-moves won, without playing on: 72 games ended so, among them 65 of Caïssa's 88 wins and all 7 that it lost.
+- **The MM V ran in a simulator**, with its own ROM, which is not in the repository. Ten games were compared with MAME, not with a real machine: everything that the display showed was the same, at most 6 cycles apart.
+
+The sides were `asm:build/6502/core:886723200:uneven:0.87:clock:40/7200+40/7200:hz:4926240` and `mm5:tournament`, the openings `openings_mm5.txt`, 0 to 49, each with both colours. No game was void, and no move was illegal.
+
 ## Rating
 
 | Rating | To be said beside it |
