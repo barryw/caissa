@@ -176,6 +176,7 @@ void pos_make(Position *p, Move m)
         eval_piece(p, rook, rook_to, 1);
         relocate(p, us, rook_from, rook_to);
     }
+    if (type == KING) eval_king_moved(p, from, to);
 
     lost = p->castle & (CASTLE_LOST[from] | CASTLE_LOST[to]);
     if (lost) {
@@ -232,6 +233,7 @@ void pos_unmake(Position *p)
         p->list_sq[them][slot] = cap_sq;
         p->others[them]++;
     }
+    if (PIECE_TYPE(piece) == KING) eval_king_moved(p, to, from);
 }
 
 void pos_make_null(Position *p)

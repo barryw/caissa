@@ -25,12 +25,14 @@
 #define eval_reset(...) model_eval_reset(__VA_ARGS__)
 #define eval_clear(...) model_eval_clear(__VA_ARGS__)
 #define eval_root(...)  model_eval_root(__VA_ARGS__)
+#define eval_king_moved(...) model_eval_king_moved(__VA_ARGS__)
 #include "eval_classic.c"
 #undef eval
 #undef eval_piece
 #undef eval_reset
 #undef eval_clear
 #undef eval_root
+#undef eval_king_moved
 
 #include "cpu6502.h"
 
@@ -40,7 +42,7 @@
 #define ZP_BYTES 48
 
 static cpu6502_t cpu;
-static uint16_t add_piece, remove_piece, evaluate, side_to_move;
+static uint16_t add_piece, remove_piece, evaluate, reset, side_to_move;
 
 /* ---- kernel ---- */
 
@@ -100,10 +102,10 @@ static uint32_t call(uint16_t address, uint8_t a, uint8_t x, uint8_t y)
 #define SUM_BIAS 0x4000         /* on both sums, so that they are never negative */
 
 /* Entries of the kernel's tables of small terms, one table per side and phase. */
-enum { KNIGHTS = 0, BISHOPS = 9, ROOKS = 37, SHELTERS = 82, ENTRIES = 97 };
-static const int GROUP[] = { KNIGHTS, BISHOPS, ROOKS, SHELTERS, ENTRIES };
+enum { KNIGHTS = 0, BISHOPS = 9, ROOKS = 37, SHELTERS = 82, HITS = 97, ENTRIES = 99 };
+static const int GROUP[] = { KNIGHTS, BISHOPS, ROOKS, SHELTERS, HITS, ENTRIES };
 
-/* What White gets for an entry. */
+/* What White gets for an entry; for HITS, what it loses. */
 static int entry_value(int i, int phase)
 {
     if (i < BISHOPS) return WEIGHT[F_KNIGHT_MOBILITY + i][phase];
@@ -115,19 +117,22 @@ static int entry_value(int i, int phase)
         return WEIGHT[F_ROOK_MOBILITY + (i - ROOKS) % 15][phase]
                + (files ? WEIGHT[files == 2 ? F_ROOK_OPEN : F_ROOK_HALF_OPEN][phase] : 0);
     }
+    if (i >= HITS) return -WEIGHT[F_PAWN_HITS + i - HITS][phase];
     i -= SHELTERS;
     return i / 5 * WEIGHT[F_SHELTER][phase] + i % 5 * WEIGHT[F_SHELTER + 1][phase];
 }
 
-/* The least number that keeps the side's entries of a group from being negative. */
-static int entry_bias(int group, int side, int phase)
+/* The least number that keeps the entries of a group from being negative. HITS has none: the state
+ * does not count them. */
+static int entry_bias(int group, int phase)
 {
     int least = INT16_MAX;
     for (int i = GROUP[group]; i < GROUP[group + 1]; i++) {
-        int value = side == WHITE ? entry_value(i, phase) : -entry_value(i, phase);
+        int value = entry_value(i, phase);
         if (value < least) least = value;
     }
-    return -least;
+    if (GROUP[group] == HITS && least < 0) fail("a pawn's attack is worth something");
+    return GROUP[group] == HITS ? 0 : -least;
 }
 
 static uint8_t pawn_ranks[20];  /* as the kernel keeps them */
@@ -151,19 +156,26 @@ static void note_reset(const Position *p)
             if (p->list_sq[s][i] != NONE) note_update(p->list_piece[s][i], p->list_sq[s][i], 1);
 }
 
-/* What the state has beyond the model's sum: the knights, bishops and rooks go
- * without the biases of their entries, and so do both shelters. */
+/* What the evaluation adds with White, with Black to move; the start of the sums is lower by the mean. */
+static int move_mean(int phase) { return abs(WEIGHT[F_TEMPO][phase]); }
+static int move_value(int s, int phase)
+{
+    return move_mean(phase) + (s == WHITE ? 1 : -1) * WEIGHT[F_TEMPO][phase];
+}
+
+/* What the state has beyond the model's sum: White's knights, bishops and rooks go without the
+ * biases of their entries, and Black's have them twice, so to say: theirs are subtracted. Both
+ * shelters cancel out. */
 static int state_bias(int phase)
 {
-    int bias = SUM_BIAS - entry_bias(3, WHITE, phase) - entry_bias(3, BLACK, phase);
+    int bias = SUM_BIAS - move_mean(phase);
 
-    for (int s = 0; s < 2; s++)
-        for (int type = KNIGHT; type <= ROOK; type++)
-            bias -= count[s][type] * entry_bias(type - KNIGHT, s, phase);
+    for (int type = KNIGHT; type <= ROOK; type++)
+        bias -= (count[WHITE][type] - count[BLACK][type]) * entry_bias(type - KNIGHT, phase);
     return bias;
 }
 
-static uint16_t mg, eg, key, pieces, pawns, board, squares, codes, pawn_cache;
+static uint16_t mg, eg, key, pieces, pawns, board, squares, codes, pawn_cache, flip;
 
 static void find_state(void)
 {
@@ -176,6 +188,7 @@ static void find_state(void)
     squares = symbol("squares");
     codes = symbol("codes");
     pawn_cache = symbol("cache");
+    flip = symbol("flip");
     memset(cpu.mem + board - 64, 7, 256);       /* the edge */
 }
 
@@ -203,6 +216,8 @@ static void write_state(const Position *p)
     memcpy(cpu.mem + key, state + 4, 4);
     cpu.mem[pieces] = state[8];
     memcpy(cpu.mem + pawns, pawn_ranks, 20);
+    memset(cpu.mem + flip + 1, p->eval.turn[WHITE], 6);
+    memset(cpu.mem + flip + 9, p->eval.turn[BLACK], 6);
 }
 
 static bool state_is(const Position *p)
@@ -212,7 +227,8 @@ static bool state_is(const Position *p)
     expected_state(p, state);
     return !memcmp(cpu.mem + mg, state, 2) && !memcmp(cpu.mem + eg, state + 2, 2)
         && !memcmp(cpu.mem + key, state + 4, 4) && cpu.mem[pieces] == state[8]
-        && !memcmp(cpu.mem + pawns, pawn_ranks, 20);
+        && !memcmp(cpu.mem + pawns, pawn_ranks, 20)
+        && cpu.mem[flip + 1] == p->eval.turn[WHITE] && cpu.mem[flip + 14] == p->eval.turn[BLACK];
 }
 
 static void write_position(const Position *p)
@@ -223,7 +239,7 @@ static void write_position(const Position *p)
     memcpy(cpu.mem + codes, p->list_piece, 32);
 }
 
-static void clear_cache(void) { memset(cpu.mem + pawn_cache, 0, 7 * CACHE_ENTRIES); }
+static void clear_cache(void) { memset(cpu.mem + pawn_cache, 0, 9 * CACHE_ENTRIES); }
 
 /* The entry of the position just evaluated. The kernel does not store the files:
  * it has them in the pawns of its state. */
@@ -238,6 +254,7 @@ static bool cache_is(const Position *p)
         && entry[2 * CACHE_ENTRIES] == cache.lock[2][i]
         && (int16_t)(entry[3 * CACHE_ENTRIES] | entry[4 * CACHE_ENTRIES] << 8) == cache.mg[i]
         && (int16_t)(entry[5 * CACHE_ENTRIES] | entry[6 * CACHE_ENTRIES] << 8) == cache.eg[i]
+        && entry[7 * CACHE_ENTRIES] == cache.runners[WHITE][i] && entry[8 * CACHE_ENTRIES] == cache.runners[BLACK][i]
         && files[WHITE] == cache.files[WHITE][i] && files[BLACK] == cache.files[BLACK][i];
 }
 
@@ -249,14 +266,14 @@ static void stress_state(Position *p, uint64_t *random)
 }
 
 /* Byte part of the weights, low and high of the middlegame, then of the endgame,
- * for a square of the board, Black's 8 columns further right. */
+ * for a turned square; 8 columns further right with the kings on two wings. */
 static int square_byte(int type, int part, int i)
 {
-    int s = i >> 3 & 1, phase = part / 2, sq = i & 0x77;
-    int value = WEIGHT[square_feature(type | s << 3, sq)][phase];
+    int phase = part / 2, feature = square_feature(type, i & 0x77, 0);
+    int value = WEIGHT[feature][phase] + (i & 8 ? WEIGHT[F_WINGS + feature][phase] : 0);
 
     if (type >= KNIGHT && type <= ROOK)
-        value += (s == WHITE ? -1 : 1) * entry_bias(type - KNIGHT, s, phase);
+        value -= entry_bias(type - KNIGHT, phase);
     /* The kernel skips setting the carry between the two sums. */
     if (value < 0 && type != PAWN && type != KING) fail("a weight is negative");
     return value >> (part % 2 * 8) & 0xFF;
@@ -284,6 +301,30 @@ static int stops(int i)
     return i ? (1 << (5 - front)) - 1 : 0;
 }
 
+/* The two distances of a runner, the own king's times 8. */
+static int runner_value(int i, int phase)
+{
+    return (i >> 3) * WEIGHT[F_PASSED_KINGS][phase] + (i & 7) * WEIGHT[F_PASSED_KINGS + 1][phase];
+}
+
+/* For a runner's file by its ranks: 16 times the rank ahead of the foremost, less 2, for its file counts from 1
+ * and the carry is set. */
+static int row(int i, int side)
+{
+    int ahead = 2;
+    while (i >> 1 >> (ahead - 2)) ahead++;
+    return 16 * (side == WHITE ? ahead : 7 - ahead) - 2;
+}
+
+/* From one square to another by their difference. */
+static int by_difference(int i)
+{
+    for (int a = 0; a < 128; a++)
+        for (int b = 0; b < 128; b++)
+            if (!OFF_BOARD(a) && !OFF_BOARD(b) && ((a - b) & 0xFF) == i) return distance(a, b);
+    return 0;
+}
+
 #define PRINT(label, n, value) do { \
         printf("%s:\n", label); \
         for (int i = 0; i < (n); i++) printf(".byte %d\n", (value) & 0xFF); \
@@ -299,22 +340,27 @@ static void print_tables(void)
     PRINT("FILE_VALUE", 1024, file_value(i & 255, i >> 9) >> (i >> 8 & 1) * 8);
     PRINT("PRODUCT", 256, (i >> 4) * (i & 15));
     PRINT("PRODUCT_16", 256, (i >> 4) * (i & 15) / 16);
-    for (int i = 0; i < 4; i++) {
-        static const char *const LABEL[] = { "MG_WHITE", "EG_WHITE", "MG_BLACK", "EG_BLACK" };
-        int s = i / 2, phase = i % 2;
-        printf("%s:\n", LABEL[i]);
+    PRINT("RUNNER", 256, runner_value(i & 63, i >> 7) >> (i >> 6 & 1) * 8);
+    PRINT("DISTANCE", 256, by_difference(i));
+    for (int phase = 0; phase < 2; phase++) {
+        printf("%s:\n", phase ? "EG" : "MG");
         for (int j = 0; j < ENTRIES; j++) {
             int group = 0, value = entry_value(j, phase);
             while (j >= GROUP[group + 1]) group++;
-            value = (s == WHITE ? value : -value) + entry_bias(group, s, phase);
+            value += entry_bias(group, phase);
             if (value < 0 || value > 255) fail("an entry does not fit a byte");
             printf(".byte %d\n", value);
         }
-        if (i == 2) puts(".p2align 7");         /* so that no table crosses a page */
     }
+    puts(".p2align 7");                         /* so that no table crosses a page */
     PRINT("FILE", 128, (i & 7) + 1 + (i & 8 ? 10 : 0));
     PRINT("RANK", 128, (i >> 4) % 7 ? 1 << ((i & 8 ? 7 - (i >> 4) : i >> 4) - 1) : 0);
     PRINT("STOPS", 64, stops(i));
+    PRINT("ROW_WHITE", 64, row(i, WHITE));
+    PRINT("ROW_BLACK", 64, row(i, BLACK));
+    PRINT("FILE_BIT", 9, i ? 1 << (i - 1) : 0);
+    PRINT("MOVE_MG", 2, move_value(i, 0));
+    PRINT("MOVE_EG", 2, move_value(i, 1));
     PRINT("COLOUR", 16, i & 8);
     PRINT("BISHOP_TABLE", 10, i == 1 ? BISHOPS + 14 : BISHOPS);
     PRINT("COUNT_PLUS", 16, i & 8 ? -16 : 1);       /* the carry is clear */
@@ -329,15 +375,16 @@ static void print_tables(void)
     PRINT("SHELTER_BESIDE_BLACK", 16, i == (PAWN | 8));
     puts(".endm\n.macro keys");
     PRINT("PAWN_KEY", 512, HASH_PIECE[PAWN - 1][i & 127] >> (i >> 7) * 8);
-    printf(".endm\n.set KNIGHT_MOBILITY, %d\n.set ROOK_MOBILITY, %d\n.set SHELTER, %d\n",
-           KNIGHTS, ROOKS, SHELTERS);
+    printf(".endm\n.set KNIGHT_MOBILITY, %d\n.set ROOK_MOBILITY, %d\n.set SHELTER, %d\n.set HITS, %d\n",
+           KNIGHTS, ROOKS, SHELTERS, HITS);
+    printf(".set START_MG, %d\n.set START_EG, %d\n", SUM_BIAS - move_mean(0), SUM_BIAS - move_mean(1));
 }
 
 
 /* ---- the wrappers ---- */
 
 static bool counting;
-static uint64_t updates, update_cycles, evaluations, evaluation_cycles, checks;
+static uint64_t updates, update_cycles, evaluations, evaluation_cycles, checks, resets, reset_cycles;
 
 static void check(bool same, const Position *p, const char *what)
 {
@@ -377,6 +424,21 @@ void eval_piece(Position *p, uint8_t piece, uint8_t sq, int8_t sign)
     }
 }
 
+void eval_king_moved(Position *p, uint8_t from, uint8_t to)
+{
+    uint32_t cycles;
+
+    model_eval_king_moved(p, from, to);
+    if (!((from ^ to) & 4)) return;
+    write_position(p);
+    cycles = call(reset, 0, 0, 0);
+    check(state_is(p), p, "state after a king's change of wing");
+    if (counting) {
+        resets++;
+        reset_cycles += cycles;
+    }
+}
+
 int16_t eval(const Position *p)
 {
     int16_t score = model_eval(p);
@@ -393,6 +455,29 @@ int16_t eval(const Position *p)
         evaluation_cycles += cycles;
     }
     return score;
+}
+
+/* Two pawn structures with the same key, as in test_eval: on the second, with the first one's passed
+ * pawn, the kernel ends and has the model's score. The model takes the files from the entry and the kernel from its
+ * state, which counts for rooks only. */
+static void check_false_hit(void)
+{
+    static const char *const FEN[] = { "4k3/8/3P4/8/P7/4p3/P7/4K3 w - - 0 1", "4k3/7p/8/8/8/8/pP3P2/4K3 w - - 0 1" };
+    uint32_t misses;
+    int16_t score;
+    Position p;
+
+    eval_clear();
+    pos_from_fen(&p, FEN[0]);
+    eval(&p);
+    misses = eval_pawn_misses;
+    pos_from_fen(&p, FEN[1]);
+    score = model_eval(&p);
+    write_position(&p);
+    cpu.mem[side_to_move] = p.side;
+    call(evaluate, 0, 0, 0);
+    check(eval_pawn_misses == misses, &p, "cache, which should hit,");
+    check((int16_t)(cpu.a | cpu.x << 8) == score, &p, "score with the entry of other pawns");
 }
 
 /* Scores from states that play does not reach. */
@@ -470,8 +555,10 @@ int main(int argc, char **argv)
     add_piece = symbol("add");
     remove_piece = symbol("remove");
     evaluate = symbol("eval");
+    reset = symbol("reset");
     side_to_move = symbol("side");
     find_state();
+    check_false_hit();
 
     if (!(in = fopen(argv[2], "r"))) fail("cannot read %s", argv[2]);
     while ((length = getline(&line, &size, in)) >= 0) {
@@ -494,8 +581,10 @@ int main(int argc, char **argv)
     printf("%d positions, %llu nodes, %.4f updates and %.4f evaluations per node\n", positions,
            (unsigned long long)searched, (double)updates / searched,
            (double)evaluations / searched);
+    printf("%.4f changes of wing per node, %.1f cycles each\n", (double)resets / searched,
+           resets ? (double)reset_cycles / resets : 0);
     printf("%.1f cycles a node, %.4f of the evaluations missed the cache\n",
-           (double)(update_cycles + evaluation_cycles) / searched, (double)eval_pawn_misses / evaluations);
+           (double)(update_cycles + evaluation_cycles + reset_cycles) / searched, (double)eval_pawn_misses / evaluations);
     printf("%llu checks passed\n", (unsigned long long)checks);
     return 0;
 }

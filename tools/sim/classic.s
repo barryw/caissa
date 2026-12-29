@@ -2,17 +2,20 @@
 ; classic_timing.c runs it beside the model. ENTRIES is the size of the pawn cache.
 ;
 ; add, remove   A = 0x88 square, Y = piece code
+; reset         the state from the lists; a king that goes from one wing to the other needs it
 ; eval          score in A (low) and X (high)
 ;
 ; The state is that of eval_classic.c with constants added, so that nearly every
 ; addition below is of a small unsigned number: 16384 to both sums, and less a
-; few points for each knight, bishop and rook, which the mobility tables give
-; back. classic_timing writes tables.inc with those constants already in the weights.
+; few points for each of White's knights, bishops and rooks, and more for Black's,
+; which the mobility tables give back; Black's entries are subtracted.
+; classic_timing writes tables.inc with those constants already in the weights.
 ;
 ; Beside it, updates keep two things that evaluation would have to search for:
 ;   pieces    knights, bishops, rooks and queens, White's in the low half
 ;   pawns     by side and file, the ranks of its pawns as bits, 0 for its second;
 ;             an empty file at either edge
+;   flip      by piece code, what turns a square of the board into one of SQUARE
 ;
 ; The position provides board, with no piece code but 7, which stands for the
 ; edge, on the squares outside that a king or a piece can look at, and the lists.
@@ -42,7 +45,7 @@
         .set bishops, 24
         .set zp_end, 25
         .globl mg, eg, key, pieces, pawns, zp_end, add, remove, eval
-        .globl side, board, squares, codes, cache
+        .globl side, board, squares, codes, cache, flip, reset
 
         .text
 
@@ -103,7 +106,10 @@ plus_pawn:
         bcc pawn                ; always
 minus_pawn:
         sums sbc, sec, PAWN, 1
-pawn:
+pawn:   txa                     ; the square of the board again, Black's 8 further
+        eor flip,y
+        ora COLOUR,y
+        tax
         .irp i, 0,1,2,3
         lda key+\i
         eor PAWN_KEY+128*\i,x
@@ -116,7 +122,7 @@ pawn:
         rts
 
         .macro update name, vector
-\name:  ora COLOUR,y
+\name:  eor flip,y
         tax
         lda \vector,y
         sta 1f+1
@@ -126,28 +132,102 @@ pawn:
         update add, ADD
         update remove, REMOVE
 
+reset:  lda squares
+        eor squares+16
+        and #4
+        asl a
+        sta part                ; 8 with the kings on two wings
+        lda squares
+        and #4
+        eor #4
+        beq 1f
+        lda #7
+1:      ora part
+        ldx #5
+1:      sta flip+1,x
+        dex
+        bpl 1b
+        lda squares+16
+        and #4
+        eor #4
+        beq 1f
+        lda #7
+1:      ora part
+        ora #0x70
+        ldx #5
+1:      sta flip+9,x
+        dex
+        bpl 1b
+        lda #<START_MG
+        sta mg
+        lda #>START_MG
+        sta mg+1
+        lda #<START_EG
+        sta eg
+        lda #>START_EG
+        sta eg+1
+        lda #0
+        sta pieces
+        .irp i, 0,1,2,3
+        sta key+\i
+        .endr
+        ldx #19
+1:      sta pawns,x
+        dex
+        bpl 1b
+        ldy #31
+1:      lda squares,y
+        bmi 2f
+        sty slot
+        ldx codes,y
+        sta part
+        txa
+        tay
+        lda part
+        jsr add
+        ldy slot
+2:      dey
+        bpl 1b
+        rts
+
 ; ---- evaluation ----
 
-; Adds the entry A of the tables MG and EG to the sums. The carry is clear.
-        .macro adjust mgtable, egtable
+; Adds the entry A of the tables MG and EG to the sums, or subtracts it. The carry is clear.
+        .macro plus
         tay
         lda summg
-        adc \mgtable,y
+        adc MG,y
         sta summg
         bcc 1f
         inc summg+1
         clc
 1:      lda sumeg
-        adc \egtable,y
+        adc EG,y
         sta sumeg
         bcc 2f
         inc sumeg+1
 2:
         .endm
+        .macro minus
+        tay
+        sec
+        lda summg
+        sbc MG,y
+        sta summg
+        bcs 1f
+        dec summg+1
+        sec
+1:      lda sumeg
+        sbc EG,y
+        sta sumeg
+        bcs 2f
+        dec sumeg+1
+2:
+        .endm
 
 ; Own pawns on the three squares a step ahead of the king and the three after
 ; those, which on the king's file count 5.
-        .macro shelter colour, king, forward
+        .macro shelter colour, king, forward, count
         ldx \king
         lda #SHELTER
         clc
@@ -163,7 +243,7 @@ pawn:
         adc SHELTER_AHEAD_\colour,y
         ldy mos16(board+2*\forward+1),x
         adc SHELTER_BESIDE_\colour,y
-        adjust MG_\colour, EG_\colour
+        \count
         .endm
 
 ; Adds to A the squares of a line that are empty, and the one after them if it
@@ -197,7 +277,7 @@ far_\name:
 ; One side. first sets Y, from A = 0, and next moves it to the next slot: up or down,
 ; whichever finds the pieces before the pawns with the slots of the first position.
 ; The king is never reached.
-        .macro side_pieces colour, code, own, enemy, first, next, squares, codes
+        .macro side_pieces colour, code, own, enemy, first, next, squares, codes, count, uncount, ahead
         lda #0
         sta bishops
         \first
@@ -252,9 +332,20 @@ rook_\colour:
         line \colour, east, 1
         line \colour, north, 16
 count_\colour:
-        adjust MG_\colour, EG_\colour
+        \count
 found_\colour:
-        ldy slot
+        lda #(\code^8)+PAWN     ; does a pawn attack it? HITS holds what that costs
+        cmp mos16(board+\ahead-1),x
+        beq 1f
+        cmp mos16(board+\ahead+1),x
+        bne 3f
+1:      ldy slot
+        lda \codes,y
+        cmp #\code+ROOK
+        lda #HITS
+        adc #0
+        \uncount
+3:      ldy slot
         dec left
         beq 1f
         jmp skip_\colour
@@ -269,6 +360,60 @@ found_\colour:
         far north_west, 15
         far north, 16
         far north_east, 17
+
+; What the runners of a side bring. X, Y and A are free, distance and sign too.
+        .macro runner_side bits, pawns, own, enemy, op, carry, row
+        lda \bits
+        beq 9f
+        ldx #9
+1:      dex
+        asl \bits
+        bcc 1b
+        ldy \pawns,x
+        txa
+        adc \row,y              ; the square ahead; the carry is set
+        sta distance
+        sec
+        sbc \own
+        tay
+        lda DISTANCE,y
+        asl a
+        asl a
+        asl a
+        sta sign
+        lda distance
+        sec
+        sbc \enemy
+        tay
+        lda DISTANCE,y
+        ora sign
+        tay
+        \carry
+        lda summg
+        \op RUNNER,y
+        sta summg
+        lda summg+1
+        \op RUNNER+64,y
+        sta summg+1
+        \carry
+        lda sumeg
+        \op RUNNER+128,y
+        sta sumeg
+        lda sumeg+1
+        \op RUNNER+192,y
+        sta sumeg+1
+        lda \bits
+        bne 1b
+9:
+        .endm
+
+run:    lda cache+7*ENTRIES,x
+        sta part
+        lda cache+8*ENTRIES,x
+        sta part+1
+        runner_side part, pawns, squares, squares+16, adc, clc, ROW_WHITE
+        runner_side part+1, pawns+10, squares+16, squares, sbc, sec, ROW_BLACK
+        jmp no_runners
 
 eval:   lda key
         and #ENTRIES-1
@@ -298,7 +443,26 @@ hit:    clc
         adc cache+6*ENTRIES,x
         sta sumeg+1
 
-        shelter WHITE, squares, 16
+        lda cache+7*ENTRIES,x
+        ora cache+8*ENTRIES,x
+        beq no_runners
+        jmp run
+no_runners:
+        ldx side                ; what the move is worth, with a constant in the start's sums
+        clc
+        lda summg
+        adc MOVE_MG,x
+        sta summg
+        bcc 1f
+        inc summg+1
+        clc
+1:      lda sumeg
+        adc MOVE_EG,x
+        sta sumeg
+        bcc 1f
+        inc sumeg+1
+1:
+        shelter WHITE, squares, 16, plus
         lda pieces
         and #15
         sta phase
@@ -306,10 +470,10 @@ hit:    clc
         bne 1f
         jmp white_done
 1:
-        side_pieces WHITE, 0, pawns, pawns+10, "ldy #16", dey, squares, codes
+        side_pieces WHITE, 0, pawns, pawns+10, "ldy #16", dey, squares, codes, plus, minus, 16
 white_done:
 
-        shelter BLACK, squares+16, -16
+        shelter BLACK, squares+16, -16, minus
         lda pieces
         lsr a
         lsr a
@@ -321,7 +485,7 @@ white_done:
         clc
         adc phase
         sta phase
-        side_pieces BLACK, 8, pawns+10, pawns, tay, iny, squares+16, codes+16
+        side_pieces BLACK, 8, pawns+10, pawns, tay, iny, squares+16, codes+16, minus, plus, -16
 black_done:
 
 ; Endgame sum plus distance * phase / 16, rounded towards the endgame sum:
@@ -456,8 +620,8 @@ limit:  txa
 
 ; One file of one side. Y is its pawns, plus 64 if they are isolated and 128 if the
 ; first is passed. STOPS has the enemy pawns, in ranks of their own side, that stop
-; it.
-        .macro file own, enemy, op, carry
+; it. runners gets a bit for a passed pawn from the fourth rank on.
+        .macro file own, enemy, op, carry, runners
         ldy \own,x
         beq 3f
         lda \enemy-1,x
@@ -465,7 +629,12 @@ limit:  txa
         ora \enemy+1,x
         and STOPS,y
         bne 1f
-        tya
+        cpy #4
+        bcc 4f
+        lda FILE_BIT,x
+        ora \runners
+        sta \runners
+4:      tya
         ora #128
         tay
 1:      lda \own-1,x
@@ -497,10 +666,12 @@ miss:   stx entry
         sta part+1
         sta distance            ; endgame
         sta distance+1
+        sta phase               ; runners, White's and Black's
+        sta slot
         ldx #8
 next_file:
-        file pawns, pawns+10, adc, clc
-        file pawns+10, pawns, sbc, sec
+        file pawns, pawns+10, adc, clc, phase
+        file pawns+10, pawns, sbc, sec, slot
         dex
         beq 1f
         jmp next_file
@@ -518,6 +689,10 @@ next_file:
         sta cache+5*ENTRIES,x
         lda distance+1
         sta cache+6*ENTRIES,x
+        lda phase
+        sta cache+7*ENTRIES,x
+        lda slot
+        sta cache+8*ENTRIES,x
         jmp hit
 
         .section .rodata
@@ -544,8 +719,9 @@ REMOVE: vectors minus, plus
 
         .section .work,"aw",@nobits
         .p2align 6
-cache:  .space 7*ENTRIES             ; lock, middlegame, endgame
+cache:  .space 9*ENTRIES             ; lock, middlegame, endgame, runners
 pawns:  .space 20
+flip:   .space 15
 
         .section .position,"aw",@nobits
         .p2align 8

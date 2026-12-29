@@ -191,11 +191,11 @@ def test_the_kernel_does_what_the_model_does(kernels, tmp_path, entries):
     assert f"{len(text.splitlines())} positions" in result.stdout
 
 
-@pytest.mark.parametrize("wrong, offset", [("state", 0x34), ("score", 0x1202)])
+@pytest.mark.parametrize("wrong, offset", [("state", 0x34), ("score", 0x1402)])
 def test_a_wrong_kernel_is_noticed(kernels, tmp_path, wrong, offset):
-    """One entry off by one, of a pawn on e4 and of a knight with two moves. The tables are 2 KB after the code."""
+    """One entry off by one, of a pawn on e4 and of a knight with two moves. The tables are 4 KB after the code."""
     program = bytearray((kernels / "kernel-64.bin").read_bytes())
-    program[0x800 + offset] ^= 1
+    program[0x1000 + offset] ^= 1
     (tmp_path / "kernel.bin").write_bytes(program)
     (tmp_path / "kernel.sym").write_text((kernels / "kernel-64.sym").read_text())
     (tmp_path / "positions").write_text("startpos\n")

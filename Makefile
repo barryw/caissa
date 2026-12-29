@@ -361,7 +361,7 @@ $(KERNEL)/kernel-%.elf: tools/sim/classic.s $(KERNEL)/timing-%
 	@mkdir -p $(@D)/$*
 	$(KERNEL)/timing-$* tables > $(@D)/$*/tables.inc
 	$(MOS)/llvm-mc -triple=mos -mcpu=mos6502 -filetype=obj --defsym=ENTRIES=$* -I$(@D)/$* $< -o $(@D)/$*/kernel.o
-	$(MOS)/ld.lld --image-base=0 -e 0 --section-start=.text=0x0800 --section-start=.rodata=0x1000 \
+	$(MOS)/ld.lld --image-base=0 -e 0 --section-start=.text=0x0800 --section-start=.rodata=0x1800 \
 	    --section-start=.work=0x6000 --section-start=.shared=0x7000 --section-start=.position=0x8000 $(@D)/$*/kernel.o -o $@
 $(KERNEL)/kernel-%.bin: $(KERNEL)/kernel-%.elf
 	$(MOS)/llvm-nm -g $< > $(KERNEL)/kernel-$*.sym

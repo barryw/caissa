@@ -4,6 +4,9 @@
  * Make and unmake maintain the piece-square sums and the pawn key. eval() adds
  * the pawn terms, cached by that key, and one pass over the piece lists.
  *
+ * The piece-square sets depend on the wings of the two kings. When a king goes
+ * from one wing to the other, the sums are made anew.
+ *
  * Ranges: for any material pos_from_fen accepts, the greatest total one side can
  * reach less the least the other can is under 16384, in the middlegame and in
  * the endgame sum. test_eval works that out from the weights (test_bounds). So
@@ -21,7 +24,7 @@ typedef struct { int16_t mg, eg; } Sum;
 
 /* ---- pawn cache ---- */
 
-/* 64 entries of 9 bytes. Bits 0 to 5 of the pawn key choose the entry, bits 8 to
+/* 32 entries of 11 bytes. Bits 0 to 4 of the pawn key choose the entry, bits 8 to
  * 31 are stored to verify it.
  *
  * False matches: for an entry left by other pawns the chance is 1 in 2^24 per
@@ -36,11 +39,12 @@ static struct {
     uint8_t lock[3][CACHE_ENTRIES];
     int16_t mg[CACHE_ENTRIES], eg[CACHE_ENTRIES];
     uint8_t files[2][CACHE_ENTRIES];    /* by side: bit f set with a pawn on file f */
+    uint8_t runners[2][CACHE_ENTRIES];  /* and with a passed pawn on its fourth rank or further */
 } cache;
 
 _Static_assert(sizeof(EvalState) <= 16, "the state is small");
 _Static_assert(sizeof WEIGHT == EVAL_FEATURES * 4, "one weight pair per feature");
-_Static_assert(sizeof cache == 9 * CACHE_ENTRIES, "the pawn cache has no padding");
+_Static_assert(sizeof cache == 11 * CACHE_ENTRIES, "the pawn cache has no padding");
 _Static_assert(sizeof WEIGHT + sizeof cache <= 8192, "evaluation data has 8 KB");
 
 uint32_t eval_pawn_misses;
@@ -63,15 +67,16 @@ static void add(Sum *sum, uint8_t side, uint16_t feature)
     if (trace) trace[feature] += side == WHITE ? 1 : -1;
 }
 
-/* The 6502 can index one table per piece with the 0x88 square instead. */
-static uint16_t square_feature(uint8_t piece, uint8_t sq)
+/* turn as in EvalState. The 6502 can index one table per piece with the turned
+ * square instead, whose bit 3 is free for the two kinds of wings. */
+static uint16_t square_feature(uint8_t piece, uint8_t sq, uint8_t turn)
 {
-    if (PIECE_SIDE(piece) == BLACK) sq ^= 0x70;
+    sq ^= turn;
     return F_SQUARE + ((PIECE_TYPE(piece) - 1) << 6) + ((sq & 0x70) >> 1) + (sq & 7);
 }
 
-/* Isolated, doubled and passed pawns, and which files hold pawns. */
-static void add_pawns(const Position *p, Sum *sum, uint8_t files[2])
+/* Isolated, doubled and passed pawns, and which files hold pawns and runners. */
+static void add_pawns(const Position *p, Sum *sum, uint8_t files[2], uint8_t runners[2])
 {
     /* By side and file, with an empty file at either edge. Ranks run from 0 at
      * the side's own end; an empty file has its rear at 7, where it stops nobody. */
@@ -80,7 +85,7 @@ static void add_pawns(const Position *p, Sum *sum, uint8_t files[2])
     memset(count, 0, sizeof count);
     memset(front, 0, sizeof front);
     memset(rear, 7, sizeof rear);
-    files[WHITE] = files[BLACK] = 0;
+    files[WHITE] = files[BLACK] = runners[WHITE] = runners[BLACK] = 0;
     for (uint8_t side = 0; side < 2; side++)
         for (uint8_t i = 1; i < 16; i++) {
             uint8_t sq = p->list_sq[side][i], file, rank;
@@ -105,13 +110,15 @@ static void add_pawns(const Position *p, Sum *sum, uint8_t files[2])
             /* An enemy rear pawn on its rank m is on our rank 7 - m; it stops
              * the pawn when that is further on. */
             stop = 7 - rank;
-            if (enemy[f - 1] >= stop && enemy[f] >= stop && enemy[f + 1] >= stop)
+            if (enemy[f - 1] >= stop && enemy[f] >= stop && enemy[f + 1] >= stop) {
                 add(sum, side, F_PASSED + rank - 1);
+                if (rank >= 3) runners[side] |= 1 << (f - 1);
+            }
         }
     }
 }
 
-static void add_cached_pawns(const Position *p, Sum *sum, uint8_t files[2])
+static void add_cached_pawns(const Position *p, Sum *sum, uint8_t files[2], uint8_t runners[2])
 {
     uint32_t key = p->eval.pawn_key;
     uint8_t i = key & (CACHE_ENTRIES - 1), lock[3];
@@ -123,17 +130,21 @@ static void add_cached_pawns(const Position *p, Sum *sum, uint8_t files[2])
         || cache.lock[2][i] != lock[2]) {
         Sum pawns = { 0, 0 };
         eval_pawn_misses++;
-        add_pawns(p, &pawns, files);
+        add_pawns(p, &pawns, files, runners);
         for (uint8_t b = 0; b < 3; b++) cache.lock[b][i] = lock[b];
         cache.mg[i] = pawns.mg;
         cache.eg[i] = pawns.eg;
         cache.files[WHITE][i] = files[WHITE];
         cache.files[BLACK][i] = files[BLACK];
+        cache.runners[WHITE][i] = runners[WHITE];
+        cache.runners[BLACK][i] = runners[BLACK];
     }
     sum->mg += cache.mg[i];
     sum->eg += cache.eg[i];
     files[WHITE] = cache.files[WHITE][i];
     files[BLACK] = cache.files[BLACK][i];
+    runners[WHITE] = cache.runners[WHITE][i];
+    runners[BLACK] = cache.runners[BLACK][i];
 }
 
 /* Squares the piece attacks that hold none of its own side. */
@@ -163,6 +174,43 @@ static void add_shelter(const Position *p, Sum *sum, uint8_t side)
         if (!OFF_BOARD(s - 1) && p->board[s - 1] == pawn) add(sum, side, F_SHELTER + 1);
         if (!OFF_BOARD(s + 1) && p->board[s + 1] == pawn) add(sum, side, F_SHELTER + 1);
     }
+}
+
+/* How many moves a king needs from one square to the other. */
+static uint8_t distance(uint8_t a, uint8_t b)
+{
+    int8_t files = (a & 7) - (b & 7), ranks = (a >> 4) - (b >> 4);
+
+    if (files < 0) files = -files;
+    if (ranks < 0) ranks = -ranks;
+    return files > ranks ? files : ranks;
+}
+
+/* An entry of the cache may be that of other pawns with the same lock, so there may be none on the file: the search
+ * ends on the third rank then, as in the 6502's table. */
+static void add_runners(const Position *p, Sum *sum, const uint8_t runners[2])
+{
+    for (uint8_t side = 0; side < 2; side++)
+        for (uint8_t f = 0; f < 8; f++) {
+            uint8_t pawn = PAWN | side << 3, back = side == WHITE ? 0xF0 : 0x10;
+            uint8_t before = (side == WHITE ? 0x70 : 0x00) + f;     /* the square ahead of the foremost */
+            uint8_t last = (side == WHITE ? 0x20 : 0x50) + f;
+
+            if (!(runners[side] >> f & 1)) continue;
+            while (before != last && p->board[(uint8_t)(before + back)] != pawn) before += back;
+            for (uint8_t whose = 0; whose < 2; whose++)
+                for (uint8_t n = distance(p->list_sq[side ^ whose][0], before); n; n--)
+                    add(sum, side, F_PASSED_KINGS + whose);
+        }
+}
+
+/* A pawn attacks from the squares beside the one ahead, as its enemy sees it. */
+static bool pawn_hits(const Position *p, uint8_t side, uint8_t sq)
+{
+    uint8_t pawn = PAWN | (side ^ 1) << 3, ahead = sq + (side == WHITE ? 0x10 : 0xF0);
+
+    return (!OFF_BOARD(ahead - 1) && p->board[(uint8_t)(ahead - 1)] == pawn)
+        || (!OFF_BOARD(ahead + 1) && p->board[(uint8_t)(ahead + 1)] == pawn);
 }
 
 /* Everything that is neither incremental nor cached. Returns the phase. */
@@ -197,6 +245,7 @@ static uint8_t add_pieces(const Position *p, Sum *sum, const uint8_t files[2])
             default:    /* QUEEN */
                 phase++;
             }
+            if (pawn_hits(p, side, sq)) add(sum, side, F_PAWN_HITS + (type >= ROOK));
             phase++;
         }
         if (bishops >= 2) add(sum, side, F_BISHOP_PAIR);
@@ -227,25 +276,40 @@ static int16_t taper(const Sum *sum, uint8_t phase)
 
 void eval_piece(Position *p, uint8_t piece, uint8_t sq, int8_t sign)
 {
-    const int16_t *w = WEIGHT[square_feature(piece, sq)];
+    uint8_t turn = p->eval.turn[PIECE_SIDE(piece)];
+    uint16_t feature = square_feature(piece, sq, turn);
+    int16_t mg = WEIGHT[feature][0], eg = WEIGHT[feature][1];
 
+    if (turn & 8) {
+        mg += WEIGHT[F_WINGS + feature][0];
+        eg += WEIGHT[F_WINGS + feature][1];
+    }
     if ((sign < 0) != (PIECE_SIDE(piece) == BLACK)) {
-        p->eval.mg -= w[0];
-        p->eval.eg -= w[1];
+        p->eval.mg -= mg;
+        p->eval.eg -= eg;
     } else {
-        p->eval.mg += w[0];
-        p->eval.eg += w[1];
+        p->eval.mg += mg;
+        p->eval.eg += eg;
     }
     if (PIECE_TYPE(piece) == PAWN) p->eval.pawn_key ^= HASH_PIECE[PAWN - 1][sq | (piece & 8)];
 }
 
 void eval_reset(Position *p)
 {
+    uint8_t white = p->list_sq[WHITE][0], black = p->list_sq[BLACK][0], apart = (white ^ black) & 4 ? 8 : 0;
+
     memset(&p->eval, 0, sizeof p->eval);
+    p->eval.turn[WHITE] = apart | (white & 4 ? 0 : 7);
+    p->eval.turn[BLACK] = apart | (black & 4 ? 0 : 7) | 0x70;
     for (uint8_t side = 0; side < 2; side++)
         for (uint8_t i = 0; i < 16; i++)
             if (p->list_sq[side][i] != NONE)
                 eval_piece(p, p->list_piece[side][i], p->list_sq[side][i], 1);
+}
+
+void eval_king_moved(Position *p, uint8_t from, uint8_t to)
+{
+    if ((from ^ to) & 4) eval_reset(p);
 }
 
 /* Nothing here depends on where a search begins. */
@@ -254,10 +318,12 @@ void eval_root(Position *p) { eval_reset(p); }
 int16_t eval(const Position *p)
 {
     Sum sum = { p->eval.mg, p->eval.eg };
-    uint8_t files[2], phase;
+    uint8_t files[2], runners[2], phase;
     int16_t score;
 
-    add_cached_pawns(p, &sum, files);
+    add_cached_pawns(p, &sum, files, runners);
+    add_runners(p, &sum, runners);
+    add(&sum, p->side, F_TEMPO);
     phase = add_pieces(p, &sum, files);
     score = taper(&sum, phase);
     if (p->side == BLACK) score = -score;
@@ -272,21 +338,27 @@ const FeatureGroup eval_groups[] = {
     { "passed", 6 }, { "isolated", 1 }, { "doubled", 1 }, { "bishop_pair", 1 },
     { "rook_open", 1 }, { "rook_half_open", 1 }, { "shelter", 2 },
     { "knight_mobility", 9 }, { "bishop_mobility", 14 }, { "rook_mobility", 15 },
+    { "pawn_hits", 2 }, { "tempo", 1 }, { "wings", 6 * 64 }, { "passed_kings", 2 },
     { NULL, 0 }
 };
 
 uint8_t eval_features(const Position *p, int8_t count[EVAL_FEATURES])
 {
     Sum unused = { 0, 0 };
-    uint8_t files[2], phase;
+    uint8_t files[2], runners[2], phase;
 
     memset(count, 0, EVAL_FEATURES);
     trace = count;
     for (uint8_t side = 0; side < 2; side++)
         for (uint8_t i = 0; i < 16; i++)
-            if (p->list_sq[side][i] != NONE)
-                add(&unused, side, square_feature(p->list_piece[side][i], p->list_sq[side][i]));
-    add_pawns(p, &unused, files);
+            if (p->list_sq[side][i] != NONE) {
+                uint16_t feature = square_feature(p->list_piece[side][i], p->list_sq[side][i], p->eval.turn[side]);
+                add(&unused, side, feature);
+                if (p->eval.turn[side] & 8) add(&unused, side, F_WINGS + feature);
+            }
+    add_pawns(p, &unused, files, runners);
+    add_runners(p, &unused, runners);
+    add(&unused, p->side, F_TEMPO);
     phase = add_pieces(p, &unused, files);
     trace = NULL;
     return phase;
