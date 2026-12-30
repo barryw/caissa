@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="105" height="22" role="img" aria-label="MADE I3 / E4">
+<title>MADE I3 / E4</title>
+<path fill="#352879" d="M0 0h50v22H0z"/>
+<path fill="#6c5eb5" d="M50 0h55v22h-55z"/>
+<g font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="11" text-anchor="middle">
+<text x="25" y="15" fill="#ffffff" textLength="36">MADE</text>
+<text x="77.5" y="15" fill="#ffffff" textLength="41">I3 / E4</text>
+</g>
+</svg>
