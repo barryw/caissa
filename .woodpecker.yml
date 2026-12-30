@@ -17,8 +17,9 @@ variables:
   # step, so each that runs these tests installs them. KickAssembler is no package, and VICE's petcat and c1541 are not in main.
   - &assemblers apt-get -qq update && apt-get -qq install -y --no-install-recommends acme cc65 >/dev/null
 
-# coverage works in a copy of the tree, so it runs beside the other tests; core-test-classic would build in the same
-# places as test-fast and waits for it. The title is not in the graph, for a push has none.
+# The three steps with tests run beside each other: coverage and core-test-classic work in copies of the tree, test-fast in
+# the tree. What only one of them would wait for holds up all the steps after it, so they all wait for build alone. The
+# title is not in the graph, for a push has none.
 steps:
   # The title becomes the commit on main, and from these cog.toml makes the next version.
   - name: title
@@ -71,11 +72,13 @@ steps:
 
   # The engine with Classic, which coverage leaves out, for it does not count it.
   - name: core-test-classic
-    depends_on: [test-fast]
+    depends_on: [build]
     image: *image
     commands:
       - *assemblers
-      - timeout -k 30 1500 make core-test-classic PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+      - git config --global --add safe.directory "$CI_WORKSPACE"
+      - mkdir -p build/apart && git archive HEAD | tar -x -C build/apart
+      - timeout -k 30 1800 make -C build/apart core-test-classic PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
   # `make test` with programs that count. A test that fails ends it; so does a figure below the floor of tests/coverage.json.
   - name: coverage
@@ -86,7 +89,7 @@ steps:
       - timeout -k 30 2700 make -j4 coverage PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
   - name: lint
-    depends_on: [sim6502, core-test-classic, coverage]
+    depends_on: [sim6502, test-fast, core-test-classic, coverage]
     image: *image
     commands:
       - git config --global --add safe.directory "$CI_WORKSPACE"
