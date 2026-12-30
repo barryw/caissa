@@ -590,22 +590,12 @@ play_guess:
 1:      jsr exchange
         sec
         rts
-2:      ldx #2                          ; what the host has there stays
-3:      lda FROM,x
-        sta guess,x
-        dex
-        bpl 3b
-        lda mv_from
+2:      ldx mv_from                     ; not by way of FROM, where the host may write at any moment
+        stx guess
         ldy mv_code
-        jsr unpack
-        ldx #2
-3:      lda FROM,x
-        ldy guess,x
-        sta guess,x
-        tya
-        sta FROM,x
-        dex
-        bpl 3b
+        jsr unpack_to
+        sta guess+1
+        stx guess+2
         lda castle
         sta before_castle
         lda ep
@@ -735,22 +725,35 @@ unpack_best:
         lda BEST
         ldy BEST+1
 unpack: sta FROM
-        tya
-        and #0x77
+        tax
+        jsr unpack_to
         sta TO
-        jsr promotes
+        stx PROMOTION
+        rts
+
+; In: X = the square that a move leaves, Y = its second byte. Out: A, X = as TO and PROMOTION. Keeps Y.
+unpack_to:
+        lda board,x
+        and #7
+        cmp #PAWN
+        bne 2f
+        tya
+        and #0x70
         beq 1f
-        ldx #0
-        beq 3f                          ; always
+        eor #0x70
+        bne 2f
 1:      tya
         and #0x88
         ldx #4
-2:      dex
+1:      dex
         cmp PROMOTIONS,x
-        bne 2b
+        bne 1b
         inx
         inx
-3:      stx PROMOTION
+        bne 3f                          ; always
+2:      ldx #0
+3:      tya
+        and #0x77
         rts
 
 ; Writes PIECE, TAKEN, TAKEN_AT, ROOK_FROM and ROOK_TO for the move from FROM to TO in the position. Changes A, X, Y.

@@ -284,6 +284,20 @@ def test_the_move_comes_by_an_interrupt_at_any_moment(image):
     assert told == {DONE, NO_ANSWER, NOT_THINKING}
 
 
+def test_a_move_that_comes_too_early_is_not_taken_for_the_guess(image):
+    """The host may write its move while the engine still plays its guess: at every moment of that."""
+    with Thinker(image) as ui:
+        ui.set_up()
+        ui.play("e2e4")
+        ui.expects(chess.Move.from_uci("e7e5"))
+        early = 0
+        for cycle in range(100, 40000, 50):
+            told = []
+            ui.in_vain(("c", cycle, lambda: told.append(ui.comes(chess.Move.from_uci("e7e6")))), nodes=1)
+            early += told == [NOT_THINKING]
+        assert early > 100
+
+
 def test_it_is_ended(image):
     with Thinker(image) as ui:
         right = chess.Move.from_uci("e7e5")
