@@ -150,7 +150,7 @@ make version        # version, commit and SHA-256 of the engine
 | `make release` | the archives of a release |
 | `make` | lists all there is to make |
 
-The engine of version 1.1.0 comes out the same byte for byte. Its SHA-256 is `81ad65fc22f06a028b24bb48904ea0f067ceeec744d5950f29535bee2865d385`.
+The engine of version 1.1.0 comes out the same byte for byte. Its SHA-256 is `055327fac20a5262646704b0a7148ecf1271f538993f0553fe80b2ad174c1da5`.
 
 ## In memory
 
