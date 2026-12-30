@@ -268,10 +268,13 @@ def other_tables(image, tmp_path_factory):
         return f"shadow-tt{size}", where / "core"
     with ThreadPoolExecutor() as pool:
         none, small = pool.submit(build, 0), pool.submit(build, 2, *elsewhere)
-        return {0: none.result(), 2: small.result(), 4: ("shadow", image)}
+        built = {0: none, 2: small}
+        if CLASSIC:                             # with the network there is no room for its code
+            built[12] = pool.submit(build, 12, "ROMS=0", "TT=0xC000")
+        return {4: ("shadow", image)} | {size: made.result() for size, made in built.items()}
 
 
-@pytest.mark.parametrize("size", [0, 2, 4])
+@pytest.mark.parametrize("size", [0, 2, 4, *[12] * CLASSIC])
 def test_the_table_is_the_models_after_every_store(other_tables, size):
     """Random stores to few places, mates of both signs among them, and every look between."""
     program, image = other_tables[size]
@@ -379,7 +382,7 @@ FAULTS = [
 ]
 
 
-def with_faults(image, where, positions, nodes, file, changes, *arguments):
+def with_faults(image, where, positions, nodes, file, changes, *arguments, program="shadow", variables=()):
     """What shadow says of the core with each of these changes, old and new text once or more, to a file. It searches
     the positions, or without them plays as many games as nodes says, or does what arguments say."""
     (where / "positions").write_text("\n".join(positions or ()) + "\n")
@@ -399,9 +402,9 @@ def with_faults(image, where, positions, nodes, file, changes, *arguments):
         assert "CODE_LIMIT = 14336;" in link
         link = link.replace("CODE_LIMIT = 14336;", "CODE_LIMIT = 15360;")
         (source / "link.ld").write_text(re.sub(r'ASSERT\(.*"\w+ crosses a page: slower, move it"\)', "", link))
-        made = make("image", f"ASM={source}", f"IMAGE={built}", "WORK=0x8400", "TT=0xC000")
+        made = make("image", f"ASM={source}", f"IMAGE={built}", "WORK=0x8400", "TT=0xC000", *variables)
         assert made.returncode == 0, made.stdout + made.stderr
-        return shadow(built / "core", *(arguments or (where / "positions" if positions else "games", nodes)))
+        return shadow(built / "core", *(arguments or (where / "positions" if positions else "games", nodes)), program=program)
     with ThreadPoolExecutor(8) as pool:
         return list(pool.map(run, range(len(changes))))
 
@@ -468,7 +471,7 @@ STATE_FAULTS = [
     ("position.s", "        lda #0x80\n        sta seen\n1:\n", "1:\n", "does not have the position"),     # en passant
     ("position.s", "        bpl update_now                  ; promotion, castling, en passant\n", "",
      "unmake is wrong|make is wrong|update_late is wrong"),
-    ("position.s", "        cmp table_second,y\n        beq quiet_waits\n", "", "does not have the position"),
+    ("position.s", "        look_alike quiet_waits\n", "        cmp table_first,y\n        beq quiet_waits\n", "does not have the position"),
     ("position.s", "        beq 2f\n        cmp table_second,y\n        bne 3f\n",
      "        beq 2f\n        bne 3f\n", "does not have the position"),
 ]
@@ -677,6 +680,25 @@ def test_a_wrong_table_or_limit_is_noticed(image, tmp_path):
                     (fault, result.stderr)
 
 
+# With 12 KB, in the file of its own.
+LARGE_FAULTS = [
+    ("        beq find_back_1                 ; empty\n", "", "found, but"),
+    ("        beq 1f\n        inc table_ptr+1\n", "", "of entry+"),                  # its own place is always the first
+    ("        bcs 3f\n", "        beq 1f\n        bcs 3f\n1:\n", "of entry+"),       # of equals the last
+    ("        sei\n", "", "interrupts are on"),
+    ("        lda #0x34\n", "        lda #0x36\n", "the I/O or the KERNAL is there"),
+    ("        adc #0x10\n", "", "it left "),                                         # into the hole
+]
+
+
+@pytest.mark.skipif(not CLASSIC, reason="with the network there is no room for it")
+def test_a_wrong_large_table_is_noticed(image, other_tables, tmp_path):
+    results = with_faults(image, tmp_path, None, 0, "table_12k.inc", [fault[:2] for fault in LARGE_FAULTS], "table", 5000,
+                          program="shadow-tt12", variables=("TT_KB=12", "ROMS=0"))
+    for (*fault, what), result in zip(LARGE_FAULTS, results):
+        assert result.returncode == 1 and what in result.stderr, (fault, result.stderr)
+
+
 def builds(where, image, cases):
     """What make says to each of these, side by side. The tables are the same for all."""
     def build(i):
@@ -698,7 +720,9 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         ("WORK=0x9800", "working memory touches $A000-$BFFF or $D000-$FFFF"),
         ("WORK=0xD000", "working memory touches $A000-$BFFF or $D000-$FFFF"),
         ("TT=0xC800", "transposition table touches $A000-$BFFF or $D000-$FFFF"),
-        ("TT_KB=3", "TT_KB must be 0, 2 or 4"),
+        ("TT_KB=3", "TT_KB must be 0, 2, 4 or 12"),
+        ("TT_KB=12 ROMS=0", "a table of 12 KB needs TT=0xC000, ROMS=0 and EVAL=classic"),
+        ("TT_KB=12 TT=0xC000", "a table of 12 KB needs TT=0xC000, ROMS=0 and EVAL=classic"),
         ("WORK=0x8080", "BASE, WORK and TT must begin a page"),
         ("ZP=0xC1", "zero page ends after $FF"),
         ("ZP=0xB0", "zero page ends after $FF" if CLASSIC else "would read from $D000 on"),

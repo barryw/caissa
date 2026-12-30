@@ -589,6 +589,7 @@ static void test_table_size(void)
     uint8_t lock[3];
     bool found;
 
+    if (TT_ENTRIES == 1536) return;         /* test_three_places */
     for (size_t i = 0; i < sizeof HASHES / sizeof *HASHES; i++) {
         uint32_t hash = HASHES[i];
         search_clear();
@@ -624,7 +625,7 @@ static void test_replacement(void)
 {
     const uint32_t here = 0x12345678, other = here ^ 0x10000000, third = here ^ 0x20000001;
 
-    if (!TT_ENTRIES) return;
+    if (!TT_ENTRIES || TT_ENTRIES == 1536) return;
     search_clear();
     table_store(here, 0, 3, BOUND_EXACT, 0, 1);
     table_store(here, 0, 2, BOUND_EXACT, 0, 2);
@@ -644,6 +645,42 @@ static void test_replacement(void)
     CHECK(stored(here) == 0 && stored(other) == 6 && stored(third) == 7);
     table_store(here, 0, MAX_PLY, BOUND_LOWER, 0, 8);       /* more depth than an entry holds */
     CHECK(stored(here) == 8);
+    search_clear();
+}
+
+/* With 1,536 entries the lowest 9 bits of a hash choose a set of three, in which a position may be at any of the places.
+ * The least worth gives way, and of equals the one that bit 9 names, else the first. */
+static void test_three_places(void)
+{
+    const uint32_t set = 0x12345478, a = set, b = set ^ 0x10000000, c = set ^ 0x20000000, d = set ^ 0x30000000;
+
+    if (TT_ENTRIES != 1536) return;
+    search_clear();
+    for (int bit = 0; bit < 9; bit++) table_store(set ^ 1u << bit, 0, 9, BOUND_EXACT, 0, 9);    /* other sets */
+    table_store(a, 0, 3, BOUND_EXACT, 0, 1);
+    table_store(b, 0, 2, BOUND_EXACT, 0, 2);
+    table_store(c, 0, 4, BOUND_EXACT, 0, 3);
+    CHECK(stored(a) == 1 && stored(b) == 2 && stored(c) == 3);
+    for (int bit = 0; bit < 9; bit++) CHECK(stored(set ^ 1u << bit) == 9);
+    for (int bit = 9; bit < 32; bit++) CHECK(!stored(a ^ 1u << bit) || (a ^ 1u << bit) == b || (a ^ 1u << bit) == c);
+    table_store(d, 0, 0, BOUND_EXACT, 0, 4);                /* quiescence takes nothing deeper of this search */
+    CHECK(stored(a) == 1 && stored(b) == 2 && stored(c) == 3 && !stored(d));
+    table_store(d, 0, 1, BOUND_EXACT, 0, 4);
+    CHECK(stored(a) == 1 && !stored(b) && stored(c) == 3 && stored(d) == 4);
+    table_store(c, 0, 3, BOUND_EXACT, 0, 5);                /* the same position with less depth */
+    CHECK(stored(c) == 3);
+    search_bit ^= THIS_SEARCH;
+    table_store(c, 0, 0, BOUND_EXACT, 0, 6);
+    CHECK(stored(a) == 1 && stored(c) == 6 && stored(d) == 4);
+
+    for (int own = 0; own < 2; own++) {                     /* all worth the same */
+        const uint32_t next = d ^ (uint32_t)own << 9;
+        search_clear();
+        for (int i = 0; i < 3; i++) table_store(set ^ (uint32_t)i << 28, 0, 5, BOUND_EXACT, 0, i + 1);
+        table_store(next, 0, 5, BOUND_EXACT, 0, 4);
+        for (int i = 0; i < 3; i++) CHECK(stored(set ^ (uint32_t)i << 28) == (i == own ? 0 : i + 1));
+        CHECK(stored(next) == 4);
+    }
     search_clear();
 }
 
@@ -1475,6 +1512,7 @@ int main(void)
     }
     test_table_size();
     test_replacement();
+    test_three_places();
     test_options();
     test_move_bounds();
     test_uneven();

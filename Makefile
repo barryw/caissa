@@ -68,9 +68,10 @@ CLASSIC := $(if $(filter classic,$(EVAL)),1,0)
 # The engine and what runs it in the simulator go here.
 SIMS := $(if $(filter 1,$(CLASSIC)),build/classic/6502,build/6502)
 # test_search is also built with other table and move storage sizes.
-SIZES := tt0 tt256 s330
+SIZES := tt0 tt256 tt1536 s330
 SIZE_tt0 := -DTT_ENTRIES=0
 SIZE_tt256 := -DTT_ENTRIES=256
+SIZE_tt1536 := -DTT_ENTRIES=1536
 SIZE_s330 := -DSTORAGE_MOVES=330
 C_TESTS := $(B)/test_position $(B)/test_moves $(B)/test_eval \
            $(B)/test_search $(SIZES:%=$(B)/test_search-%)
@@ -79,7 +80,7 @@ MOS ?= $(HOME)/Git/llvm-mos/build/bin
 export MOS X64SC XPLUS4
 
 # The 6502 core: core.bin and core.sym in IMAGE, build/6502, with EVAL=classic build/classic/6502. BASE, WORK, TT and ZP place it (numbers as
-# 0x2000; the first three begin a page), TT_KB is 0, 2 or 4, and BOOK=1 adds the opening book, src/book.bin,
+# 0x2000; the first three begin a page), TT_KB is 0, 2 or 4 (or 12, see src/table.s), and BOOK=1 adds the opening book, src/book.bin,
 # which tools/train/make_book.py makes. Left out, WORK is the first page after the image, with the room that it has to
 # grow, and TT the first after WORK: with the book that is too high for a BASE over 0x1800. src/link.ld checks that all
 # of it lies in RAM that is free, and nothing twice; ROMS=0 is for a host that switches BASIC and KERNAL out while the core runs.
@@ -123,6 +124,7 @@ $(IMAGE)/constants.inc: $(IMAGE)/gen_tables
 
 $(IMAGE)/%.o: $(ASM)/%.s $(ASM)/layout.inc $(IMAGE)/constants.inc $(IMAGE)/variables
 	$(ASSEMBLE)
+$(IMAGE)/table.o: $(ASM)/table_12k.inc
 $(IMAGE)/book.o: $(ASM)/book.bin $(ASM)/book_classic.bin
 $(IMAGE)/tables.o: $(IMAGE)/tables.s $(IMAGE)/variables
 	$(ASSEMBLE)
@@ -293,7 +295,8 @@ TOURNAMENT := $(if $(filter 1,$(CLASSIC)),build/classic/tournament,build/tournam
 # The tests take caissa.prg, for which no VICE is needed.
 TOURNAMENT_FILE := caissa.d64
 tournament:     ## a game by hand with clocks and main lines to watch, build/tournament/caissa.d64; docs/TOURNAMENT.md
-	$(MAKE) $(TOURNAMENT)/$(TOURNAMENT_FILE) IMAGE=$(TOURNAMENT) BOOK=1 ROMS=0 BASE=0x4400 WORK=0xAC00 TT=0xBC00 TT_KB=4 ZP=0x22
+	$(MAKE) $(TOURNAMENT)/$(TOURNAMENT_FILE) IMAGE=$(TOURNAMENT) BOOK=1 ROMS=0 BASE=0x4400 WORK=0xAC00 ZP=0x22 \
+	    $(if $(filter 1,$(CLASSIC)),TT=0xC000 TT_KB=12,TT=0xBC00 TT_KB=4)
 $(TOURNAMENT)/places.h: examples/tournament/places.sh $(TOURNAMENT)/core.bin
 	sh $< $(TOURNAMENT)/core.sym > $@.tmp && mv $@.tmp $@
 $(TOURNAMENT)/alone.prg: examples/tournament/tournament.c examples/tournament/line.h $(TOURNAMENT)/places.h $(ASM)/include/caissa_core.h Makefile
@@ -301,7 +304,7 @@ $(TOURNAMENT)/alone.prg: examples/tournament/tournament.c examples/tournament/li
 	echo 'ASSERT(__heap_start <= $(BASE), "tournament.c is too long: it reaches the engine")' '__stack = 0x0800;' > $(TOURNAMENT)/fits.ld
 # For size. No function of it runs twice at a time, though the hook runs in the middle of a command.
 	$(CC64) -Oz -Wall -Wextra -mlto-zp=0 -fnonreentrant -fno-inline-functions -Wl,-mllvm,-enable-machine-outliner=always \
-	    -DCAISSA_BASE=$(BASE) -DCLASSIC=$(CLASSIC) -I$(ASM)/include -I$(TOURNAMENT) $< $(TOURNAMENT)/fits.ld -o $@
+	    -DCAISSA_BASE=$(BASE) -DCLASSIC=$(CLASSIC) -DTT_KB=$(TT_KB) -I$(ASM)/include -I$(TOURNAMENT) $< $(TOURNAMENT)/fits.ld -o $@
 $(TOURNAMENT)/caissa.prg: $(TOURNAMENT)/alone.prg $(TOURNAMENT)/core.bin
 	{ cat $<; head -c $$(($(BASE) - 0x0801 + 2 - $$(wc -c < $<))) /dev/zero; cat $(TOURNAMENT)/core.bin; } > $@.tmp && mv $@.tmp $@
 $(TOURNAMENT)/caissa.d64: $(TOURNAMENT)/caissa.prg
@@ -327,13 +330,15 @@ release:        ## the archives for a release, build/release/caissa-VERSION.tar.
 	rm -rf "$(RELEASE)/book"
 
 # shadow is for an image with TT_KB=4; its table is the model's, so the other sizes have their own.
-SHADOWS := $(SIMS)/shadow $(SIMS)/shadow-tt0 $(SIMS)/shadow-tt2
+SHADOWS := $(SIMS)/shadow $(SIMS)/shadow-tt0 $(SIMS)/shadow-tt2 $(SIMS)/shadow-tt12
 $(SIMS)/shadow-tt0: TABLE := $(SIZE_tt0)
 $(SIMS)/shadow-tt2: TABLE := $(SIZE_tt256)
+$(SIMS)/shadow-tt12: TABLE := $(SIZE_tt1536)
 # core_sim runs the finished core beside a model of the same sizes: -small with 330 moves of storage.
-CORE_SIMS := $(SIMS)/core_sim $(SIMS)/core_sim-tt0 $(SIMS)/core_sim-tt2 $(SIMS)/core_sim-small
+CORE_SIMS := $(SIMS)/core_sim $(SIMS)/core_sim-tt0 $(SIMS)/core_sim-tt2 $(SIMS)/core_sim-tt12 $(SIMS)/core_sim-small
 $(SIMS)/core_sim-tt0: TABLE := $(SIZE_tt0)
 $(SIMS)/core_sim-tt2: TABLE := $(SIZE_tt256)
+$(SIMS)/core_sim-tt12: TABLE := $(SIZE_tt1536)
 $(SIMS)/core_sim-small: TABLE := $(SIZE_s330)
 SIM := tools/sim/nmos6502.c tools/sim/cpu6502.c
 ifeq ($(CLASSIC),1)

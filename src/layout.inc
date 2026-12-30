@@ -413,18 +413,21 @@
 
 ; ---- transposition table ----
 
-; The two places of every position: see table.s.
+; The two places of every position, or with 12 KB the first of its three: see table.s.
         .set table_first, TT
-        .if TT_KB == 4
+        .if TT_KB == 12
+        .set table_second, TT+0x100
+        .set table_bounds, TT+0x600
+        .elseif TT_KB == 4
         .set table_second, TT+0x800
         .else
         .set table_second, TT+0x80
         .endif
 
 ; A place by the hash of the position after a move, which is that of ply X and one more. Out: Y.
-; Changes A, C.
+; Changes A, C; with 12 KB, C is the lowest bit of the hash, as look_alike has it.
         .macro next_place
-        .if TT_KB == 4
+        .if TT_KB >= 4
         lda now_hash+PAST+1,x
         lsr
         lda now_hash+1,x
@@ -434,6 +437,30 @@
         lsr
         .endif
         tay
+        .endm
+
+; Branches if a place of the position may have it, on through this if not. In: A = bits 16 to 23 of its hash, Y; with 12 KB
+; also C as next_place leaves it. Changes C.
+        .macro look_alike yes
+        .if TT_KB == 12
+        bcs 5f
+        .irp page, 0,0x100,0x200
+        cmp table_first+\page,y
+        beq \yes
+        .endr
+        bne 6f                          ; always
+5:
+        .irp page, 0x300,0x400,0x500
+        cmp table_first+\page,y
+        beq \yes
+        .endr
+6:
+        .else
+        cmp table_first,y
+        beq \yes
+        cmp table_second,y
+        beq \yes
+        .endif
         .endm
 
 ; The end of make and of a pass. Changes A; the carry is clear.

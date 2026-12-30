@@ -468,10 +468,15 @@ captured:
 1:      .if TT_KB
         next_place
         lda now_hash+2*PAST+1,x
+        .if TT_KB == 12
+        look_alike 2f
+        jmp 3f
+        .else
         cmp table_first,y
         beq 2f
         cmp table_second,y
         bne 3f
+        .endif
 2:      lda #WAITS_CAPTURE
         jmp wait
         .endif
@@ -1293,10 +1298,10 @@ quiet_hash:                             ; with the rows ready
         eor #HASH_BLACK_\k
         eor now_hash+PAST*\k,x
         sta now_hash+PAST*\k+1,x
-        .if \k == 1 && TT_KB == 4
+        .if \k == 1 && TT_KB >= 4
         lsr
         .endif
-        .if \k == 0 && TT_KB == 4
+        .if \k == 0 && TT_KB >= 4
         ror
         tay
         .endif
@@ -1310,10 +1315,7 @@ quiet_hash:                             ; with the rows ready
         ldx ply
 quiet_look:                             ; A = bits 16 to 23 of the hash
         .if TT_KB
-        cmp table_first,y
-        beq quiet_waits
-        cmp table_second,y
-        beq quiet_waits
+        look_alike quiet_waits
         .endif
 quiet_new:
         lda #0

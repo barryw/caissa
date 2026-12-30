@@ -66,12 +66,30 @@ static uint16_t line_look(const uint8_t *hash)
 {
     uint8_t y = hash[0] >> 1 | hash[1] << 7;
 
+#if TT_KB == 12
+    /* It goes on under the I/O and the KERNAL: see src/table_12k.inc. Nothing else may come meanwhile. */
+    uint16_t entry = PLACE_table_first + (hash[0] & 1 ? 0x300 : 0) + y, move = 0;
+
+    __asm__ volatile("sei");
+    BYTE(0x01) = 0x34;
+    for (uint8_t i = 0; i < 3; i++, entry += 0x100)
+        if (BYTE(entry + 0x600) && BYTE(entry) == hash[2] && BYTE(entry + 0xC00) == hash[3] && BYTE(entry + 0x1200) == hash[1]) {
+            uint16_t to = entry + 0x1E00;
+            if (to >= 0xE000) to += 0x1000;
+            move = BYTE(entry + 0x1800) | (uint16_t)BYTE(to) << 8;
+            break;
+        }
+    BYTE(0x01) = 0x36;
+    __asm__ volatile("cli");
+    return move;
+#else
     for (uint8_t i = 0; i < 2; i++) {
         uint16_t entry = (i ? PLACE_table_second : PLACE_table_first) + y;
         if (BYTE(entry + 0x300) && BYTE(entry) == hash[2] && BYTE(entry + 0x100) == hash[3] && BYTE(entry + 0x200) == hash[1])
             return BYTE(entry + 0x400) | (uint16_t)BYTE(entry + 0x500) << 8;
     }
     return 0;
+#endif
 }
 
 /* Up to `most` moves, 8 at most; the first is given. Changes b, which has the position before that. */

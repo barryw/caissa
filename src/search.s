@@ -1177,7 +1177,11 @@ search_clear:
 1:      sta history,x
         sta history+0x100,x
         sta history+0x200,x
-        .if TT_KB
+        .if TT_KB == 12
+        .irp page, 0,0x100,0x200,0x300,0x400,0x500
+        sta table_bounds+\page,x
+        .endr
+        .elseif TT_KB
         sta table_first+0x300,x
         .endif
         .if TT_KB == 4
