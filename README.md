@@ -7,6 +7,7 @@
   <a href="LICENSE"><img src="docs/badge-license.svg" alt="license BSD 2-Clause"></a>
   <a href="docs/TESTING.md#coverage"><img src="docs/badge-coverage.svg" alt="engine coverage 99.7%"></a>
   <a href="#in-memory"><img src="docs/badge-size.svg" alt="engine 24 KB of 6502 code and data"></a>
+  <a href="https://madespec.org/"><img src="docs/badge-made.svg" alt="MADE I3 / E4"></a>
 </p>
 
 # Caïssa
@@ -62,6 +63,8 @@ Please read the scores with this beside them:
 ## How it was built
 
 **AI wrote all of the code in this repository, and I directed the work.** The code is by Anthropic's Claude: nearly all of it by Opus 5.6, with a few commits by Sonnet 5.6. That goes for the 6502 assembly, the C model, the tools and the tests. I take no credit for writing any of it.
+
+AI disclosure ([MADE](https://madespec.org/)): `MADE: I3 / E4 (Ideation: Directed; Execution: Autonomous) [Claude Code]`
 
 The project is mine. I decided what to build, how good it had to be, which engines it had to beat and when it was done. I'd challenge anybody to tell me I have no right to call it mine.
 
