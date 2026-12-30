@@ -29,7 +29,12 @@
         .set began, depth
         .set colour, depth
         .set type, square
-        .set spare, acc_high            ; by piece: how many more a side can have, without one from a
+        .if CLASSIC
+        .set spare, pawns
+        .else
+        .set spare, acc_high
+        .endif
+                                        ; by piece: how many more a side can have, without one from a
                                         ;   pawn; at 0 and BLACK, how many pawns it has for them
         .set last, spare+7              ; and with BLACK: the last entry in the side's list
 

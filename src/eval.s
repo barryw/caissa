@@ -51,7 +51,7 @@
         .text
         .globl update_quiet, update_capture, update_deep, undo_events, leave_deep
         .globl event, pass_views, eval_reset, evaluate, evaluate_net, evaluate_ply
-        .globl evaluate_white, white_end, evaluate_black, black_end
+        .globl evaluate_white, evaluate_black
 
 ; ---- update ----
 
@@ -628,6 +628,9 @@ evaluate_black:                         ; the other way round
         ldx score_high
         rts
 black_end:
+        .if white_end-evaluate_white != black_end-evaluate_black || white_end-evaluate_white > 255
+        .error "an event patches both copies of the evaluation at the same offset"
+        .endif
 
 ; By unit as White (0 to 7) and Black see the board: where its address is in both copies, and
 ; the low byte of its own row.

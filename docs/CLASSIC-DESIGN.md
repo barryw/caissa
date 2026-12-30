@@ -158,6 +158,13 @@ Three things were changed before it began (2026-12-29), with the user's agreemen
 
 Done when the checks pass and the cycles a position are within 5% of the estimate. If they are not, the limits of stages 2 and 3 were wrong: the long match of each stage is played again with the measured cost, and a term that now loses is taken out.
 
+**What came out** (2026-12-29). All but Classic's own book, coverage and `test-place` is done. `EVAL=classic python3 tests/exact.py` finds no difference from the model in 1,200 positions with each size of the table.
+
+- **Cost**: 4,831 cycles a position in searches of 2,775 positions and 5,025 in those of 172,821, over the 200 positions of `tests/positions.txt`, against the 5,011 and 5,208 of the estimate: 3.6% and 3.5% less. The limits of stages 2 and 3 stand.
+- **What is kept for each ply** are the two sums, 4 bytes, so taking a move back does not touch them, and a king who goes back to his wing finds them as they were. The pawns and the number of officers are kept once, changed with the move and changed back.
+- **Room**: the tables have 6,243 bytes with the vectors and 194 zeros. These stand for whatever a ray meets that is no piece: the engine has the numbers of slots and `EDGE` where the kernel of stage 2 had a code. The key of the pawns takes its numbers from the hash keys of the position, so there is no table for it. 1,888 bytes of code lie behind the tables, which leaves 61 free, and 348 are free before the fixed tables. In the working memory the pawn cache, the sums and what else is kept by ply take the two pages of the network's sums, 32 bytes of the cache some of the 47 that were free.
+- **Bounds for the host**: `init` and `set_fen` may take 2,000 cycles more than with the network, for they clear the pawn cache. The longest `take_back` measured took 1,549,177. All other bounds hold.
+
 ## Stage 5: qualification and delivery
 
 **Not against the Nigel Short for now** (2026-12-29): it is not tested before the tournament, so that the result stays a surprise. The Mephisto MM V takes its place below and in goal 3, as stage 0 provides for.

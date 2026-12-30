@@ -11,9 +11,9 @@ from types import SimpleNamespace
 import chess
 import pytest
 
-from test_core import MODEL, ask
+from test_core import ask
 from test_embed import code, state
-from test_shadow import BUILD, MOST_MOVES, POSITIONS, RARE_LINES, ROOT, make, symbols
+from test_shadow import BUILD, MADE, MODEL, MOST_MOVES, POSITIONS, RARE_LINES, ROOT, make, symbols
 
 GAME = 0x5800
 COMMANDS = ("NEW_GAME", "FROM_FEN", "FROM_BOARD", "PLAY", "BACK", "GO", "HINT", "MOVE_NOW", "CANCEL", "RESIGN", "DRAW",
@@ -353,7 +353,7 @@ class Table(Machine):
 
 @pytest.fixture(scope="module")
 def image():
-    made = make("image", "build/6502/core_sim", "build/6502/core_sim-tt2", MODEL.relative_to(ROOT))
+    made = make("image", f"{MADE}/core_sim", f"{MADE}/core_sim-tt2", MODEL.relative_to(ROOT))
     assert made.returncode == 0, made.stdout + made.stderr
     return BUILD / "core"
 
@@ -861,9 +861,10 @@ def test_a_search_without_ticks_costs_nothing(image):
 
 def test_the_callback_of_the_host_without_ticks(image):
     """It is called as by the bare search, with all that is said of it there."""
-    with Table(image) as ui:
-        ui.set_up()
-        free = ui.think(HINT, nodes=300, flags=NO_TICK).cycles
+    with Table(image) as ui, Table(image) as other:
+        other.set_up()
+        for flags in (0, NO_TICK):              # after the same search, for what that leaves makes the next one faster
+            free = other.think(HINT, nodes=300, flags=flags).cycles
         for code, why in (("a90060", BY_NODES), ("a90160", BY_TIME)):   # lda #0 and rts, lda #1 and rts
             ui.say(f"bytes {code}")
             ui.write(callback=0x07FD)
@@ -1098,7 +1099,7 @@ def test_info_is_what_an_iteration_and_a_better_move_make_of_it(image):
 def test_human_against_human(image, tmp_path):
     """The core is only the referee: a game of random moves with take backs, and no search ever runs. So the image needs
     no table of positions."""
-    made = make("image", "build/6502/core_sim-tt0", f"IMAGE={tmp_path}", "TT_KB=0")
+    made = make("image", f"{MADE}/core_sim-tt0", f"IMAGE={tmp_path}", "TT_KB=0")
     assert made.returncode == 0, made.stdout + made.stderr
     chance = Random(7)
     with Table(tmp_path / "core", program="core_sim-tt0") as ui:

@@ -13,7 +13,7 @@ from random import Random
 import chess
 import pytest
 
-from test_shadow import BUILD, ROOT, make, symbols
+from test_shadow import BUILD, MADE, MODEL, ROOT, make, of_the_network, symbols
 
 sys.path[:0] = [str(ROOT / "tools/train"), str(ROOT / "tools/match")]
 import book_match  # noqa: E402
@@ -116,7 +116,7 @@ def check(text):
 
 @pytest.fixture(scope="module")
 def image():
-    made = make("image", "build/6502/core_sim")
+    made = make("image", f"{MADE}/core_sim")
     assert made.returncode == 0, made.stdout + made.stderr
     return BUILD / "core"
 
@@ -187,9 +187,10 @@ def test_all_but_the_book_is_as_without_it(image, with_book, tmp_path):
     assert int.from_bytes(with_it[at:at + 2], "little") == names["book_or_search"]
 
 
+@of_the_network
 def test_the_book_is_made_from_self_play():
     """The first entries again, whatever the number of workers; all of them in make test-exact."""
-    made = make("build/curve/model")
+    made = make(MODEL.relative_to(ROOT))
     assert made.returncode == 0, made.stdout + made.stderr
     data = BOOK.read_bytes()
     entries = make_book.read(BOOK)

@@ -154,7 +154,8 @@ static uint64_t all_nodes, all_cycles;
 static uint8_t highest;             /* ply of a node */
 static uint64_t longest_replay;     /* the same in take_back, with a callback */
 /* The calls that never ask the callback, by entry / 3: the most cycles of one, and a bound a little over the most
- * that was ever measured, which api.s gives. */
+ * that was ever measured, which api.s gives. With Classic the first two may take PAWN_CACHE more, to clear that. */
+enum { PAWN_CACHE = 2000 };
 static uint64_t longest_call[8];
 static const struct { const char *name; uint64_t bound; } CALLS_WITHOUT[8] = {
     { "init", 31000 }, { "set_fen", 91000 }, { "set_board", 28000 }, { "make", 34000 }, { NULL, 0 },
@@ -230,7 +231,9 @@ static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
     }
     else if (address >= image_start && address < image_end) patched[address] = !put_back(address);
     else if (address >= the.game_memory && address < the.game_memory_end) ;
+#ifndef EVAL_CLASSIC
     else if (address >= at.ROW_LOW && address < at.ROW_LOW + 128) patched[address] = true;
+#endif
     else if ((entry_now == MAKE_MOVE || entry_now == UI_PLAY || entry_now == UI_GO
               || (entry_now == UI_PONDER && cpu.mem[the.game_memory + 4]))      /* hit: only when the move has come */
              && address >= log_start && address < log_end) ;
@@ -603,9 +606,10 @@ static int call(int entry, Answer *answer)
     if (entry < SEARCH && CALLS_WITHOUT[entry / 3].name) {
         int i = entry / 3;
         if (cpu.cycles > longest_call[i]) longest_call[i] = cpu.cycles;
-        if (cpu.cycles > CALLS_WITHOUT[i].bound)
+        uint64_t bound = CALLS_WITHOUT[i].bound + (IS_CLASSIC && i < 2 ? PAWN_CACHE : 0);
+        if (cpu.cycles > bound)
             fail("%s takes %llu cycles, over %llu", CALLS_WITHOUT[i].name,
-                 (unsigned long long)cpu.cycles, (unsigned long long)CALLS_WITHOUT[i].bound);
+                 (unsigned long long)cpu.cycles, (unsigned long long)bound);
     }
     tick.cycles += cpu.cycles;
     tick.next = tick.next > cpu.cycles ? tick.next - cpu.cycles : 0;     /* it goes on in the next call */
@@ -1005,7 +1009,7 @@ static void compare_search(const Position *p, const Result *right, const Result 
 #endif
     exchange();
     visit_state(false, p);
-    check_sums(p);
+    check_sums(p, false);
     exchange();
 }
 
@@ -1741,9 +1745,15 @@ static void check_init(void)
     CHECK(!wrong_name);
 }
 
-/* Junk in all that the evaluation keeps, and in what it has patched. */
+/* Junk in all that the evaluation keeps, and in what it has patched; log_top is the network's. */
 static void spoil_evaluation(uint8_t log_top)
 {
+#ifdef EVAL_CLASSIC
+    cpu.mem[the.exchange + at.turn - at.zp] = log_top;
+    for (int i = at.turn + 1; i <= at.turn_black; i++) cpu.mem[the.exchange + i - at.zp] = chance(256);
+    for (int i = 0; i < 20; i++) cpu.mem[the.exchange + at.pawns + i - at.zp] = chance(256);
+    for (int i = 0; i < 4 * plies; i++) cpu.mem[at.mg_low + i] = chance(256);
+#else
     cpu.mem[the.exchange + at.log_top - at.zp] = log_top;
     for (int i = 0; i < 16; i++) cpu.mem[the.exchange + at.acc_high + i - at.zp] = chance(256);
     for (int i = 0; i < symbol("OUT_BELOW") + plies; i++) {
@@ -1753,6 +1763,7 @@ static void spoil_evaluation(uint8_t log_top)
     for (int i = 0; i < symbol("LOG_SIZE"); i++) cpu.mem[symbol("acc_log") + i] = chance(256);
     for (int i = 0; i < plies; i++) cpu.mem[symbol("log_base") + i] = chance(256);
     cpu.mem[at.deep_from] = chance(256);
+#endif
     for (int i = 0; i < 65536; i++) if (patched[i]) cpu.mem[i] = chance(256);
 }
 

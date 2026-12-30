@@ -26,7 +26,7 @@ from random import Random
 import chess
 
 import test_embed
-from test_shadow import BUILD, ROOT, EQUALS, MOST_MOVES, PERFT, POSITIONS, RARE_LINES, bare_kings, make
+from test_shadow import BUILD, EVAL, MADE, MODEL, ROOT, EQUALS, MOST_MOVES, PERFT, POSITIONS, RARE_LINES, bare_kings, make
 
 NODES = 4100            # about what 13,900,000 cycles allow in core-speed; in a match, with interrupts
                         # and the cycles of make, it was 3,979
@@ -35,7 +35,7 @@ RESERVE = 100_000       # the match driver sets the stop flag so much earlier
 CALL = 16               # cycles of the callback, about those of a host that reads the KERNAL's clock
 PARTS = 8
 WORKERS = int(os.environ.get("WORKERS", PARTS))
-FILES = ROOT / "build/exact"
+FILES = ROOT / ("build/exact" if EVAL == "curve" else f"build/{EVAL}/exact")
 
 
 def ask(program, lines, tick=0):
@@ -50,7 +50,7 @@ def ask(program, lines, tick=0):
 
 def game(opening):
     """Moves of a game of the model against itself, up to 160."""
-    model = subprocess.Popen([ROOT / "build/curve/model"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    model = subprocess.Popen([MODEL], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              text=True)
     board, moves = chess.Board(), opening.split()
     for move in moves:
@@ -201,7 +201,7 @@ def measure(games, limit):
 
 
 def main():
-    made = make("image", "build/6502/core_sim", "build/curve/model")
+    made = make("image", f"{MADE}/core_sim", MODEL.relative_to(ROOT))
     assert made.returncode == 0, made.stdout + made.stderr
     games = from_games(1000)
     if sys.argv[1:] == ["measure"]:
@@ -212,13 +212,13 @@ def main():
     # Below ROOT, where make runs: a path with a space in it cannot be a target.
     made = make("image", f"IMAGE={with_book.relative_to(ROOT)}", "BOOK=1", "TT=0xC000")
     assert made.returncode == 0, made.stdout + made.stderr
-    if test_embed.make_book.pack(test_embed.make_book.build(workers=WORKERS)) != test_embed.BOOK.read_bytes():
+    if EVAL == "curve" and test_embed.make_book.pack(test_embed.make_book.build(workers=WORKERS)) != test_embed.BOOK.read_bytes():
         sys.exit("src/book.bin is not what tools/train/make_book.py makes")
     jobs = [(part, fill) for fill in (0xAA, 0x55) for part in range(PARTS + 3)]
     # The other tables: every position once each, one of them with the callback.
     sizes = {}
     for size, fill in ((0, 0xAA), (2, 0x55)):
-        made = make("image", f"build/6502/core_sim-tt{size}", f"IMAGE={(FILES / f'image-tt{size}').relative_to(ROOT)}",
+        made = make("image", f"{MADE}/core_sim-tt{size}", f"IMAGE={(FILES / f'image-tt{size}').relative_to(ROOT)}",
                     f"TT_KB={size}")
         assert made.returncode == 0, made.stdout + made.stderr
         sizes[size] = [(part, fill, size) for part in range(PARTS + 3)]
