@@ -63,6 +63,13 @@ steps:
       # The limit of pytest does not end a process that has stopped; this one does, with all that make started.
       - timeout -k 30 900 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
+  # The engine with Classic, which the next step leaves out, for it does not count it.
+  - name: core-test-classic
+    image: *image
+    commands:
+      - *assemblers
+      - timeout -k 30 900 make core-test-classic PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+
   # `make test` with programs that count. A test that fails ends it; so does a figure below the floor of tests/coverage.json.
   - name: coverage
     image: *image

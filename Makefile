@@ -475,6 +475,7 @@ core-speed: has-python all      ## how many positions the engine searches in the
 COVERAGE := build/coverage
 COVERED := src model tests tools examples platforms docs Makefile VERSION LICENSE CHANGELOG.md README.md .gitignore .woodpecker.yml cog.toml
 .PHONY: coverage
+# Not with Classic's engine, which is not counted: core-test-classic is a step of its own in the pipeline.
 coverage: has-python            ## how much of the engine, the model and the tools the tests run; as long as `test` and more
 	@$(PY) -c 'import coverage' && test -x "$(MOS)/llvm-dwarfdump" || { echo "needs coverage in $(PY), and llvm-dwarfdump in MOS=" >&2; exit 1; }
 	rm -rf $(COVERAGE)
@@ -483,7 +484,7 @@ coverage: has-python            ## how much of the engine, the model and the too
 	printf '[run]\nsource = %s\ndata_file = %s\nparallel = true\npatch = subprocess\n' \
 	    "$(CURDIR)/$(COVERAGE)/tree/tools" "$(CURDIR)/$(COVERAGE)/python.data" > $(COVERAGE)/coveragerc
 	CFLAGS='-O2 -DCOVERAGE --coverage' $(MAKE) -C $(COVERAGE)/tree all c-test
-	COVERAGE_6502="$(CURDIR)/$(COVERAGE)/6502" $(MAKE) -C $(COVERAGE)/tree test \
+	COVERAGE_6502="$(CURDIR)/$(COVERAGE)/6502" $(MAKE) -C $(COVERAGE)/tree test CORE_CLASSIC=@: \
 	    PYTEST='$(PY) -m coverage run --rcfile="$(CURDIR)/$(COVERAGE)/coveragerc" $(wordlist 2,99,$(PYTEST))'
 	$(if $(EXACT),COVERAGE_6502="$(CURDIR)/$(COVERAGE)/exact" $(MAKE) -C $(COVERAGE)/tree test-exact)
 	cp -R src/* $(COVERAGE)/marked
