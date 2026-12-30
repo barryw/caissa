@@ -13,7 +13,7 @@ import pytest
 import places
 from exact import ask
 from places import VARIANTS, bases, compare, odd_places, python, right, sources, ways
-from test_shadow import BUILD, MADE, MODEL, POSITIONS, ROOT, make, of_the_network, symbols
+from test_shadow import BUILD, EVAL, MADE, MODEL, POSITIONS, ROOT, make, of_the_network, symbols
 
 import place  # noqa: E402, in tools: places.py knows the way
 import relocatable  # noqa: E402
@@ -221,8 +221,9 @@ def test_it_plays_the_same_and_as_fast(made, tmp_path):
     """The placed image, with the symbols of the linked one: moves, scores, nodes, depths and cycles are those of the
     usual place, and the moves and nodes those of the model. Then all that core_sim checks of the interface, with stop
     from an interrupt at any moment, and an interrupt every 1,000 cycles that changes nothing."""
-    # The core begins anew at a position of another game, the model does not.
-    lines = [line for position in POSITIONS[:180:15] for line in ("new", f"position {position}", "go nodes 300")]
+    # At a position of another game core_sim begins Classic anew and the model does not, so there each has its "new".
+    each = ["new"] if EVAL == "classic" else []
+    lines = ["new"] + [line for position in POSITIONS[:180:15] for line in (*each, f"position {position}", "go nodes 300")]
     usual = {}
     for book in (0, 1):                 # an image with the book looks at FLAGS before each search: 12 cycles more
         assert places.link(tmp_path / f"usual{book}", (book, 4), 0x2000, 0x8800, 0xC000, 0x02)

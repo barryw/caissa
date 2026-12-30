@@ -115,7 +115,7 @@ class Game:
         self.board.push(move)
         self.agree()
         over = " wins" in self.look()[STATUS] or "Draw" in self.look()[STATUS]
-        assert over == self.board.is_game_over(claim_draw=True), self.look()[STATUS]
+        assert over == is_over(self.board), self.look()[STATUS]
         assert not self.machine.memory[0xD404] and not self.machine.memory[0xD418], "the beep goes on"
         return move
 
@@ -126,6 +126,20 @@ class Game:
 
     def jiffies(self):
         return int.from_bytes(self.machine.read(0xA0, 3), "big")
+
+
+def is_over(board):
+    """As the engine has it: a draw by repetition or 50 moves is one when it is there, not when a move could bring it."""
+    return board.is_game_over() or board.is_repetition(3) or board.halfmove_clock >= 100
+
+
+def test_a_repetition_that_is_only_possible_ends_no_game():
+    board = chess.Board()
+    for uci in "g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1".split():
+        board.push_uci(uci)
+    assert board.is_game_over(claim_draw=True) and not is_over(board)
+    board.push_uci("f6g8")
+    assert is_over(board)
 
 
 @pytest.fixture(scope="module")
@@ -176,7 +190,7 @@ def test_a_game_with_its_lines_and_its_guesses(machine):
                 lines += len(found)
                 long += sum(len(line) > 1 for line in found)
         game.answer()
-        if game.board.is_game_over():
+        if is_over(game.board):
             break
     assert expected >= 3 and surprised >= 3, (expected, surprised)
     assert lines > 20 and long > lines / 2, (lines, long)
@@ -321,7 +335,7 @@ def test_forty_moves_and_forty_more(machine):
         game.wait(lambda: game.look()[PROMPT] == ITS, "its turn")
         machine.type(" ")
         game.answer()
-        assert not game.board.is_game_over(), "another seed is needed"
+        assert not is_over(game.board), "another seed is needed"
         for row in 2, 4:
             time, count = clock(row)
             assert count == 40 - move % 40
@@ -381,7 +395,7 @@ def test_to_the_end(machine):
         moves = sorted(game.board.legal_moves, key=lambda m: (game.board.piece_type_at(m.from_square) not in (chess.PAWN, chess.KING), m.uci()))
         game.type_move(moves[0])
         game.board.push(moves[0])
-        if game.board.is_game_over():
+        if is_over(game.board):
             break
         count = len(game.board.move_stack)
         game.wait(lambda: game.number() > count, "its move")

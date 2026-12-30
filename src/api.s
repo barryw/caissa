@@ -230,7 +230,7 @@ call_host:
 make_move:
         php
         jsr enter_game
-        jsr eval_reset                  ; or log_top would send events anywhere: see eval.s
+        jsr eval_reset                  ; or log_top would send events anywhere: see eval.s. Classic: its sums are those of ply 0
         lda MOVE
         sta mv_from
         lda MOVE+1
@@ -264,7 +264,8 @@ no_take_back:
         jmp leave
 
 ; take_back: sets up the position that the game began with and plays the moves of the log again, but the last.
-; One eval_reset does for all of them: a commit after another leaves log_top where an update may write.
+; One eval_reset does for all of them: a commit after another leaves log_top where an update may write,
+; and Classic evaluates nothing before the next.
         .set to_play, nodes             ; 2 bytes: 0 less the moves left, and one
 replay:
         php
