@@ -547,7 +547,20 @@ open_child:
         and #NARROW
         sta node_try-1,x
         bpl 2b                          ; always
-3:      dey                             ; from 2 or more
+3:
+        .if CLASSIC                     ; from depth 4 on a ply less again, and from 6 on one more after 12 moves
+        cpy #3
+        bcc 5f
+        dey
+        cpy #4
+        bcc 5f
+        lda node_tried-1,x
+        cmp #13
+        bcc 5f
+        dey
+5:
+        .endif
+        dey                             ; from 2 or more
         bne 2b                          ; always
 open_leaf:                              ; the last ply of depth has the whole window
         sty depth

@@ -17,6 +17,9 @@ variables:
   # step, so each that runs these tests installs them. KickAssembler is no package, and VICE's petcat and c1541 are not in main.
   - &assemblers apt-get -qq update && apt-get -qq install -y --no-install-recommends acme cc65 >/dev/null
 
+# The three steps with tests run beside each other: coverage and core-test-classic work in copies of the tree, test-fast in
+# the tree. What only one of them would wait for holds up all the steps after it, so they all wait for build alone. The
+# title is not in the graph, for a push has none.
 steps:
   # The title becomes the commit on main, and from these cog.toml makes the next version.
   - name: title
@@ -29,6 +32,7 @@ steps:
           { echo "the title has to be like 'fix: what it mends', see docs/TESTING.md"; exit 1; }
 
   - name: tools
+    depends_on: []
     image: *image
     environment:
       LLVM_MOS: https://github.com/llvm-mos/llvm-mos-sdk/releases/download/v23.5.0/llvm-mos-linux.tar.xz
@@ -41,6 +45,7 @@ steps:
       - tar -xJf build/ci/llvm-mos.tar.xz -C build/ci
 
   - name: build
+    depends_on: [tools]
     image: *image
     environment:
       # The delivered image. Who changes the engine on purpose changes this line too.
@@ -51,26 +56,40 @@ steps:
 
   # What `make test-sim6502` runs, in the same image. sim6502 has no limit of time for a routine that does not come back.
   - name: sim6502
+    depends_on: [build]
     image: ghcr.io/barryw/sim6502:v5.0.1@sha256:08a9a9a97261aff4a75bf3bea719506a8b37887a891ce7fe2e97070b3fef9ea9
     commands:
       - for place in usual low apart; do timeout 120 dotnet /app/Sim6502TestRunner.dll -s build/sim6502/$place/caissa.6502 || exit 1; done
 
-  # The usual programs, without the longest tests; the next step runs all of them.
+  # The usual programs, without the longest tests; coverage runs all of them.
   - name: test-fast
+    depends_on: [build]
     image: *image
     commands:
       - *assemblers
       # The limit of pytest does not end a process that has stopped; this one does, with all that make started.
-      - timeout -k 30 900 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+      - timeout -k 30 2700 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+
+  # The engine with Classic, which coverage leaves out, for it does not count it.
+  - name: core-test-classic
+    depends_on: [build]
+    image: *image
+    commands:
+      - *assemblers
+      - git config --global --add safe.directory "$CI_WORKSPACE"
+      - mkdir -p build/apart && git archive HEAD | tar -x -C build/apart
+      - timeout -k 30 2700 make -C build/apart core-test-classic PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
   # `make test` with programs that count. A test that fails ends it; so does a figure below the floor of tests/coverage.json.
   - name: coverage
+    depends_on: [build]
     image: *image
     commands:
       - *assemblers
       - timeout -k 30 2700 make -j4 coverage PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
   - name: lint
+    depends_on: [sim6502, test-fast, core-test-classic, coverage]
     image: *image
     commands:
       - git config --global --add safe.directory "$CI_WORKSPACE"
@@ -86,6 +105,7 @@ steps:
 
   # The archives of a release, from a tag that fits VERSION. All tests have passed by now.
   - name: release
+    depends_on: [lint]
     image: *image
     when:
       - event: tag
@@ -97,6 +117,7 @@ steps:
 
   # A release on GitHub with these archives and what CHANGELOG.md says of the version. Only this step sees the token.
   - name: publish
+    depends_on: [release]
     image: *image
     when:
       - event: tag

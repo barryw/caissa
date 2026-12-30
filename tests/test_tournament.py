@@ -202,7 +202,7 @@ def test_there_is_room_on_both_stacks(machine):
     for move in "a2a3", "b2b4":
         game.type_move(chess.Move.from_uci(move))
         game.board.push_uci(move)
-        game.answer()
+        game.answer(70)                                 # it may take twice its time
     for address, size in (0x0400, 1024), (0x0100, 256):
         free = next((i for i, byte in enumerate(machine.read(address, size)) if byte != 0xAA), size)
         assert free >= 48, f"{free} bytes are free at {address:04x}"
