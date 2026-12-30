@@ -1155,7 +1155,7 @@ report_rest:
 ; ---- between searches ----
 
         .section .text.gap,"ax"         ; before the page of moves.s
-; Forgets the last game. Out: table, history, other_search. Changes A, X.
+; Forgets the last game. Out: table, history, other_search, with CLASSIC the pawn cache. Changes A, X.
 search_clear:
         lda #0x20
         sta other_search
@@ -1170,6 +1170,18 @@ search_clear:
         .if TT_KB == 4
         sta table_second+0x300,x
         .endif
+        .if CLASSIC
+        sta cache,x
+        .if CACHE_ENTRIES*8 != 0x100
+        .error "the pawn cache is not a page and its last plane"
+        .endif
+        .endif
         inx
         bne 1b
+        .if CLASSIC
+        ldx #CACHE_ENTRIES
+1:      dex
+        sta cache_black,x
+        bne 1b
+        .endif
         rts

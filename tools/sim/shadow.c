@@ -91,6 +91,11 @@ static bool fifty_out_of_reach(void);
 #undef main
 #undef is_quiet
 
+#ifdef EVAL_CLASSIC
+/* The evaluation in the same piece, for its pawn cache; what it calls is not wrapped. */
+#undef eval_root
+#include "eval_classic.c"
+#endif
 #include "state.h"
 
 /* ---- calls ---- */
@@ -100,6 +105,16 @@ enum { MOVE_LEGAL, IN_CHECK_AFTER, IN_CHECK, ATTACK_SCAN, GEN_CAPTURES, GEN_QUIE
        MOVE_PSEUDO_LEGAL, IS_QUIET, EXCHANGE_OK, TAKE_BEST_CAPTURE, WINS_TOO_LITTLE,
        FIND_BEST_QUIET, ADD_HISTORY, HALVE_HISTORY, TABLE_FIND, TABLE_READ, TABLE_STORE, EVALUATE,
        HAS_ROOM, HAS_PIECE, FIFTY_OUT_OF_REACH, UPDATE_LATE, ROUTINES };
+
+/* What evaluates without regard to a bare king; and what make may take, with a king who goes to the other wing in
+ * Classic, where all sums are made anew. */
+#ifdef EVAL_CLASSIC
+#define EVALUATION "evaluate_terms"
+enum { MOST_MAKE = 6000 };
+#else
+#define EVALUATION "evaluate_net"
+enum { MOST_MAKE = 2500 };
+#endif
 
 static struct {
     const char *name;
@@ -113,14 +128,14 @@ static struct {
     [ATTACK_SCAN] = { .name = "attack_scan", .limit = 1000 },
     [GEN_CAPTURES] = { .name = "gen_captures", .limit = 6000 },
     [GEN_QUIETS] = { .name = "gen_quiets", .limit = 10000 },
-    [MAKE] = { .name = "make", .limit = 2500 },
+    [MAKE] = { .name = "make", .limit = MOST_MAKE },
     [UNMAKE] = { .name = "unmake", .limit = 2500 },
     [MAKE_NULL] = { .name = "make_null", .limit = 2500 },
     [UNMAKE_NULL] = { .name = "unmake_null", .limit = 2500 },
     [COMMIT] = { .name = "commit", .limit = 10000 },
     [IS_REPETITION] = { .name = "is_repetition", .limit = 2000 },
     [EVAL_RESET] = { .name = "eval_reset", .limit = 25000 },
-    [EVALUATE_NET] = { .name = "evaluate_net", .limit = 25000 },
+    [EVALUATE_NET] = { .name = EVALUATION, .limit = 25000 },
     [MOVE_PSEUDO_LEGAL] = { .name = "move_pseudo_legal", .limit = 500 },
     [IS_QUIET] = { .name = "is_quiet", .limit = 100 },
     [EXCHANGE_OK] = { .name = "exchange_ok", .limit = 5000 },
@@ -136,7 +151,7 @@ static struct {
     [HAS_ROOM] = { .name = "has_room", .limit = 1000 },
     [HAS_PIECE] = { .name = "has_piece", .limit = 500 },
     [FIFTY_OUT_OF_REACH] = { .name = "fifty_out_of_reach", .limit = 50 },
-    [UPDATE_LATE] = { .name = "update_late", .limit = 2500 },
+    [UPDATE_LATE] = { .name = "update_late", .limit = MOST_MAKE },
 };
 
 /* What a routine may leave changed, by symbol + offset. */
@@ -178,10 +193,8 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { 1 << GEN_QUIETS, "scratch", 0, 5, JUNK },
     { 1 << GEN_QUIETS, "storage_from", 0, STORAGE, STATE },
     { BOTH_WAYS, "scratch", 0, 16, JUNK },
-    { ONE_MOVE, "to_row", 0, 12, JUNK },        /* and the other rows */
     { UPDATES | 1 << MAKE_NULL, "seen", 0, 1, STATE },
     { 1 << TABLE_STORE, "seen", 0, 1, JUNK },
-    { 1 << UPDATE_LATE, "scratch", 13, 1, JUNK },      /* kept */
     { BOTH_WAYS | PASSES, "side", 0, 1, STATE },
     { BOTH_WAYS | PASSES, "ep", 0, 1, STATE },
     { BOTH_WAYS | PASSES, "ply", 0, 1, STATE },
@@ -206,6 +219,23 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     { ONE_MOVE | PASSES, "past_hash", 0, 4 * 133, STATE },
     { 1 << COMMIT, "fullmove", 0, 2, STATE },
     /* The state of the evaluation. */
+#ifdef EVAL_CLASSIC
+    { UPDATES | PASSES | 1 << EVAL_RESET, "mg_low", 0, 4 * 33, STATE },
+    { UPDATES | TAKEN_BACK | 1 << EVAL_RESET, "turn", 0, 1, STATE },
+    { UPDATES | TAKEN_BACK | 1 << EVAL_RESET, "turn_black", 0, 1, STATE },
+    { UPDATES | TAKEN_BACK | 1 << EVAL_RESET, "turn_left", 0, 1, JUNK },
+    { BOTH_WAYS | 1 << EVAL_RESET, "pawn_key", 0, 4, STATE },
+    { BOTH_WAYS | 1 << EVAL_RESET, "officers", 0, 1, STATE },
+    { BOTH_WAYS | 1 << EVAL_RESET, "pawns", 0, 20, STATE },
+    { UPDATES | 1 << EVAL_RESET, "change_from", 0, 1, JUNK },
+    { UPDATES, "quiet_jump", 1, 1, JUNK },
+    { UPDATES | 1 << EVAL_RESET, "change_jump", 1, 1, JUNK },
+    { 1 << UPDATE_LATE, "scratch", 0, 16, JUNK },
+    { EVALUATES, "cache", 0, 8 * CACHE_ENTRIES, STATE },
+    { EVALUATES, "cache_black", 0, CACHE_ENTRIES, STATE },
+#else
+    { ONE_MOVE, "to_row", 0, 12, JUNK },        /* and the other rows */
+    { 1 << UPDATE_LATE, "scratch", 13, 1, JUNK },      /* kept */
     { UPDATES | PASSES | 1 << EVAL_RESET, "acc_own", 0, 10 * 16, STATE },
     { UPDATES | PASSES | 1 << EVAL_RESET, "acc_other", 0, 10 * 16, STATE },
     { UPDATES | TAKEN_BACK | PASSES | 1 << EVAL_RESET, "acc_high", 0, 16, STATE },
@@ -221,6 +251,7 @@ static const struct { uint32_t routines; const char *name; int offset, size, kin
     /* The last column, in a deep position. */
     { EVALUATES, "acc_own", 0, 8 * 16, STATE },
     { EVALUATES, "acc_other", 0, 8 * 16, STATE },
+#endif
     { PASSES, "scratch", 0, 16, JUNK },
     { 1 << EVAL_RESET, "scratch", 0, 16, JUNK },
     { 1 << IS_REPETITION, "scratch", 0, 1, JUNK },
@@ -279,7 +310,10 @@ static void find_routines(void)
             if (size == PATCHES) size = 16;
             if (size == TABLE) size = 8 * TT_ENTRIES;
             for (int k = 0; k < size; k++) {
-                int offset = may_change[i].size == PATCHES ? cpu.mem[at.PATCH + k] : k;
+                int offset = k;
+#ifndef EVAL_CLASSIC
+                if (may_change[i].size == PATCHES) offset = cpu.mem[at.PATCH + k];
+#endif
                 uint16_t address = symbol(may_change[i].name) + may_change[i].offset + offset;
                 allowed[address] |= 1u << routine;
                 if (may_change[i].kind != JUNK) continue;
@@ -336,7 +370,7 @@ static bool check_state(const Position *p)
 {
     wrong_name = NULL;
     visit_state(false, p);
-    if (following && !late) check_sums(p);
+    if (following) check_sums(p, late);
     return !wrong_name;
 }
 
@@ -632,6 +666,45 @@ bool pos_is_repetition(const Position *p)
     return repeated;
 }
 
+#ifdef EVAL_CLASSIC
+/* The core's pawn cache is as empty as the model's. */
+static void clear_cache(void)
+{
+    eval_clear();
+    memset(&cpu.mem[at.cache], 0, 8 * CACHE_ENTRIES);
+    memset(&cpu.mem[at.cache_black], 0, CACHE_ENTRIES);
+}
+
+/* evaluate finds the cache as EVALUATION found it, not with what that has just stored: takes a copy, or writes it. */
+static void keep_cache(bool write)
+{
+    static uint8_t copy[9][CACHE_ENTRIES];
+
+    for (int plane = 0; plane < 9; plane++) {
+        uint8_t *core = &cpu.mem[plane < 8 ? at.cache + CACHE_ENTRIES * plane : at.cache_black];
+        memcpy(write ? core : copy[plane], write ? copy[plane] : core, CACHE_ENTRIES);
+    }
+}
+
+/* The entry of the position just evaluated, which the two may have found or made. */
+static void check_cache(int r, const Position *p)
+{
+    int i = p->eval.pawn_key & (CACHE_ENTRIES - 1);
+    const uint8_t right[8] = { cache.lock[0][i], cache.lock[1][i], cache.lock[2][i], cache.mg[i], cache.mg[i] >> 8,
+                               cache.eg[i], cache.eg[i] >> 8, cache.runners[WHITE][i] };
+
+    wrong_name = NULL;
+    for (int plane = 0; plane < 8; plane++)
+        note("cache", CACHE_ENTRIES * plane + i, cpu.mem[at.cache + CACHE_ENTRIES * plane + i], right[plane]);
+    note("cache_black", i, cpu.mem[at.cache_black + i], cache.runners[BLACK][i]);
+    if (wrong_name) wrong(r, p, "the pawn cache");
+}
+#else
+static void clear_cache(void) {}
+static void keep_cache(bool write) { (void)write; }
+static void check_cache(int r, const Position *p) { (void)r; (void)p; }
+#endif
+
 static int16_t evaluate_both(const Position *p)
 {
     int16_t score = eval(p), got;
@@ -646,6 +719,7 @@ static int16_t evaluate_both(const Position *p)
         got = core_score(cpu.a | cpu.x << 8);
         snprintf(what, sizeof what, "score %d, not %d", got, score);
         if (got != score) wrong(EVALUATE_NET, p, what);
+        check_cache(EVALUATE_NET, p);
     }
     return score;
 }
@@ -927,6 +1001,7 @@ static uint64_t searched;
 static void new_game(void)
 {
     search_clear();
+    clear_cache();
 #if TT_ENTRIES
     for (int i = 0; i < TT_ENTRIES; i++) cpu.mem[table_place(i, BOUND_DEPTH_AT)] = 0;
 #endif
@@ -1090,15 +1165,18 @@ static bool fifty_out_of_reach(void)
     return answered(FIFTY_OUT_OF_REACH, model_fifty_out_of_reach());
 }
 
-/* evaluate runs on into evaluate_net, which is measured by itself: what is counted here is the
+/* evaluate runs on into EVALUATION, which is measured by itself: what is counted here is the
  * rest, the test for a bare king and what follows from it. */
 static int16_t evaluate(void)
 {
     uint64_t net = routines[EVALUATE_NET].cycles;
-    int16_t score = model_evaluate(), got;
+    int16_t score, got;
     char what[64];
 
+    keep_cache(false);
+    score = model_evaluate();
     if (!following || !present(EVALUATE)) return score;
+    keep_cache(true);
     settle(pos);
     load_state(pos);
     *asked = '\0';
@@ -1108,6 +1186,7 @@ static int16_t evaluate(void)
     got = core_score(cpu.a | cpu.x << 8);
     snprintf(what, sizeof what, "score %d, not %d", got, score);
     if (got != score) wrong(EVALUATE, pos, what);
+    check_cache(EVALUATE, pos);
     return score;
 }
 
@@ -1315,6 +1394,7 @@ static void play_games(const char *image, int count)
         Position p;
         fill ^= 0xFF;
         load_image(image);
+        clear_cache();
         read_position(&p, "startpos");
         for (int i = 0; i < 300; i++) {
             Move moves[MAX_MOVES], quiet[MAX_MOVES], m;

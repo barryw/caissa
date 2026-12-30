@@ -1,5 +1,7 @@
 """Caïssa Classic, the evaluation without a network: that the build keeps the two evaluations apart, and its
-features, from `model features` to fitted weights."""
+features, from `model features` to fitted weights. Its engine for the 6502 has the tests of the network's: see
+CORE_CLASSIC in the Makefile."""
+import os
 import re
 import subprocess
 import sys
@@ -37,10 +39,49 @@ def test_another_evaluation_is_an_error(name):
     assert made.returncode and "EVAL is curve or classic" in made.stderr
 
 
-@pytest.mark.parametrize("target", ["image", "all", "build/6502/shadow", "build/6502/core_sim", "hosts", "release", "build/6502/core.prg"])
-def test_what_needs_the_image_says_that_there_is_none(target):
+@pytest.mark.parametrize("target", ["release", "game-plus4", "smoke-plus4", "sim6502-suites"])
+def test_what_is_not_made_of_classic_says_so(target):
     made = make("EVAL=classic", target)
-    assert made.returncode and "there is no 6502 image of EVAL=classic yet" in made.stderr
+    assert made.returncode and "there is none with EVAL=classic yet" in made.stderr
+
+
+def test_nothing_of_the_network_is_in_the_image():
+    """Neither a name of its own in the map nor a part of its tables in the bytes; and the other way round."""
+    for evaluation in ("curve", "classic"):
+        made = make("image", f"EVAL={evaluation}")
+        assert made.returncode == 0, made.stderr
+    network, classic = ROOT / "build/6502", ROOT / "build/classic/6502"
+    size = 14336 + 8192                         # code, fixed tables, evaluation: game.s and the book are for both
+
+    def names(directory, source):
+        labels = re.findall(r"^([a-z_]\w*):", (ROOT / "src" / source).read_text(), re.M)
+        tables = re.findall(r"^\s+\.globl (\w+)$", (directory / "tables.s").read_text(), re.M)
+        return set(labels), set(tables)
+
+    def symbols(directory):
+        return {line.split()[2] for line in (directory / "core.sym").read_text().splitlines()}
+    for ours, theirs, source, other in ((classic, network, "eval_classic.s", "eval.s"),
+                                        (network, classic, "eval.s", "eval_classic.s")):
+        (code, tables), (their_code, their_tables) = names(ours, source), names(theirs, other)
+        assert len(code) > 10 and len(their_code) > 10 and len(their_tables - tables) > 5
+        assert code <= symbols(ours) and not symbols(ours) & ((their_code - code) | (their_tables - tables))
+        image, evaluation = (ours / "core.bin").read_bytes()[:size], (theirs / "core.bin").read_bytes()[14336:size]
+        for at in range(0, len(evaluation) - 32, 32):
+            piece = evaluation[at:at + 32]
+            assert len(set(piece)) < 8 or piece not in image, (source, at)
+
+
+def test_the_tournament_program_has_the_book_of_classic():
+    """And that is what Classic's model makes: nothing of the network, whose own book is another."""
+    made = make("EVAL=classic", "tournament", "TOURNAMENT_FILE=caissa.prg", "build/classic/model")
+    assert made.returncode == 0, made.stderr
+    program = (ROOT / "build/classic/tournament/caissa.prg").read_bytes()
+    book, network = ((ROOT / "src" / name).read_bytes() for name in ("book_classic.bin", "book.bin"))
+    assert book in program and network not in program and b"CLASSIC" in program.upper()
+    script = "import make_book, sys; sys.stdout.buffer.write(make_book.pack(make_book.build()))"
+    again = subprocess.run([sys.executable, "-c", script], cwd=ROOT / "tools/train", capture_output=True, check=True,
+                           env={**os.environ, "EVAL": "classic"})
+    assert again.stdout == book
 
 
 def test_one_evaluation_is_never_taken_for_the_other(classic):
@@ -48,7 +89,7 @@ def test_one_evaluation_is_never_taken_for_the_other(classic):
     assert make("image", "build/curve/model").returncode == 0
     files = [ROOT / "build/6502/core.bin", ROOT / "build/6502/tables.s", ROOT / "build/curve/model"]
     before = [path.read_bytes() for path in files]
-    assert make("EVAL=classic", "build/classic/model").returncode == 0
+    assert make("EVAL=classic", "image", "build/classic/model").returncode == 0
     assert make("image", "build/curve/model").returncode == 0
     assert [path.read_bytes() for path in files] == before
     assert answer(classic) != answer(ROOT / "build/curve/model")

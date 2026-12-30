@@ -1,8 +1,9 @@
 /* Writes the fixed tables of the 6502 core as assembler source.
  *
- *   gen_tables tables       tables of the board, the hash keys and the network
- *   gen_tables constants    the numbers that eval.s and position.s need when assembled
+ *   gen_tables tables       tables of the board, the hash keys and the evaluation
+ *   gen_tables constants    the numbers that the evaluation and position.s need when assembled
  *
+ * With EVAL_CLASSIC the evaluation is the one without a network, else the network.
  * The bits of JOINED have their names in layout.inc. */
 #include <stdbool.h>
 #include <stdint.h>
@@ -11,7 +12,9 @@
 #include <string.h>
 
 #include "hash_keys.h"
+#ifndef EVAL_CLASSIC
 #include "curve_weights.h"
+#endif
 
 enum { ON_LINE = 0x80, ORTHO = 0x40, DIAGONAL = 0x20, WHITE_PAWN = 0x10, BLACK_PAWN = 0x08,
        KNIGHT_JUMP = 0x01 };
@@ -105,6 +108,87 @@ static void print_history_rows(const char *name, const char *half)
     }
 }
 
+static void fail(const char *why)
+{
+    fprintf(stderr, "gen_tables: %s\n", why);
+    exit(1);
+}
+
+#ifdef EVAL_CLASSIC
+/* ---- the evaluation of Classic ---- */
+
+#include "classic_tables.h"
+
+#define PRINT(name, n, value) do { \
+        uint8_t bytes[n]; \
+        for (int i = 0; i < (n); i++) bytes[i] = value; \
+        print_bytes(name, bytes, n); \
+    } while (0)
+
+static int small_entry(int i, int phase)
+{
+    int group = 0, value;
+
+    while (i >= GROUP[group + 1]) group++;
+    value = entry_value(i, phase) + entry_bias(group, phase);
+    if (value < 0 || value > 255) fail("an entry does not fit a byte");
+    return value;
+}
+
+/* By twice the code of a piece, at the start of a page: what does its quiet move, and from CHANGE_LOW on what adds
+ * it. Adding a piece of Black subtracts. */
+enum { CHANGE_LOW = 32 };
+
+static void print_vectors(void)
+{
+    puts("        .globl QUIET\nQUIET:");
+    for (int i = 0; i < CHANGE_LOW; i++) {
+        int type = i & 7;
+        if (type < PAWN || type > KING) puts("        .word 0");
+        else if (i < 16) printf("        .word quiet_%d\n", type);
+        else printf("        .word %s_%d\n", i & BLACK ? "minus" : "plus", type);
+    }
+}
+
+/* Tables that are read with an index of up to 128 or 256 lie within a page, for speed.
+ *
+ * The last eight are by what a ray or a step meets: a piece, or outside the board EDGE, an empty slot or that of a
+ * piece, at most 0xD1. For all of these from 0x80 on the answer is 0, so the tables share the zeros behind them. */
+static void print_evaluation(void)
+{
+    enum { MOST_SLOT = 0xD1 };
+
+    puts("        .section .eval,\"a\"\n        .p2align 8");
+    PRINT("SQUARE", 6 * 512, square_byte(PAWN + (i >> 9), i >> 7 & 3, i & 127));
+    PRINT("FILE_VALUE", 1024, file_value(i & 255, i >> 9) >> (i >> 8 & 1) * 8);
+    PRINT("PRODUCT", 256, (i >> 4) * (i & 15));
+    PRINT("PRODUCT_16", 256, (i >> 4) * (i & 15) / 16);
+    PRINT("RUNNER", 256, runner_value(i & 63, i >> 7) >> (i >> 6 & 1) * 8);
+    PRINT("DISTANCE", 256, by_difference(i));
+    print_vectors();
+    PRINT("STOPS", 64, stops(i));
+    PRINT("FILE", 128, (i & 7) + 1 + (i & 8 ? 10 : 0));
+    PRINT("RANK", 128, (i >> 4) % 7 ? 1 << ((i & 8 ? 7 - (i >> 4) : i >> 4) - 1) : 0);
+    PRINT("ROW_WHITE", 64, row(i, 0));
+    PRINT("ROW_BLACK", 64, row(i, 1));
+    PRINT("ENEMY_WHITE", 16, i > 8);
+    PRINT("ENEMY_BLACK", 16, i > 0 && i < 7);
+    PRINT("LANDING_WHITE", 16, i == 0 || i > 8);
+    PRINT("LANDING_BLACK", 16, i < 7);
+    PRINT("SHELTER_AHEAD_WHITE", 16, i == PAWN ? 5 : 0);
+    PRINT("SHELTER_AHEAD_BLACK", 16, i == (PAWN | BLACK) ? 5 : 0);
+    PRINT("SHELTER_BESIDE_WHITE", 16, i == PAWN);
+    PRINT("SHELTER_BESIDE_BLACK", 16, i == (PAWN | BLACK));
+    PRINT("NOTHING", 7 * 16 + MOST_SLOT + 1 - 8 * 16, 0);
+    PRINT("MG", ENTRIES, small_entry(i, 0));
+    PRINT("FILE_BIT", 9, i ? 1 << (i - 1) : 0);
+    PRINT("BISHOP_TABLE", 10, i == 1 ? BISHOPS + 14 : BISHOPS);
+    /* By side, 0 or BLACK, one in the gap of another: what an officer counts, and what the move is worth. */
+    PRINT("OFFICER", BLACK + 3, i % BLACK == 0 ? (i ? 16 : 1) : i % BLACK < 3 ? move_value(i >= BLACK, i % BLACK - 1) : 0);
+    puts("        .set MOVE_MG, OFFICER+1\n        .set MOVE_EG, OFFICER+2\n        .globl MOVE_MG, MOVE_EG\n        .p2align 8");
+    PRINT("EG", ENTRIES, small_entry(i, 1));
+}
+#else
 /* ---- the network ---- */
 
 /* A side sees the files exchanged or not, as eval_root of the model decides. For a row there are so four views:
@@ -120,12 +204,6 @@ static const struct { bool whole, turned; int centre; } FORM[8] = {
     { true, false, 7 }, { true, true, 64 }, { true, false, 20 }, { true, false, 0 },
     { false, false, 0 }, { true, true, 73 }, { true, true, 72 }, { false, false, 0 },
 };
-
-static void fail(const char *why)
-{
-    fprintf(stderr, "gen_tables: %s\n", why);
-    exit(1);
-}
 
 /* 0x88 squares; the index of a row is a square, plus 8 for a piece of Black, for whom the ranks
  * are flipped. */
@@ -322,6 +400,7 @@ static void print_network(void)
     print_bytes("BIAS_HIGH", high, 8);
     print_promotion_units();
 }
+#endif
 
 /* ---- the hash keys ---- */
 
@@ -352,6 +431,12 @@ static void print_constants(void)
 {
     puts("; Written by gen_tables.c.");
     for (int k = 0; k < 4; k++) printf("        .set HASH_BLACK_%d, %u\n", k, HASH_BLACK >> 8 * k & 0xFF);
+#ifdef EVAL_CLASSIC
+    printf("        .set CHANGE_LOW, %d\n", CHANGE_LOW);
+    printf("        .set KNIGHT_MOBILITY, %d\n        .set ROOK_MOBILITY, %d\n        .set SHELTER, %d\n        .set HITS, %d\n",
+           KNIGHTS, ROOKS, SHELTERS, HITS);
+    printf("        .set START_MG, %d\n        .set START_EG, %d\n", SUM_BIAS - move_mean(0), SUM_BIAS - move_mean(1));
+#else
     printf("        .set OUTPUT_BIAS, %d\n", OUTPUT_BIAS + 0x8000);
     for (int u = 0; u < 8; u++) {
         printf("        .set NEGATIVE_%d, %d\n", u, (SIGN[u] < 0) != FORM[u].turned);
@@ -359,6 +444,7 @@ static void print_constants(void)
         printf("        .set CENTRE_%d, %d\n", u, FORM[u].centre);
     }
     for (int i = 0; i < 16; i++) printf("        .set WIDE_%d, %d\n", i, is_wide(i));
+#endif
 }
 
 int main(int argc, char **argv)
@@ -382,8 +468,10 @@ int main(int argc, char **argv)
         return 2;
     }
 
+#ifndef EVAL_CLASSIC
     check_updates();
     check_score();
+#endif
     fill_joined();
     puts("; Written by gen_tables.c.\n        .section .rodata.joined,\"a\"\n        .p2align 8");
     print_bytes("JOINED", joined, 256);
@@ -420,6 +508,10 @@ int main(int argc, char **argv)
     state_keys[24] = HASH_BLACK;
     print_keys("HASH_STATE", state_keys, 25);
     print_castle_keys();
+#ifdef EVAL_CLASSIC
+    print_evaluation();
+#else
     print_network();
+#endif
     return 0;
 }

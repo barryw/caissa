@@ -48,7 +48,7 @@ CFLAGS ?= -O2
 CFLAGS += -std=c99 -D_DEFAULT_SOURCE -Wall -Wextra
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all
 
-# The evaluation: curve, the network, or classic, which has none and is there in the model only: docs/CLASSIC-DESIGN.md.
+# The evaluation of the model and of the engine: curve, the network, or classic, which has none: docs/CLASSIC-DESIGN.md.
 EVAL := curve
 EVALS := curve classic
 ifneq ($(words $(EVAL))$(filter $(EVALS),$(EVAL)),1$(EVAL))
@@ -64,6 +64,9 @@ ifeq ($(EVAL),classic)
 INCLUDES += -DEVAL_CLASSIC
 MODEL_DEPS += model/eval_classic.h
 endif
+CLASSIC := $(if $(filter classic,$(EVAL)),1,0)
+# The engine and what runs it in the simulator go here.
+SIMS := $(if $(filter 1,$(CLASSIC)),build/classic/6502,build/6502)
 # test_search is also built with other table and move storage sizes.
 SIZES := tt0 tt256 s330
 SIZE_tt0 := -DTT_ENTRIES=0
@@ -75,7 +78,7 @@ C_TESTS := $(B)/test_position $(B)/test_moves $(B)/test_eval \
 MOS ?= $(HOME)/Git/llvm-mos/build/bin
 export MOS X64SC XPLUS4
 
-# The 6502 core: core.bin and core.sym in IMAGE, build/6502. BASE, WORK, TT and ZP place it (numbers as
+# The 6502 core: core.bin and core.sym in IMAGE, build/6502, with EVAL=classic build/classic/6502. BASE, WORK, TT and ZP place it (numbers as
 # 0x2000; the first three begin a page), TT_KB is 0, 2 or 4, and BOOK=1 adds the opening book, src/book.bin,
 # which tools/train/make_book.py makes. Left out, WORK is the first page after the image, with the room that it has to
 # grow, and TT the first after WORK: with the book that is too high for a BASE over 0x1800. src/link.ld checks that all
@@ -91,26 +94,27 @@ ZP := 0x02
 ROMS := 1
 STORAGE_MOVES := 448
 ASM := src
-IMAGE := build/6502
+IMAGE := $(SIMS)
 VERSION := $(shell cat VERSION)
-CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK ROMS STORAGE_MOVES,--defsym=$(v)=$($(v))) \
+CORE_VARIABLES := $(foreach v,BASE WORK TT TT_KB ZP BOOK ROMS STORAGE_MOVES CLASSIC,--defsym=$(v)=$($(v))) \
     $(join --defsym=VERSION_MAJOR= --defsym=VERSION_MINOR= --defsym=VERSION_PATCH=,$(subst ., ,$(VERSION)))
-CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position eval exchange table bareking search api fen game book tables)
+CORE_OBJECTS := $(patsubst %,$(IMAGE)/%.o,attack moves position $(if $(filter 1,$(CLASSIC)),eval_classic,eval) exchange table bareking search api fen game book tables)
 
-.PHONY: image FORCE needs-image
-needs-image:
-	@test $(EVAL) = curve || { echo "there is no 6502 image of EVAL=$(EVAL) yet" >&2; exit 1; }
+.PHONY: image FORCE needs-curve
+# For what has one place in build/, whatever the evaluation, and is made of the network's engine.
+needs-curve:
+	@test $(EVAL) = curve || { echo "there is none with EVAL=$(EVAL) yet" >&2; exit 1; }
 image: $(IMAGE)/core.bin          ## the engine, build/6502/core.bin, and its symbols, core.sym; BASE, TT_KB and others place it
 
 # Changes when a variable does, so that the image is built again. A second later, for make 3.81 of macOS compares
 # whole seconds: what was built in this one would pass for newer.
-$(IMAGE)/variables: FORCE | needs-image
+$(IMAGE)/variables: FORCE
 	@mkdir -p $(@D)
 	@echo '$(CORE_VARIABLES)' | cmp -s - $@ || { test ! -e $@ || sleep 1; echo '$(CORE_VARIABLES)' > $@; }
 
-$(IMAGE)/gen_tables: $(ASM)/gen_tables.c model/curve_weights.h build/hash_keys.h | needs-image
+$(IMAGE)/gen_tables: $(ASM)/gen_tables.c model/$(EVAL)_weights.h $(if $(filter 1,$(CLASSIC)),model/classic_tables.h model/eval_classic.h) build/hash_keys.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -Imodel -Ibuild $< -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) $< -o $@
 
 $(IMAGE)/tables.s: $(IMAGE)/gen_tables
 	$< tables > $@.tmp && mv $@.tmp $@
@@ -119,7 +123,7 @@ $(IMAGE)/constants.inc: $(IMAGE)/gen_tables
 
 $(IMAGE)/%.o: $(ASM)/%.s $(ASM)/layout.inc $(IMAGE)/constants.inc $(IMAGE)/variables
 	$(ASSEMBLE)
-$(IMAGE)/book.o: $(ASM)/book.bin
+$(IMAGE)/book.o: $(ASM)/book.bin $(ASM)/book_classic.bin
 $(IMAGE)/tables.o: $(IMAGE)/tables.s $(IMAGE)/variables
 	$(ASSEMBLE)
 
@@ -285,7 +289,7 @@ $(IMAGE)/chess.prg: $(IMAGE)/chess-alone.prg $(IMAGE)/core.bin
 # The tournament program with its own image of the engine: with the book, BASIC switched out, and a zero page that leaves the
 # compiler's alone. examples/tournament/tournament.c has the map of the memory.
 .PHONY: tournament
-TOURNAMENT := build/tournament
+TOURNAMENT := $(if $(filter 1,$(CLASSIC)),build/classic/tournament,build/tournament)
 # The tests take caissa.prg, for which no VICE is needed.
 TOURNAMENT_FILE := caissa.d64
 tournament:     ## a game by hand with clocks and main lines to watch, build/tournament/caissa.d64; docs/TOURNAMENT.md
@@ -297,7 +301,7 @@ $(TOURNAMENT)/alone.prg: examples/tournament/tournament.c examples/tournament/li
 	echo 'ASSERT(__heap_start <= $(BASE), "tournament.c is too long: it reaches the engine")' '__stack = 0x0800;' > $(TOURNAMENT)/fits.ld
 # For size. No function of it runs twice at a time, though the hook runs in the middle of a command.
 	$(CC64) -Oz -Wall -Wextra -mlto-zp=0 -fnonreentrant -fno-inline-functions -Wl,-mllvm,-enable-machine-outliner=always \
-	    -DCAISSA_BASE=$(BASE) -I$(ASM)/include -I$(TOURNAMENT) $< $(TOURNAMENT)/fits.ld -o $@
+	    -DCAISSA_BASE=$(BASE) -DCLASSIC=$(CLASSIC) -I$(ASM)/include -I$(TOURNAMENT) $< $(TOURNAMENT)/fits.ld -o $@
 $(TOURNAMENT)/caissa.prg: $(TOURNAMENT)/alone.prg $(TOURNAMENT)/core.bin
 	{ cat $<; head -c $$(($(BASE) - 0x0801 + 2 - $$(wc -c < $<))) /dev/zero; cat $(TOURNAMENT)/core.bin; } > $@.tmp && mv $@.tmp $@
 $(TOURNAMENT)/caissa.d64: $(TOURNAMENT)/caissa.prg
@@ -323,29 +327,32 @@ release:        ## the archives for a release, build/release/caissa-VERSION.tar.
 	rm -rf "$(RELEASE)/book"
 
 # shadow is for an image with TT_KB=4; its table is the model's, so the other sizes have their own.
-SHADOWS := build/6502/shadow build/6502/shadow-tt0 build/6502/shadow-tt2
-build/6502/shadow-tt0: TABLE := $(SIZE_tt0)
-build/6502/shadow-tt2: TABLE := $(SIZE_tt256)
+SHADOWS := $(SIMS)/shadow $(SIMS)/shadow-tt0 $(SIMS)/shadow-tt2
+$(SIMS)/shadow-tt0: TABLE := $(SIZE_tt0)
+$(SIMS)/shadow-tt2: TABLE := $(SIZE_tt256)
 # core_sim runs the finished core beside a model of the same sizes: -small with 330 moves of storage.
-CORE_SIMS := build/6502/core_sim build/6502/core_sim-tt0 build/6502/core_sim-tt2 build/6502/core_sim-small
-build/6502/core_sim-tt0: TABLE := $(SIZE_tt0)
-build/6502/core_sim-tt2: TABLE := $(SIZE_tt256)
-build/6502/core_sim-small: TABLE := $(SIZE_s330)
+CORE_SIMS := $(SIMS)/core_sim $(SIMS)/core_sim-tt0 $(SIMS)/core_sim-tt2 $(SIMS)/core_sim-small
+$(SIMS)/core_sim-tt0: TABLE := $(SIZE_tt0)
+$(SIMS)/core_sim-tt2: TABLE := $(SIZE_tt256)
+$(SIMS)/core_sim-small: TABLE := $(SIZE_s330)
 SIM := tools/sim/nmos6502.c tools/sim/cpu6502.c
+ifeq ($(CLASSIC),1)
+MODEL_DEPS += model/classic_tables.h
+endif
 # search.c with other names for the static functions that shadow wraps, where they are defined.
 SHADOWED := is_quiet|take_best_capture|wins_too_little|find_best_quiet|add_history|halve_history|table_entry|table_store|evaluate|has_room|has_piece|fifty_out_of_reach
-build/6502/search_for_shadow.c: model/search.c Makefile
+$(SIMS)/search_for_shadow.c: model/search.c Makefile
 	@mkdir -p $(@D)
 	sed -E -e 's/^(static [a-zA-Z0-9_]+ \*?)($(SHADOWED))\(/\1model_\2(/' \
 	    -e 's/^\} TableEntry;$$/& static TableEntry *table_entry(uint32_t, uint8_t *, bool *);/' \
 	    $< > $@.tmp && mv $@.tmp $@
 $(SHADOWS): tools/sim/shadow.c tools/sim/state.h tools/sim/nmos6502.h tools/sim/cpu6502.h $(SIM) \
-                   model/main.c build/6502/search_for_shadow.c $(MODEL_DEPS) | needs-image
-	$(CC) $(CFLAGS) $(INCLUDES) -Ibuild/6502 -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
+                   model/main.c $(SIMS)/search_for_shadow.c $(MODEL_DEPS)
+	$(CC) $(CFLAGS) $(INCLUDES) -I$(SIMS) -Itools/sim $(TABLE) $< $(SIM) $(if $(filter 0,$(CLASSIC)),model/eval_curve.c) -o $@
 $(CORE_SIMS): tools/sim/core_sim.c tools/sim/state.h tools/sim/nmos6502.h tools/sim/cpu6502.h $(SIM) \
-              model/main.c $(MODEL_DEPS) | needs-image
+              model/main.c $(MODEL_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) -Itools/sim $(TABLE) $< $(SIM) model/eval_curve.c -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) -Itools/sim $(TABLE) $< $(SIM) model/eval_$(EVAL).c -o $@
 
 # What the evaluation of Classic costs on the 6502, with a pawn cache of 32 and of 64 entries: as it says itself, with
 #   build/classic/timing-32 build/classic/kernel-32 tests/positions.txt 4100
@@ -353,7 +360,7 @@ KERNEL := build/classic
 KERNELS := $(KERNEL)/timing-32 $(KERNEL)/timing-64 $(KERNEL)/kernel-32.bin $(KERNEL)/kernel-64.bin
 .PHONY: kernels
 kernels: $(KERNELS)     ## the evaluation of Classic for the 6502, and the program that times it
-CLASSIC_DEPS := model/eval_classic.c model/eval_classic.h model/classic_weights.h
+CLASSIC_DEPS := model/eval_classic.c model/eval_classic.h model/classic_tables.h model/classic_weights.h
 $(KERNEL)/timing-%: tools/sim/classic_timing.c model/main.c tools/sim/cpu6502.c tools/sim/cpu6502.h $(MODEL_DEPS) $(CLASSIC_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -DEVAL_CLASSIC -DCACHE_ENTRIES=$* -Itools/sim $< tools/sim/cpu6502.c $(filter-out model/eval_%.c,$(MODEL)) -o $@
@@ -366,6 +373,8 @@ $(KERNEL)/kernel-%.elf: tools/sim/classic.s $(KERNEL)/timing-%
 $(KERNEL)/kernel-%.bin: $(KERNEL)/kernel-%.elf
 	$(MOS)/llvm-nm -g $< > $(KERNEL)/kernel-$*.sym
 	$(MOS)/llvm-objcopy -O binary $< $@
+
+release build/plus4/chess.prg build/plus4/smoke.prg $(SUITES): | needs-curve
 
 TOOLS := $(FC) build/keycolossus build/chesscard build/mm5        # what the tests in Python play with
 
@@ -435,8 +444,11 @@ has-python:
 	@$(PY) -c 'import chess, numpy, pytest' || \
 	    { echo "$(PY) does not run, or lacks one of chess, numpy and pytest: PY= is a Python 3 that has them" >&2; exit 1; }
 
+# The engine with the evaluation of Classic has these tests of the network's, too.
+CORE_CLASSIC = EVAL=classic $(PYTEST) $(patsubst %,tests/test_%.py,shadow core embed game game_ponder place tournament)
 test: has-python all c-test c-test-classic     ## every test; those of programs that are not here are skipped
 	$(PYTEST) tests
+	$(CORE_CLASSIC)
 
 # These took 385 of 426 seconds.
 SLOW := core shadow match colossus quirkafleeg leo chessxl
@@ -490,6 +502,10 @@ test-vice: has-python hosts     ## the example hosts, the placed engine and the 
 
 c-test: $(C_TESTS) $(C_TESTS:$(B)/%=run-%) size-limits
 
+.PHONY: core-test-classic
+core-test-classic: has-python
+	$(CORE_CLASSIC)
+
 .PHONY: c-test-classic
 c-test-classic: build/hash_keys.h       # made first, or both would make it
 	@$(MAKE) --no-print-directory EVAL=classic c-test
@@ -533,7 +549,8 @@ clean:          ## removes what the build made, by name: matches and data in bui
 	rm -f $(foreach model,pal ntsc,$(PICTURES:%=build/chess/%-$(model).png))
 	rm -f $(patsubst $(IMAGE)/%,$(TOURNAMENT)/%,$(CORE_OBJECTS)) $(addprefix $(TOURNAMENT)/,variables gen_tables tables.s constants.inc core.elf \
 	    core.bin core.sym places.h fits.ld alone.prg alone.prg.elf caissa.prg caissa.d64)
-	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) build/6502/search_for_shadow.c $(addprefix $(IMAGE)/,variables \
+	rm -f $(CORE_OBJECTS) $(SHADOWS) $(CORE_SIMS) $(SIMS)/search_for_shadow.c $(addprefix $(IMAGE)/,variables \
 	    gen_tables tables.s constants.inc core.elf core.bin core.sym core.prg caissa.rel place.o place.bin fits.ld example.prg example.prg.elf \
 	    fits-chess.ld chess-alone.prg chess-alone.prg.elf chess.prg \
 	    basic.prg hosts.d64 caissa.a caissa.asm caissa.inc)
+	$(if $(filter 0,$(CLASSIC)),@$(MAKE) --no-print-directory EVAL=classic clean)

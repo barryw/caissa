@@ -6,6 +6,12 @@
 #include <ctype.h>
 
 #include "nmos6502.h"
+#ifdef EVAL_CLASSIC
+#include "classic_tables.h"
+enum { IS_CLASSIC = 1 };
+#else
+enum { IS_CLASSIC = 0 };
+#endif
 
 #define CALLER 0x0300
 
@@ -92,7 +98,7 @@ static uint16_t core_score(int16_t score) { return score ^ 0x8000; }
 /* Addresses of layout.inc. */
 static struct {
     uint16_t zp, zp_end, work, work_end, joined;
-    uint16_t acc_own, acc_other, acc_high, side, castle, ep, ply;
+    uint16_t side, castle, ep, ply;
     uint16_t others, king_w, king_b, checker, mv_from, mv_to, mv_code;
     uint16_t fullmove, edge_below, board, slots, edge_above, list_sq, list_piece;
     uint16_t undo_from, undo_to, undo_cap_slot, undo_castle, undo_ep, halfmoves, reversibles;
@@ -100,7 +106,13 @@ static struct {
     uint16_t history, losing, victim, node_arrays, node_alpha_low, node_alpha_high, node_best_low, node_best_high;
     uint16_t node_move_from, node_move_to, node_depth, other_search, found_score;
     uint16_t table_ptr, table_first, table_second;
-    uint16_t PATCH, centre[8], evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, ROW_LOW, other_half, seen;
+    uint16_t seen;
+#ifdef EVAL_CLASSIC
+    uint16_t mg_low, mg_high, eg_low, eg_high, turn, turn_black, pawn_key, officers, pawns, cache, cache_black;
+#else
+    uint16_t acc_own, acc_other, acc_high;
+    uint16_t PATCH, centre[8], evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, ROW_LOW, other_half;
+#endif
 } at;
 static int plies, past_size;        /* that have accumulators; bytes of a plane of hashes */
 static int storage_size;            /* moves that the image has room for */
@@ -112,26 +124,33 @@ static void find_layout(void)
     at.work = symbol("WORK");
     at.joined = symbol("JOINED");
     FIND(zp_end); FIND(work_end);
-    FIND(acc_own); FIND(acc_other); FIND(acc_high); FIND(side); FIND(castle); FIND(ep);
+    FIND(side); FIND(castle); FIND(ep);
     FIND(ply); FIND(others);
     FIND(king_w); FIND(king_b); FIND(checker); FIND(mv_from); FIND(mv_to); FIND(mv_code);
     FIND(fullmove); FIND(edge_below); FIND(board); FIND(slots); FIND(edge_above);
     FIND(list_sq); FIND(list_piece);
     FIND(undo_from); FIND(undo_to); FIND(undo_cap_slot); FIND(undo_castle); FIND(undo_ep);
     FIND(halfmoves); FIND(reversibles); FIND(now_hash); FIND(end);
-    FIND(storage_from); FIND(storage_to); FIND(PATCH); FIND(evaluate_ply);
+    FIND(storage_from); FIND(storage_to); FIND(seen);
     FIND(history); FIND(losing); FIND(victim);
     FIND(node_arrays); FIND(node_alpha_low); FIND(node_alpha_high); FIND(node_best_low); FIND(node_best_high);
     FIND(node_move_from); FIND(node_move_to); FIND(node_depth); FIND(other_search);
     FIND(table_ptr); FIND(table_first); FIND(table_second);
     at.found_score = symbol("value");
-    FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from); FIND(ROW_LOW); FIND(seen); FIND(other_half);
-#undef FIND
+#ifdef EVAL_CLASSIC
+    FIND(mg_low); FIND(mg_high); FIND(eg_low); FIND(eg_high); FIND(turn); FIND(turn_black); FIND(pawn_key);
+    FIND(officers); FIND(pawns); FIND(cache); FIND(cache_black);
+#else
+    FIND(acc_own); FIND(acc_other); FIND(acc_high); FIND(PATCH); FIND(evaluate_ply);
+    FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from); FIND(ROW_LOW); FIND(other_half);
     for (int u = 0; u < 8; u++) {
         char name[] = "CENTRE_0";
         name[7] += u;
         at.centre[u] = symbol(name);
     }
+#endif
+#undef FIND
+    if (symbol("CLASSIC") != IS_CLASSIC) fail("the image has another evaluation than this program");
     plies = symbol("PLIES");
     past_size = symbol("PAST");
     storage_size = at.storage_to - at.storage_from;
@@ -185,15 +204,44 @@ static void note(const char *name, int index, int value, int right)
     right_value = right & 0xFFFF;
 }
 
+#ifdef EVAL_CLASSIC
+/* The state of the evaluation: the pawns and the officers of the position on the board, and unless they wait, how
+ * the two sides see it and the sums of its ply. */
+static void check_sums(const Position *p, bool late)
+{
+    int count[2][7] = { { 0 } }, mg, eg;
+    uint8_t pawns[20] = { 0 };
+
+    for (int side = 0; side < 2; side++)
+        for (int i = 0; i < 16; i++) {
+            uint8_t sq = p->list_sq[side][i], type = PIECE_TYPE(p->list_piece[side][i]);
+            if (sq == NONE) continue;
+            count[side][type]++;
+            if (type == PAWN) pawns[10 * side + 1 + (sq & 7)] ^= 1 << ((side ? 7 - (sq >> 4) : sq >> 4) - 1);
+        }
+    for (int i = 0; i < 20; i++) note("pawns", i, cpu.mem[at.pawns + i], pawns[i]);
+    for (int i = 0; i < 4; i++) note("pawn_key", i, cpu.mem[at.pawn_key + i], p->eval.pawn_key >> 8 * i & 0xFF);
+    note("officers", 0, cpu.mem[at.officers], count[WHITE][KNIGHT] + count[WHITE][BISHOP] + count[WHITE][ROOK]
+         + count[WHITE][QUEEN] + 16 * (count[BLACK][KNIGHT] + count[BLACK][BISHOP] + count[BLACK][ROOK] + count[BLACK][QUEEN]));
+    if (late) return;
+    note("turn", 0, cpu.mem[at.turn], p->eval.turn[WHITE]);
+    note("turn_black", 0, cpu.mem[at.turn_black], p->eval.turn[BLACK]);
+    mg = cpu.mem[at.mg_low + p->ply] | cpu.mem[at.mg_high + p->ply] << 8;
+    eg = cpu.mem[at.eg_low + p->ply] | cpu.mem[at.eg_high + p->ply] << 8;
+    note("sum of the middlegame", p->ply, mg, p->eval.mg + state_bias(count, 0));
+    note("sum of the endgame", p->ply, eg, p->eval.eg + state_bias(count, 1));
+}
+#else
 /* The state of the evaluation: how the two sides see the board; the sums, from the low bytes and the
  * high ones; and what is patched for the high ones in both copies of the evaluation. In a deep position
  * the sums are those of the ply the core left them at: see eval.s. */
-static void check_sums(const Position *p)
+static void check_sums(const Position *p, bool late)
 {
     static int16_t sums[MAX_PLY + 1][2][8];
     bool deep = cpu.mem[at.log_top] == 0xFF;
     int ply = deep ? cpu.mem[at.deep_from] : p->ply, side = p->side ^ ((p->ply - ply) & 1);
 
+    if (late) return;
     memcpy(sums[p->ply], p->eval.sum, sizeof sums[0]);
     for (int i = 0; i < 128; i++)
         note("ROW_LOW", i, cpu.mem[at.ROW_LOW + i],
@@ -213,6 +261,7 @@ static void check_sums(const Position *p)
         note("evaluate_black", place, cpu.mem[at.evaluate_black + place], row);
     }
 }
+#endif
 
 /* Goes over all the model has but the evaluation. What it leaves behind as old data is left
  * out: undo entries from ply on, and those a null move does not write. */

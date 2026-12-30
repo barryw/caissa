@@ -1,5 +1,5 @@
-/* Places the 6502 core and checks the limits of its memory. BASE, WORK, TT, TT_KB, ZP, BOOK and
- * ROMS come from the command line. A region counts with its whole limit, so that a build
+/* Places the 6502 core and checks the limits of its memory. BASE, WORK, TT, TT_KB, ZP, BOOK,
+ * ROMS and CLASSIC come from the command line. A region counts with its whole limit, so that a build
  * that fits today still fits when later code fills it. */
 
 CODE_LIMIT = 14336;
@@ -21,7 +21,7 @@ SECTIONS
      * leave there. So the room that is left is in one piece, before them. */
     .tables BASE + CODE_LIMIT - 0x600 : { tables_start = .; *(SORT_BY_ALIGNMENT(.rodata) SORT_BY_ALIGNMENT(.rodata.*)) *(.host) }
     code_end = .;
-    .eval BASE + CODE_LIMIT : { *(.eval) }
+    .eval BASE + CODE_LIMIT : { *(.eval) *(.eval.code) }
     eval_end = .;
     /* What a user interface plugs into. It is behind all that plays, which so lies where it did without it. Filled up,
      * so that the length in the header, by which the placers go, is that of the room to grow, too.
@@ -82,8 +82,6 @@ ASSERT(quiet_from / 256 == quiet_end / 256, "find_best_quiet crosses a page: slo
 ASSERT(stage_from - stage_make_quiets <= 128 && stage_quiets - stage_from <= 127,
        "a stage of next is too far from stage_jump")
 
-/* What position.s and eval.s take for granted. */
+/* What position.s and the evaluation take for granted. */
 ASSERT(position_end == update_quiet, "quiet_finish must run on into update_quiet")
 ASSERT(MAKE_VECTORS % 256 == 0, "make finds no vectors")
-ASSERT(white_end - evaluate_white == black_end - evaluate_black && white_end - evaluate_white < 256,
-       "an event patches both copies of the evaluation at the same offset")

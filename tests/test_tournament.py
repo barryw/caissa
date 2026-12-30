@@ -12,7 +12,8 @@ import pytest
 from test_chess import DELETE, Sim
 from test_shadow import ROOT, make
 
-MADE = ROOT / "build/tournament"
+EVAL = os.environ.get("EVAL", "curve")
+MADE = ROOT / ("build/tournament" if EVAL == "curve" else f"build/{EVAL}/tournament")
 BLOCK, LOG = 0x4440, 0xCC00
 SCREEN, LIST = 0xE000, 0xE400
 F1, F3, F5, F7 = map(chr, range(0x85, 0x89))
@@ -102,7 +103,8 @@ class Game:
     def answer(self, seconds=60):
         """Its move, after which it is the player's turn."""
         count = len(self.board.move_stack)
-        self.wait(lambda: self.number() > count and self.word(BLOCK + 32) > count and self.look()[PROMPT] == YOURS, "its move", seconds)
+        self.wait(lambda: self.number() > count and self.word(BLOCK + 32) > count
+                  and (self.look()[PROMPT] == YOURS or " wins" in self.look()[STATUS] or "Draw" in self.look()[STATUS]), "its move", seconds)
         code = self.word(LOG + 2 * count)
         promotes = {0x00: chess.QUEEN, 0x08: chess.ROOK, 0x80: chess.BISHOP, 0x88: chess.KNIGHT}[code >> 8 & 0x88]
         start, end = (chess.square(place & 7, place >> 4) for place in (code & 0x77, code >> 8 & 0x77))
@@ -112,15 +114,32 @@ class Game:
         assert f"{chess.square_name(start)}-{chess.square_name(end)}" in self.look()[SAYS]
         self.board.push(move)
         self.agree()
+        over = " wins" in self.look()[STATUS] or "Draw" in self.look()[STATUS]
+        assert over == is_over(self.board), self.look()[STATUS]
         assert not self.machine.memory[0xD404] and not self.machine.memory[0xD418], "the beep goes on"
         return move
 
     def expects(self):
         status = self.look()[STATUS][PANEL:]
-        return self.legal(self.board, status.split()[-1]) if status.startswith("I expect") else None
+        said = re.fullmatch(r"I expect (\S+)", status.strip())      # without the move it is being drawn
+        return self.legal(self.board, said[1]) if said else None
 
     def jiffies(self):
         return int.from_bytes(self.machine.read(0xA0, 3), "big")
+
+
+def is_over(board):
+    """As the engine has it: a draw by repetition or 50 moves is one when it is there, not when a move could bring it."""
+    return board.is_game_over() or board.is_repetition(3) or board.halfmove_clock >= 100
+
+
+def test_a_repetition_that_is_only_possible_ends_no_game():
+    board = chess.Board()
+    for uci in "g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1".split():
+        board.push_uci(uci)
+    assert board.is_game_over(claim_draw=True) and not is_over(board)
+    board.push_uci("f6g8")
+    assert is_over(board)
 
 
 @pytest.fixture(scope="module")
@@ -171,7 +190,7 @@ def test_a_game_with_its_lines_and_its_guesses(machine):
                 lines += len(found)
                 long += sum(len(line) > 1 for line in found)
         game.answer()
-        if game.board.is_game_over():
+        if is_over(game.board):
             break
     assert expected >= 3 and surprised >= 3, (expected, surprised)
     assert lines > 20 and long > lines / 2, (lines, long)
@@ -316,7 +335,7 @@ def test_forty_moves_and_forty_more(machine):
         game.wait(lambda: game.look()[PROMPT] == ITS, "its turn")
         machine.type(" ")
         game.answer()
-        assert not game.board.is_game_over(), "another seed is needed"
+        assert not is_over(game.board), "another seed is needed"
         for row in 2, 4:
             time, count = clock(row)
             assert count == 40 - move % 40
@@ -376,7 +395,7 @@ def test_to_the_end(machine):
         moves = sorted(game.board.legal_moves, key=lambda m: (game.board.piece_type_at(m.from_square) not in (chess.PAWN, chess.KING), m.uci()))
         game.type_move(moves[0])
         game.board.push(moves[0])
-        if game.board.is_game_over():
+        if is_over(game.board):
             break
         count = len(game.board.move_stack)
         game.wait(lambda: game.number() > count, "its move")

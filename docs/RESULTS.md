@@ -65,7 +65,7 @@ The sides were `asm:build/6502/core:886723200:uneven:0.87:clock:40/7200+40/7200:
 
 ## Without the network: Classic
 
-[Caïssa Classic](CLASSIC-DESIGN.md) has terms with names and fixed weights in place of the network. **These are readings of the model in C, not of an engine on a 6502**: there is no 6502 image of it yet. All of this is the Classic of commit `e612694`, before stage 3 of its design, with 64 entries in its pawn cache.
+[Caïssa Classic](CLASSIC-DESIGN.md) has terms with names and fixed weights in place of the network. **These are readings of the model in C, not of an engine on a 6502**. They were played before there was a 6502 image of it. All of this is the Classic of commit `e612694`, before stage 3 of its design, with 64 entries in its pawn cache.
 
 ### With weights for the search of today
 

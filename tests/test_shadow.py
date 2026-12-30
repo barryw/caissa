@@ -1,7 +1,10 @@
 """The 6502 core, routine by routine: each gives the model's answer in the model's own
 searches and in random games, and together they count the moves of known positions. A wrong one
-is noticed, and an image that breaks a memory limit does not link."""
+is noticed, and an image that breaks a memory limit does not link.
+
+The environment variable EVAL says which engine these tests are for, as it does to make: curve or classic."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -13,11 +16,17 @@ import pytest
 
 from test_perft import ROOT, POSITIONS as PERFT
 
-BUILD = ROOT / "build/6502"
+EVAL = os.environ.get("EVAL", "curve")
+CLASSIC = EVAL == "classic"
+MADE = "build/classic/6502" if CLASSIC else "build/6502"        # where make puts the engine and the simulators
+BUILD = ROOT / MADE
+MODEL = ROOT / f"build/{EVAL}/model"
+EVALUATION, EVALUATION_STATE = ("evaluate_terms", "pawns") if CLASSIC else ("evaluate_net", "acc_high")
+of_the_network = pytest.mark.skipif(CLASSIC, reason="the network's")
 POSITIONS = (ROOT / "tests/positions.txt").read_text().splitlines()
 ROUTINES = ("move_legal", "in_check_after", "in_check", "gen_captures",
             "gen_quiets", "make", "unmake", "make_null", "unmake_null", "is_repetition",
-            "evaluate_net", "move_pseudo_legal", "is_quiet", "exchange_ok", "take_best_capture",
+            EVALUATION, "move_pseudo_legal", "is_quiet", "exchange_ok", "take_best_capture",
             "wins_too_little", "find_best_quiet", "add_history", "halve_history", "table_find",
             "table_read", "table_store", "evaluate", "has_room", "has_piece", "fifty_out_of_reach")
 OUTSIDE_SEARCH = ("attack_scan", "commit", "eval_reset")
@@ -90,6 +99,13 @@ EQUALS = ["fen n7/1p2nb1p/1NrrB2k/3p2N1/p7/2PP1BK1/2R5/8 w - - 0 1",
           "fen 1rQQ2rR/1pPKPn2/1PNP4/2P5/2R3N1/2b4B/8/2k5 b - - 0 1"]
 
 
+# As much and as little as the evaluation can meet.
+EDGES = ["fen 4k3/8/8/8/8/8/8/4K3 w - - 0 1", "fen Kbnn1kb1/PP1q4/q4q2/2q4q/4q3/1q4q1/3q4/r6r b - - 0 1",
+         "fen 4k3/8/8/8/8/8/QQQQQRBN/QQQQKBNR b - - 0 1", "fen 4knnn/nnnnnnn1/8/8/8/8/1NNNNNNN/NNN1K3 w - - 0 1",
+         "fen 2b1kb2/bbbbbbbb/8/8/8/8/BBBBBBBB/2B1KB2 w - - 0 1", "fen r3k2r/rrrrrrrr/8/8/8/8/RRRRRRRR/R3K2R b - - 0 1",
+         "fen 4k3/8/P7/P6p/P6p/P6p/P6p/4K3 w - - 0 1", "fen n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1"]
+
+
 def crowded(count, seed):
     """Random positions that the model takes, with many exchanges: most pieces stand about one
     square, which is on the first or last rank one time in three or more."""
@@ -118,7 +134,8 @@ def crowded(count, seed):
 # What stands beside a king that meets a bare one: first all that cannot mate, then what can. Bishops
 # are L and D for the colour of their square.
 AGAINST_BARE = ["", "N", "L", "D", "NN", "LL", "DDD",
-                "NNN", "NNNN", "LN", "DDN", "LNN", "LD", "LLD", "P", "R", "Q", "NP", "NNR", "LLQP"]
+                "NNN", "NNNN", "LN", "DDN", "LNN", "LD", "LLD", "P", "R", "Q", "NP", "NNR", "LLQP",
+                "QQQQQQQ", "QQQQQQQQQ"]             # near the limit of a score and at it, with Classic
 
 
 def bare_kings(count, seed):
@@ -144,7 +161,7 @@ def bare_kings(count, seed):
 
 
 def make(*arguments):
-    return subprocess.run(["make", "-s", "-C", str(ROOT), *map(str, arguments)],
+    return subprocess.run(["make", "-s", "-C", str(ROOT), f"EVAL={EVAL}", *map(str, arguments)],
                           capture_output=True, text=True)
 
 
@@ -155,7 +172,7 @@ def shadow(image, *arguments, program="shadow"):
 
 @pytest.fixture(scope="module")
 def image():
-    made = make("image", "build/6502/shadow")
+    made = make("image", f"{MADE}/shadow")
     assert made.returncode == 0, made.stdout + made.stderr
     return BUILD / "core"
 
@@ -175,7 +192,7 @@ def altered(image, where, address, change):
 
 
 def test_every_routine_does_what_the_model_does(image, tmp_path):
-    lines = POSITIONS[::5] + RARE_LINES
+    lines = POSITIONS[::5] + RARE_LINES + EDGES
 
     def run(half):
         (tmp_path / str(half)).write_text("\n".join(lines[half::2]) + "\n")
@@ -246,7 +263,7 @@ def other_tables(image, tmp_path_factory):
         where = tmp_path_factory.mktemp(f"tt{size}")
         for name in ("gen_tables", "tables.s", "constants.inc"):
             shutil.copy2(image.parent / name, where)
-        made = make("image", f"build/6502/shadow-tt{size}", f"IMAGE={where}", f"TT_KB={size}", *variables)
+        made = make("image", f"{MADE}/shadow-tt{size}", f"IMAGE={where}", f"TT_KB={size}", *variables)
         assert made.returncode == 0, made.stdout + made.stderr
         return f"shadow-tt{size}", where / "core"
     with ThreadPoolExecutor() as pool:
@@ -290,6 +307,7 @@ def test_room_and_the_fifty_moves(image):
         str(448 + 1 - most) for most in (321, 8 + 8 * 12, 8 + 8 * 12, 8 + 8 * 4)]
 
 
+@of_the_network
 def test_a_wrong_weight_is_noticed(image, tmp_path):
     """That of a white pawn on e4."""
     program = image.with_suffix(".bin").read_bytes()
@@ -346,7 +364,7 @@ FAULTS = [
     ("king_safe", "sta storage_from+5", "move_legal", "in storage_from+5"),
     ("king_safe", "sta nodes", "move_legal", "in nodes+0"),
     ("king_safe", "sta node_arrays+9", "move_legal", "in node_alpha_low+9"),
-    ("king_safe", "sta acc_high+3", "move_legal", "in acc_high+3"),
+    ("king_safe", f"sta {EVALUATION_STATE}+3", "move_legal", f"in {EVALUATION_STATE}+3"),
     ("king_safe", "sta JOINED+9", "move_legal", "in JOINED+9"),
     ("king_safe", "inc walk_step", "move_legal", "in walk_step+0"),
     ("king_safe", "sta check_jump_w+1", "move_legal", "in check_jump_w+1"),
@@ -442,10 +460,62 @@ STATE_FAULTS = [
      "the carry does not tell en passant"),
     ("position.s", "        jmp en_passant\n", "        sec\n        rts\n", "ep+0"),
     ("position.s", "        lda kept\n        jsr key_piece\n", "", "now_hash+"),
-    ("position.s", "        lda undo_ep,x\n        sta ep\n        lda log_top\n        bmi",
-     "        lda log_top\n        bmi", "unmake is wrong"),
+    ("position.s", "        lda undo_ep,x\n        sta ep\n        .if CLASSIC == 0\n        lda log_top\n        bmi",
+     "        .if CLASSIC == 0\n        lda log_top\n        bmi", "unmake is wrong"),
     ("position.s", "        bpl make_ep\n", "        bpl make_ep\n        stx nodes\n",
      "in nodes+0"),
+    # Accumulators or sums that wait, and what make says of the table.
+    ("position.s", "        lda #0x80\n        sta seen\n1:\n", "1:\n", "does not have the position"),     # en passant
+    ("position.s", "        bpl update_now                  ; promotion, castling, en passant\n", "",
+     "unmake is wrong|make is wrong|update_late is wrong"),
+    ("position.s", "        cmp table_second,y\n        beq quiet_waits\n", "", "does not have the position"),
+    ("position.s", "        beq 2f\n        cmp table_second,y\n        bne 3f\n",
+     "        beq 2f\n        bne 3f\n", "does not have the position"),
+]
+STATE_FAULTS += [
+    # The state of Classic, move by move, and its evaluation.
+    ("position.s", "        sty pointer\n        pawn_keys\n", "        sty pointer\n", "make is wrong .*pawn_key+"),
+    ("position.s", "        ldx pointer\n        pawn_bits\n        ldy pointer\n", "        ldy pointer\n",
+     "make is wrong .*pawns+"),
+    ("position.s", "        jsr toggle_pawn\n        txa\n", "        txa\n", "make is wrong .*pawns+"),        # taken
+    ("position.s", "        sbc OFFICER,x\n        sta officers\n2:\n", "2:\n", "make is wrong .*officers+0"),
+    ("position.s", "        jsr castled_rook\n", "", "[eg]1g1: sum|[eg]8g8: sum"),
+    ("position.s", "        jsr pawn_moves\n        txa\n        tay\n", "", "[a-h][45][a-h][36]: pawns+"),
+    ("position.s", "        jsr taken_ep\n", "", "[a-h][45][a-h][36]: sum"),
+    ("position.s", "        adc OFFICER,x\n        sta officers\n        .else\n        lda kept\n        ldx #to_row\n",
+     "        .else\n        lda kept\n        ldx #to_row\n", "[a-h][18][qrbn]: officers+0"),
+    ("position.s", "        pawn_keys                       ; the one", "        ; the one", "[a-h][18][qrbn]: pawn_key+"),
+    ("position.s", "        jmp promoted_pawn\n", "        clc\n        rts\n", "[a-h][18][qrbn]: sum"),
+    ("position.s", "        lda mv_to                       ; without", "        lda mv_code                     ; without",
+     "make is wrong .*[a-h][18][qrbn]: "),
+    ("position.s", "        sta board,y\n        .if CLASSIC\n        and #7\n        cmp #PAWN\n        beq pawn_back\n",
+     "        sta board,y\n        .if CLASSIC\n", "unmake is wrong .*pawns+"),
+    ("position.s", "        jmp set_turn\n", "        rts\n", "unmake is wrong .*turn"),
+    ("position.s", "        tax\n        jmp toggle_pawn\n", "        rts\n", "unmake is wrong .*pawns+"),
+    ("position.s", "2:      and #7\n        cmp #PAWN\n        beq 3f\n", "2:      and #7\n        cmp #PAWN\n        bne 3f\n",
+     "unmake is wrong"),
+    ("position.s", "        jsr pawn_back\n        jmp 4f\n", "        jmp 4f\n", "unmake is wrong .*pawns+"),
+    ("eval_classic.s", "        quiet 6, 1\n", "        quiet 6, 0\n", "make is wrong .*sum of the endgame"),
+    ("eval_classic.s", "        and #4\n        bne other_wing\n", "", "update_late is wrong .*turn"),
+    ("eval_classic.s", "        pla\n        pla\n1:      jsr", "1:      jsr",
+     "make is wrong .*over its limit|make is wrong .*sum of the"),
+    ("eval_classic.s", "        eor turn,y\n        tay\nchange_jump:\n", "        eor turn\n        tay\nchange_jump:\n",
+     "make is wrong .*sum of the"),
+    ("eval_classic.s", "        sta_next \\i\n        .endr\n        next_ply\n\n; ----", "        .endr\n        next_ply\n\n; ----",
+     "make_null is wrong .*sum of the"),
+    ("eval_classic.s", "1:      ora turn_left\n        ora #0x70\n", "1:      ora #0x70\n", "turn_black+0"),
+    ("eval_classic.s", "        iny\n        sty change_from\n", "        sty change_from\n", "make is wrong .*sum of the"),
+    ("eval_classic.s", "        lda FILE_BIT,x\n        ora \\runners\n", "        lda FILE_BIT,x\n",
+     "evaluate_terms is wrong"),
+    ("eval_classic.s", "        ora cache_black,x\n", "", "evaluate_terms is wrong .*score"),
+    ("eval_classic.s", "1:      jmp miss\n", "1:\n", "evaluate_terms is wrong"),
+    ("eval_classic.s", "        inc bishops\n", "", "evaluate_terms is wrong .*score"),
+    ("eval_classic.s", "        bcs middlegame\n", "", "evaluate_terms is wrong .*score"),
+    ("eval_classic.s", "        cmp #>MOST\n        bcs limit_above\n", "", "evaluate_terms is wrong .*score"),
+    ("eval_classic.s", "2:      cmp #>(LEAST+0x100)\n        bcc limit_below\n", "2:\n", "evaluate_terms is wrong .*score"),
+    ("eval_classic.s", "        lda distance+1\n        beq small\n", "        lda #0\n        beq small\n",
+     "evaluate_terms is wrong .*score"),
+] if CLASSIC else [
     # How the sides see the files. The view stays that of the root when a king crosses the middle.
     ("position.s", "        lda #KING_QUIET\n", "        lda mv_to\n        and #4\n        eor #4\n        beq 9f\n"
      "        lda #0x70\n9:      sta other_half\n        lda #KING_QUIET\n", "make is wrong"),
@@ -455,16 +525,9 @@ STATE_FAULTS = [
     ("position.s", "        eor #0x10+BLACK\n", "        eor #0x10+BLACK\n        ldx to_row\n        stx to_row_2\n",
      "[ce]5d6: unit+|[ce]4d3: unit+"),      # en passant
     ("position.s", "        eor other_half\n        sta cap_row\n", "        sta cap_row\n", "unit+"),       # the piece taken
-    # Accumulators that wait, and what make says of the table.
-    ("position.s", "        lda #0x80\n        sta seen\n1:\n", "1:\n", "does not have the position"),     # en passant
-    ("position.s", "        bpl update_now                  ; promotion, castling, en passant\n", "",
-     "unmake is wrong|make is wrong|update_late is wrong"),
     ("position.s", "        dec ply                         ; as", "        ; as", "update_late is wrong"),
-    ("position.s", "        cmp table_second,y\n        beq quiet_waits\n", "", "does not have the position"),
-    ("position.s", "        beq 2f\n        cmp table_second,y\n        bne 3f\n",
-     "        beq 2f\n        bne 3f\n", "does not have the position"),
-    ("position.s", "        lda log_top\n        sta log_base,x\n        next_ply\n\n; Writes",
-     "        next_ply\n\n; Writes", "unmake is wrong"),
+    ("position.s", "        sta seen\n        .if CLASSIC == 0\n        lda log_top\n        sta log_base,x\n",
+     "        sta seen\n        .if CLASSIC == 0\n", "unmake is wrong"),
     ("eval.s", "        lda pointer\n        eor other_half\n        sta pointer\n7:",
      "7:", "eval_reset is wrong"),
     ("eval.s", "        lda list_sq+BLACK_LIST\n        view_of_king\n", "        lda list_sq\n        view_of_king\n",
@@ -473,12 +536,14 @@ STATE_FAULTS = [
 GAME_FAULTS = [                             # noticed in random games
     ("position.s", "        inc fullmove\n", "", "fullmove+0"),
     ("position.s", "        adc #GAME_PLIES-4\n", "        adc #GAME_PLIES-6\n", "not seen"),
+    ("position.s", "\nunmake:\n", "\nunmake:\n9:      dex\n        bne 9b\n8:      dex\n        bne 8b\n",
+     "over its limit of cycles"),
+]
+GAME_FAULTS += [] if CLASSIC else [
     ("eval.s", "2:      patch_unit\n        txa\n", "2:      txa\n", "evaluate_white+"),
     ("eval.s", "2:      patch_unit\n        ldx ply\n", "2:      ldx ply\n", "evaluate_white+"),
     ("eval.s", "#0x0F\n        tax\n        dec acc_high,x\n",
      "#0x0F\n        tax\n        inc acc_high,x\n", "unit+"),
-    ("position.s", "\nunmake:\n", "\nunmake:\n9:      dex\n        bne 9b\n8:      dex\n        bne 8b\n",
-     "over its limit of cycles"),
     ("position.s", "        jsr event\n        ldx kept\n", "        ldx kept\n", "unit+"),
     # In deep positions.
     ("position.s", "        bmi update_now                  ; nothing", "        ; nothing", " is wrong"),
@@ -498,9 +563,10 @@ GAME_FAULTS = [                             # noticed in random games
 
 
 def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
+    evaluation, lines = ("eval_classic.s", RARE_LINES + EDGES) if CLASSIC else ("eval.s", RARE_LINES)
     for i, (file, all_faults, positions, number) in enumerate((
-            ("position.s", STATE_FAULTS, RARE_LINES, 50), ("eval.s", STATE_FAULTS, RARE_LINES, 50),
-            ("position.s", GAME_FAULTS, None, 20), ("eval.s", GAME_FAULTS, None, 20))):
+            ("position.s", STATE_FAULTS, lines, 50), (evaluation, STATE_FAULTS, lines, 50),
+            ("position.s", GAME_FAULTS, None, 20), (evaluation, GAME_FAULTS, None, 20))):
         faults = [fault for fault in all_faults if fault[0] == file]
         (tmp_path / str(i)).mkdir()
         results = with_faults(image, tmp_path / str(i), positions, number, file,
@@ -512,6 +578,7 @@ def test_a_wrong_make_or_evaluation_is_noticed(image, tmp_path):
                 (fault, result.stderr)
 
 
+@of_the_network
 def test_a_full_log(image, tmp_path):
     """No search of the tests fills the log. One that is full after 4 events does, and nothing goes wrong; nor
     with one that is full from the start, unless the update goes on and log_top comes to DEEP."""
@@ -579,6 +646,10 @@ BARE_FAULTS = [
     ("        beq 3f\n", "        bne 3f\n", "evaluate", "score "),
     ("        cmp #PAWN                       ;", "        cmp #KNIGHT                     ;", "has_piece", ""),
 ]
+BARE_FAULTS += [                                                            # more than the limit leaves room for
+    ("        sbc #>(MOST_BARE+1)\n        bcc 3f\n", "        sbc #>(MOST_BARE+1)\n        jmp 3f\n", "evaluate", "score "),
+    ("        sbc #>LEAST_BARE\n        bcs 3f\n", "        sbc #>LEAST_BARE\n        jmp 3f\n", "evaluate", "score "),
+] if CLASSIC else []
 LIMIT_FAULTS = [
     ("        lda #12\n", "        lda #13\n", "has_room", "no, not yes"),
     ("6:      cmp #0x60 ", "6:      cmp #0x70 ", "has_room",
@@ -596,7 +667,7 @@ def test_a_wrong_table_or_limit_is_noticed(image, tmp_path):
     def run(i):
         file, faults, *arguments = groups[i]
         (tmp_path / str(i)).mkdir()
-        return with_faults(image, tmp_path / str(i), bare_kings(80, 9), 1, file,
+        return with_faults(image, tmp_path / str(i), bare_kings(4 * len(AGAINST_BARE), 9), 1, file,
                            [fault[:2] for fault in faults], *arguments)
     with ThreadPoolExecutor() as pool:
         for (_, faults, *_), results in zip(groups, pool.map(run, range(len(groups)))):
@@ -630,7 +701,7 @@ def test_a_wrong_configuration_does_not_link(image, tmp_path):
         ("TT_KB=3", "TT_KB must be 0, 2 or 4"),
         ("WORK=0x8080", "BASE, WORK and TT must begin a page"),
         ("ZP=0xC1", "zero page ends after $FF"),
-        ("ZP=0xB0", "would read from $D000 on"),
+        ("ZP=0xB0", "zero page ends after $FF" if CLASSIC else "would read from $D000 on"),
         ("ZP=0x00", "zero page must begin at $02 or later"),
         ("STORAGE_MOVES=700", "working memory exceeds 4096 bytes"),
         ("STORAGE_MOVES=320", "STORAGE_MOVES must be over 320"),
@@ -673,6 +744,7 @@ def test_without_a_table_its_place_does_not_matter(image, tmp_path):
     assert made.returncode == 0 and (tmp_path / "core.bin").exists(), made.stdout + made.stderr
 
 
+@of_the_network
 def test_weights_that_break_an_assumption_are_refused(tmp_path):
     """A new network has to fit what make takes for granted."""
     text = (ROOT / "model/curve_weights.h").read_text()

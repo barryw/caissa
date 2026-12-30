@@ -5,6 +5,7 @@
  * 8694653 training positions, loss 0.47778; 957035 validation positions, loss 0.47782; scale 160, of the weights 169
  *
  * Middlegame and endgame weight of every feature of eval_classic.h, in centipawns. */
+#pragma once
 static const int16_t WEIGHT[824][2] = {
     /* pawn_square */
     {81,126}, {81,126}, {81,126}, {81,126}, {81,126}, {81,126}, {81,126}, {81,126},

@@ -66,7 +66,7 @@ First reading: today's Caïssa with its network, at 5 MHz (`:hz:`), against the 
 
 ## Stage 1: the evaluation back in the model
 
-- `EVAL=curve` (default) or `EVAL=classic`, chosen when it is built; another value is an error. Each has its own directory under `build/`. `EVAL=classic` with a target that needs the 6502 image fails with one line until stage 4.
+- `EVAL=curve` (default) or `EVAL=classic`, chosen when it is built; another value is an error. Each has its own directory under `build/`. `EVAL=classic` with a target that is made of the network only (release, Plus/4, the sim6502 suites) fails with one line.
 - `model/eval_classic.c`, `model/classic_weights.h`, `tools/train/fit_classic.py`, and `model features`, from `3717881`, adapted to what has changed since: the hash keys and the bare king, which `search.c` judges itself now.
 - `tests/test_eval.c` runs for both. For Classic, a second computation of the score straight from the board, which shares no code with `eval_classic.c`.
 
@@ -157,6 +157,13 @@ Three things were changed before it began (2026-12-29), with the user's agreemen
 - `make image EVAL=classic` goes to `build/classic/6502`. A test looks through that image and its map for the network's weights, tables and code, and checks that the book is Classic's own.
 
 Done when the checks pass and the cycles a position are within 5% of the estimate. If they are not, the limits of stages 2 and 3 were wrong: the long match of each stage is played again with the measured cost, and a term that now loses is taken out.
+
+**What came out** (2026-12-29). All but `make coverage`, which does not count `eval_classic.s`, is done. Classic has a book of its own, and `EVAL=classic python3 tests/places.py` passes. `EVAL=classic python3 tests/exact.py` finds no difference from the model in 1,200 positions with each size of the table.
+
+- **Cost**: 4,831 cycles a position in searches of 2,775 positions and 5,025 in those of 172,821, over the 200 positions of `tests/positions.txt`, against the 5,011 and 5,208 of the estimate: 3.6% and 3.5% less. The limits of stages 2 and 3 stand.
+- **What is kept for each ply** are the two sums, 4 bytes, so taking a move back does not touch them, and a king who goes back to his wing finds them as they were. The pawns and the number of officers are kept once, changed with the move and changed back.
+- **Room**: the tables have 6,243 bytes with the vectors and 194 zeros. These stand for whatever a ray meets that is no piece: the engine has the numbers of slots and `EDGE` where the kernel of stage 2 had a code. The key of the pawns takes its numbers from the hash keys of the position, so there is no table for it. 1,888 bytes of code lie behind the tables, which leaves 61 free, and 348 are free before the fixed tables. In the working memory the pawn cache, the sums and what else is kept by ply take the two pages of the network's sums, 32 bytes of the cache some of the 47 that were free.
+- **Bounds for the host**: `init` and `set_fen` may take 2,000 cycles more than with the network, for they clear the pawn cache. The longest `take_back` measured took 1,549,177. The tests hold it to all other bounds.
 
 ## Stage 5: qualification and delivery
 

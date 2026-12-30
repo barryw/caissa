@@ -11,7 +11,10 @@
 ;    ply + 1 from those of ply and unmake does nothing;
 ;  - what the piece was is on the board, and what was captured is still in the lists.
 ;
-; undo_cap_slot tells unmake the kind of move:
+; With CLASSIC the evaluation is that of eval_classic.s: a move needs no rows, and what is not kept for
+; every ply, the pawns and the count of officers, is changed here, when the move is made and when it is taken back.
+;
+; undo_cap_slot tells unmake the kind of move, with names from layout.inc:
 ;       NO_SLOT         quiet
 ;       KING_QUIET      quiet, by the king
 ;       other, bit 7    capture: the slot of the captured piece
@@ -30,10 +33,6 @@
 
         .include "layout.inc"
         .include "constants.inc"
-
-        .set KING_QUIET, 0x81
-        .set PROMOTED, 0x00
-        .set CASTLED, 0x01
 
 ; Scratch besides that of layout.inc. What shares a byte is never wanted at the same time.
         .set row_base, scratch+12
@@ -55,7 +54,12 @@
         .globl update_late
         .globl clear_key, key_piece, key_state, rights_lost, set_ep      ; for fen.s
         .globl repeats_again                     ; for api.s
-        .globl make_jump, position_end, set_row, unmake_board, CASTLE_LOST
+        .globl make_jump, position_end, unmake_board, CASTLE_LOST
+        .if CLASSIC
+        .globl toggle_pawn                       ; for eval_classic.s
+        .else
+        .globl set_row
+        .endif
 
 ; The piece that moves takes its slot along. In: X = from, Y = to. Out: A = piece; X, Y as before.
 ; The from square is left for the caller to empty.
@@ -173,6 +177,12 @@ shift:
         .endr
         .endm
 
+        .if CLASSIC
+        .macro row_page type
+        .endm
+        .macro rows
+        .endm
+        .else
         .macro row_page type
         lda #>(WEIGHT_ROWS+0x400*(\type-1))
         .endm
@@ -196,6 +206,7 @@ shift:
         eor other_half
         sta to_row_2
         .endm
+        .endif
 
         .macro moved type
 moved_\type:
@@ -212,12 +223,40 @@ to_capture_\type:
         moved 4
         moved 5
 
+        .if CLASSIC
+; Of a pawn that leaves or reaches a square: its rank among those of its file. In: X = square, plus 8 for Black.
+; Keeps X; changes A, Y.
+        .macro pawn_bits
+        ldy FILE,x
+        lda pawns,y
+        eor RANK,x
+        sta pawns,y
+        .endm
+
+; And the key of the pawns, by what is in key.
+        .macro pawn_keys
+        .irp k, 0,1,2,3
+        lda pawn_key+\k
+        eor key+\k
+        sta pawn_key+\k
+        .endr
+        .endm
+        .endif
+
 moved_1:
         key_block PAWN
         cpy #0x10                       ; to the first or last rank?
         bcc 3f
         cpy #0x70
         bcs 3f                          ; and the carry is clear again
+        .if CLASSIC
+        sty pointer
+        pawn_keys
+        pawn_bits
+        ldx pointer
+        pawn_bits
+        ldy pointer
+        .endif
         bvs 2f
         stx kept
         ldx ply
@@ -299,6 +338,7 @@ castle_rook:
         sta undo_cap_slot,x
         ldy mv_to
         jsr rook_squares
+        .if CLASSIC == 0
         tya                             ; 0 short, 2 long
         asl
         asl
@@ -320,6 +360,7 @@ castle_rook:
         lda #>ZERO_ROW
         sta from_row+1
         sta from_row_2+1
+        .endif
         lda side
         beq 1f
         iny
@@ -334,6 +375,9 @@ castle_rook:
         lda rook_castled
         pha
         jsr quiet_hash
+        .if CLASSIC
+        jsr castled_rook
+        .endif
         pla
         sta mv_to
         rts                             ; the carry is still clear
@@ -389,6 +433,24 @@ captured:
         sta pointer
         lda KEY_PAGE-1,x
         sta pointer+1
+        .if CLASSIC
+        dex
+        bne 1f
+        tya
+        tax
+        jsr toggle_pawn
+        txa
+        tay
+        jmp 2f
+1:      tya
+        and #BLACK
+        tax
+        lda officers
+        sec
+        sbc OFFICER,x
+        sta officers
+2:
+        .else
         lda WEIGHT_PAGE-1,x
         adc ROW_PAGE,y
         sta cap_row+1
@@ -397,6 +459,7 @@ captured:
         sta cap_row_2
         eor other_half
         sta cap_row
+        .endif
         ldx ply
         child_hash
         lda castle
@@ -423,10 +486,12 @@ KEY_PAGE:
         .irp t, 0,0,1,1,2
         .byte (HASH_KEYS+0x100*\t)@mos16hi
         .endr
+        .if CLASSIC == 0
 WEIGHT_PAGE:
         .irp t, 0,1,2,3,4
         .byte (WEIGHT_ROWS+0x400*\t)@mos16hi
         .endr
+        .endif
 
 ; ---- castling rights ----
 
@@ -556,6 +621,11 @@ take_ep:
         tay
         lda #PAWN
         jsr key_piece
+        .if CLASSIC
+        jsr pawn_moves
+        txa
+        tay
+        .endif
         clc
         row_page PAWN
         rows
@@ -565,6 +635,9 @@ take_ep:
         lda #PAWN
         sta kept
         jsr captured
+        .if CLASSIC
+        jsr taken_ep
+        .endif
         jsr key_out_ep
         sec
         rts
@@ -611,6 +684,7 @@ key_piece:
         tay
         rts
 
+        .if CLASSIC == 0
 ; The same as set_row for to_row or from_row in X, and the other half of the row for the one of
 ; to_row_2 and from_row_2 that belongs to it.
 set_rows:
@@ -633,6 +707,7 @@ set_row:
         lda ROW_LOW,y
         sta 0,x
         rts
+        .endif
 
 ; After two squares by a pawn that stands beside an enemy pawn; that side is to move now. The
 ; square passed becomes ep only if a capture on it is legal, as move_legal relies on.
@@ -692,23 +767,43 @@ promote:
         eor HASH_KEYS+\k,y
         sta key+\k
         .endr
+        .if CLASSIC
+        pawn_keys                       ; the one that it leaves
+        ldx from_index
+        pawn_bits
+        ldy to_index
+        .endif
         lda kept
         jsr key_piece
+        .if CLASSIC
+        ldx side
+        lda officers
+        clc
+        adc OFFICER,x
+        sta officers
+        .else
         lda kept
         ldx #to_row
         jsr set_rows
+        .endif
         ldy mv_to
         lda kept
         ora side
         sta board,y
         ldx slots,y
         sta list_piece-0xA0,x
+        .if CLASSIC == 0
         ldy from_index
         lda #PAWN
         ldx #from_row
         jsr set_rows
+        .endif
         ldx ply
         jsr clocks_to_zero
+        .if CLASSIC
+        lda mv_to                       ; without the bits of the promotion until the sums are written
+        sta undo_to,x
+        .endif
         lda undo_cap_slot,x
         and #0x7F                       ; NO_SLOT becomes PROMOTED
         sta undo_cap_slot,x
@@ -725,6 +820,12 @@ promote:
         jsr captured
         jmp 4f
 3:      jsr quiet_hash
+        .if CLASSIC
+4:      ldx ply
+        lda mv_code
+        sta undo_to-1,x
+        jmp promoted_pawn
+        .else
 
 ; The update holds its low bytes for right whatever overflows, but takes it for granted that
 ; the weights of new and old square do so only in the WIDE_ units. For two kinds of piece there
@@ -746,6 +847,7 @@ promote:
         bne 5b                          ; always
 7:      clc
         rts
+        .endif
 
 ; ---- unmake ----
 
@@ -763,11 +865,13 @@ unmake:
         sta castle
         lda undo_ep,x
         sta ep
+        .if CLASSIC == 0
         lda log_top
         bmi unmake_deep
 log_full:
         cmp log_base,x
         bne unmake_events
+        .endif
 unmake_board:
         lda undo_from,x
         sta back
@@ -788,8 +892,43 @@ moved_back:                             ; the piece in slot X goes to its old sq
         sta list_sq-0xA0,x
         lda list_piece-0xA0,x
         sta board,y
+        .if CLASSIC
+        and #7
+        cmp #PAWN
+        beq pawn_back
+        .endif
         rts
 
+        .if CLASSIC
+; What the move of a pawn has changed is changed again. Out: A = PAWN, as moved_back leaves the type.
+pawn_back:
+        ldx ply
+        lda undo_to,x
+        ora side
+        tay
+        lda undo_from,x
+        ora side
+        tax
+        jsr pawn_moves
+        lda #PAWN
+        rts
+
+; In: X, Y = the squares of its move, plus 8 for Black. Out: X = the second. Changes A, Y, pointer.
+pawn_moves:
+        sty pointer
+        jsr toggle_pawn
+        ldx pointer
+toggle_pawn:                            ; a pawn comes to square X or leaves it: keeps X
+        .irp k, 0,1,2,3
+        lda pawn_key+\k
+        eor HASH_KEYS+\k,x
+        sta pawn_key+\k
+        .endr
+        pawn_bits
+        rts
+        .endif
+
+        .if CLASSIC == 0
 unmake_events:
         jmp undo_events                 ; and on at unmake_board
 
@@ -798,6 +937,7 @@ unmake_deep:                            ; or the log is just rather full
         bne log_full
         jsr leave_deep
         jmp unmake_board
+        .endif
 
 not_quiet:
         bcc unmake_special
@@ -820,6 +960,16 @@ unmake_king:
         jsr unmake_quiet
 king_back:
         king_to back
+        .if CLASSIC
+wing_back:
+        ldx ply
+        lda undo_from,x
+        eor undo_to,x
+        and #4
+        beq 1f
+        jmp set_turn
+1:
+        .endif
         rts
 
 ; A captured piece, by its slot X, on square Y again.
@@ -831,11 +981,33 @@ put_back:
         lda list_piece-0xA0,x
         sta board,y
         cpx #BLACK_SLOT+0x80
+        .if CLASSIC
+        ldx #0
+        bcs 1f
+        inc others
+        bne 2f                          ; always
+1:      inc others+1
+        ldx #BLACK
+2:      and #7
+        cmp #PAWN
+        beq 3f
+        lda officers
+        clc
+        adc OFFICER,x
+        sta officers
+        rts
+3:      txa
+        sty pointer
+        ora pointer
+        tax
+        jmp toggle_pawn
+        .else
         bcs 1f
         inc others
         rts
 1:      inc others+1
         rts
+        .endif
 
 unmake_special:
         cmp #CASTLED
@@ -852,6 +1024,25 @@ unmake_special:
         sta board,y
         ldx slots,y
         sta list_piece-0xA0,x
+        .if CLASSIC
+        lda kept
+        cmp #0x10
+        bcc 3f
+        cmp #0x70
+        bcs 3f
+        jsr pawn_back
+        jmp 4f
+3:      ldx side                        ; what it became is gone, the pawn is there again
+        lda officers
+        sec
+        sbc OFFICER,x
+        sta officers
+        lda back
+        ora side
+        tax
+        jsr toggle_pawn
+4:
+        .endif
         lda taken
         beq 2f                          ; PROMOTED
         ora #0x80
@@ -879,7 +1070,11 @@ unmake_castling:
         ldx rook_castled
         ldy rook_home
         jsr shift
+        .if CLASSIC
+        jmp wing_back
+        .else
         rts
+        .endif
 
 ; ---- passing ----
 
@@ -919,11 +1114,14 @@ unmake_null:
         sta side
         lda undo_ep,x
         sta ep
+        .if CLASSIC == 0
         lda log_top
         cmp #DEEP
         bne 1f
         jmp leave_deep
-1:      rts
+1:
+        .endif
+        rts
 
 ; ---- between searches ----
 
@@ -1031,13 +1229,17 @@ repeats_again:                          ; on, two plies earlier
 ; The position reached looks like one in the table. If it is, a look there may end the node, so its
 ; accumulators wait: see seen. In: A = WAITS_QUIET or WAITS_CAPTURE, X = ply.
 wait:
+        .if CLASSIC == 0
         ldy log_top
         bmi update_now                  ; nothing waits where the position is deep
+        .endif
         ldy undo_cap_slot,x
         bpl update_now                  ; promotion, castling, en passant
         sta seen
+        .if CLASSIC == 0
         lda log_top
         sta log_base,x
+        .endif
         next_ply
 
 ; Writes the accumulators of the position if they have waited. Changes A, X, Y, V, kept, and the
@@ -1080,7 +1282,7 @@ quiet_castling:
         jmp quiet_new
         .endif
 
-; Last in this file: it runs on into update_quiet, the first of eval.s (link.ld checks that).
+; Last in this file: it runs on into update_quiet, the first of the evaluation's file (link.ld checks that).
 ; A = page of the rows, X = from, Y = to as for the rows, carry clear.
 quiet_finish:
         rows

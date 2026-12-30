@@ -261,7 +261,7 @@ An interrupt that goes by `depth_done` finds the depth of the search before in t
 
 ## Longest times
 
-In cycles; a C64 has 985,248 in a second as PAL and 1,022,727 as NTSC. The round numbers are bounds that the tests hold the engine to, the others the most that was measured. None is proven. Interrupts, your hook and [the screen](INTEGRATION.md#how-long-it-takes) come on top.
+In cycles; a C64 has 985,248 in a second as PAL and 1,022,727 as NTSC. The round numbers are bounds that the tests hold the engine to, the others the most that was measured. None is proven. They are those of the engine with its network; with `EVAL=classic`, `init` and `set_fen` may take 2,000 more, and the longest `take_back` took 1,549,177. Interrupts, your hook and [the screen](INTEGRATION.md#how-long-it-takes) come on top.
 
 | Call | At most | |
 |---|---|---|

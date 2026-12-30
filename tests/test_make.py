@@ -22,7 +22,7 @@ def test_make_alone_lists_the_targets():
     assert code == 0 and said == run("make", "-s", "help")[1]
     listed = re.findall(r"^  (\S+) +\S", said, re.M)
     phony = " ".join(re.findall(r"^\.PHONY: (.*)", (ROOT / "Makefile").read_text(), re.M)).split()
-    assert set(phony) - set(listed) == {"FORCE", "has-python", "needs-image", "size-limits", "c-test", "c-test-classic"}
+    assert set(phony) - set(listed) == {"FORCE", "has-python", "needs-curve", "size-limits", "c-test", "c-test-classic", "core-test-classic"}
     assert set(listed) <= set(phony) and len(listed) == len(set(listed))
 
 

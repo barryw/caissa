@@ -1,6 +1,7 @@
 ; Addresses of the 6502 core: zero page and working memory. Every source includes this.
 ;
-; The Makefile sets BASE, WORK, TT, TT_KB, ZP, BOOK and STORAGE_MOVES. link.ld places code
+; The Makefile sets BASE, WORK, TT, TT_KB, ZP, BOOK and STORAGE_MOVES, and CLASSIC: 1 for the evaluation
+; without a network, eval_classic.s, 0 for the network, eval.s. link.ld places code
 ; and tables and checks the limits of the regions; those of zero page and working memory are
 ; checked here. Numbers are written 0x12: llvm-mc takes $12 for a symbol.
 ;
@@ -141,11 +142,24 @@
         .endm
 
         .set zp_next, ZP
+        .if CLASSIC
+; The state of the evaluation, but for the sums: see eval_classic.s.
+        zp turn, 1              ; what turns a square of the board into one of SQUARE, for White's pieces
+        zp pawn_key, 4          ; of the pawns alone
+        zp officers, 1          ; knights, bishops, rooks and queens, White's in the low half
+        zp change_from, 1       ; of update_quiet: the square whose weight goes
+        zp turn_left, 1         ; of set_turn
+        zp turn_black, 1        ; the same as turn for Black's
+        .if turn_black != turn+BLACK
+        .error "turn is not by side"
+        .endif
+        .else
         zp acc_high, 16         ; high bytes of the accumulators of the position on the board:
                                 ;   8 units as White sees it, 8 as Black. See eval.s
         zp other_half, 1        ; to be exchanged with ROW_LOW: 8, plus 0x70 if just one side sees the files
                                 ;   exchanged. See eval.s
         zp log_top, 1           ; next entry of acc_log; bit 7 set: see eval.s
+        .endif
         zp side, 1              ; to move: 0 White, 8 Black
         zp castle, 1
         zp ep, 1                ; NONE unless an en passant capture is legal now: move_legal
@@ -189,6 +203,12 @@
         zp seen, 1
         .set WAITS_QUIET, 1
         .set WAITS_CAPTURE, 2
+        .if CLASSIC
+; Here, so that no variable lies higher than with the network, and ZP may be what it may be there.
+        zp pawns, 20            ; by side and file, the ranks of its pawns as bits, 0 for its second;
+                                ;   an empty file at either edge
+        zp free_byte, 1         ; as many bytes as with the network: tools/place.py counts on that
+        .else
 ; The rows of the network for the last move, for as long as its accumulators may wait: of the square
 ; reached, the one left and a captured piece; for units 0 to 7, and (_2) for units 8 to 15.
         zp to_row, 2
@@ -197,6 +217,7 @@
         zp to_row_2, 2
         zp from_row_2, 2
         zp cap_row_2, 2
+        .endif
 ; end of zero page
 
 ; What take_best_capture leaves for wins_too_little: see exchange.s.
@@ -241,6 +262,12 @@
         .set before_reversibles, WORK+0x30A
         .set before_fullmove, WORK+0x30B
         .set before_state, WORK+0x30D   ; GAME_STATE and COUNT
+
+        .if CLASSIC
+; The pawn cache of eval_classic.s: 9 planes, one here, the others in a page of their own.
+        .set CACHE_ENTRIES, 32
+        .set cache_black, WORK+0x30F    ; Black's runners
+        .endif
 
 ; The board lies in its page so that neither board+d,x nor slots+d,x crosses a page for a step
 ; d of a king or knight, whatever the square in X, nor board+d,x for the d of up to 5 king's
@@ -292,8 +319,23 @@
         work undo_from, 32
         work undo_to, 32
         work undo_cap_slot, 32          ; what tells unmake the kind of move: see position.s
+        .set KING_QUIET, 0x81
+        .set PROMOTED, 0x00
+        .set CASTLED, 0x01
         work undo_castle, 32
 
+        .if CLASSIC
+        .set cache, WORK+0x800
+        .set work_next, WORK+0x900
+        .set PLIES, 33                  ; all have sums, by ply
+        work mg_low, PLIES
+        work mg_high, PLIES
+        work eg_low, PLIES
+        work eg_high, PLIES
+        work undo_ep, 32
+        work halfmoves, 33
+        work reversibles, 33            ; newest earlier positions that could still repeat
+        .else
 ; Low bytes of the accumulators, for each unit a row over the plies: a page for the side to
 ; move at that ply, a page for the other. Two more rows stand in for units out of range.
         .set PLIES, 16
@@ -319,6 +361,7 @@
         work halfmoves, 33
         work reversibles, 33            ; newest earlier positions that could still repeat
         work deep_from, 1               ; see eval.s
+        .endif
         .if work_next > WORK+0xA00
         .error "the accumulator pages are too full"
         .endif

@@ -23,17 +23,24 @@
         .set low, scratch+5
         .set file, scratch+6
         .set against, scratch+7         ; 0 if the king that has pieces is to move
+        .set MOST_BARE, 0x8000+10000-768        ; what leaves room for 24 steps
+        .set LEAST_BARE, 0x8000-10000+768
 
 ; The rest of evaluate, when a side has only its king: a draw if the other cannot mate, else what
 ; the network says and 32 for each step that leads to mate. evaluate_net comes first, for in a
 ; deep position it takes all of scratch.
 ;
 ; The model limits the network's score so that the sum stays within 10,000. No position comes near
-; that limit: gen_tables.c works it out from the weights and refuses them otherwise.
+; that limit: gen_tables.c works it out from the weights and refuses them otherwise. The score of Classic, from
+; evaluate_terms, does come near it, with seven queens or more, and is limited here.
 ; In:  as evaluate_net; others, of which one is 0; lists. Out: A = score, low byte; X = high byte.
 ;      Changes Y, V, scratch.
 evaluate_bare:
+        .if CLASSIC
+        jsr evaluate_terms
+        .else
         jsr evaluate_net
+        .endif
         sta score
         stx score+1
         ldx #0
@@ -75,6 +82,28 @@ evaluate_bare:
 ; How far the bare king is from the centre, two for each step, and how near the other king is: 0
 ; to 24. Files first, then ranks.
 can_mate:
+        .if CLASSIC
+        ldx against
+        bne 1f
+        lda score
+        cmp #<(MOST_BARE+1)
+        lda score+1
+        sbc #>(MOST_BARE+1)
+        bcc 3f
+        lda #<MOST_BARE
+        ldx #>MOST_BARE
+        bne 2f                          ; always
+1:      lda score
+        cmp #<LEAST_BARE
+        lda score+1
+        sbc #>LEAST_BARE
+        bcs 3f
+        lda #<LEAST_BARE
+        ldx #>LEAST_BARE
+2:      sta score
+        stx score+1
+3:
+        .endif
         lda #0xFE                       ; each axis has 1 too much
         sta steps
         jsr axis

@@ -13,8 +13,7 @@ import pytest
 import places
 from exact import ask
 from places import VARIANTS, bases, compare, odd_places, python, right, sources, ways
-from test_core import MODEL
-from test_shadow import BUILD, POSITIONS, ROOT, make, symbols
+from test_shadow import BUILD, EVAL, MADE, MODEL, POSITIONS, ROOT, make, of_the_network, symbols
 
 import place  # noqa: E402, in tools: places.py knows the way
 import relocatable  # noqa: E402
@@ -23,7 +22,7 @@ import relocatable  # noqa: E402
 @pytest.fixture(scope="module")
 def made(tmp_path_factory):
     """The files by variant, and the routine."""
-    built = make("image", "build/6502/core_sim", MODEL.relative_to(ROOT))
+    built = make("image", f"{MADE}/core_sim", MODEL.relative_to(ROOT))
     assert built.returncode == 0, built.stdout + built.stderr
     return places.files(tmp_path_factory.mktemp("files"))
 
@@ -135,6 +134,7 @@ def test_a_wrong_file_or_command_is_no_refused_place(made, tmp_path):
         assert code == 5 and said.count("\n") == 1 and len(said) > 10 and not out.exists(), (arguments, code, said)
 
 
+@of_the_network
 def test_the_file_fits_where_the_document_says_to_load_it(made, machine):
     """No higher than so that it ends before the BASIC ROM or the I/O; and it is placed from there."""
     files, routine = made
@@ -221,7 +221,9 @@ def test_it_plays_the_same_and_as_fast(made, tmp_path):
     """The placed image, with the symbols of the linked one: moves, scores, nodes, depths and cycles are those of the
     usual place, and the moves and nodes those of the model. Then all that core_sim checks of the interface, with stop
     from an interrupt at any moment, and an interrupt every 1,000 cycles that changes nothing."""
-    lines = ["new"] + [line for position in POSITIONS[:180:15] for line in (f"position {position}", "go nodes 300")]
+    # At a position of another game core_sim begins Classic anew and the model does not, so there each has its "new".
+    each = ["new"] if EVAL == "classic" else []
+    lines = ["new"] + [line for position in POSITIONS[:180:15] for line in (*each, f"position {position}", "go nodes 300")]
     usual = {}
     for book in (0, 1):                 # an image with the book looks at FLAGS before each search: 12 cycles more
         assert places.link(tmp_path / f"usual{book}", (book, 4), 0x2000, 0x8800, 0xC000, 0x02)

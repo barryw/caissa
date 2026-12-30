@@ -5,12 +5,11 @@ from random import Random
 import chess
 import pytest
 
-from test_core import MODEL
 from test_embed import code
 from test_game import (BACK, BESTMOVE, BUSY, BY_DEPTH, BY_MOVE_NOW, BY_TIME, CANCEL, CASTLES, DONE, EVERY_KIND, GAME, GO, HINT,
                        INFO, IS_OVER, MOVE_NOW, MOVED, NO_LIMIT, NO_POSITION, NO_TICK, NOT_THINKING, PLAY, QUIT, RESET, RIVALS,
                        TICK, USE_BOOK, Table, fen, image, shuffles, with_book, x88)  # noqa: F401
-from test_shadow import BUILD, POSITIONS, ROOT, make
+from test_shadow import BUILD, MADE, MODEL, POSITIONS, ROOT, make
 
 PONDER, REPLY = GAME + 48, GAME + 51
 NO_ANSWER = 10
@@ -404,7 +403,7 @@ def test_without_a_hook_and_without_ticks(image):
 
 @pytest.mark.parametrize("size", (0, 2))
 def test_with_a_smaller_table(image, tmp_path, size):
-    made = make("image", f"IMAGE={tmp_path}", f"TT_KB={size}", f"build/6502/core_sim-tt{size}")
+    made = make("image", f"IMAGE={tmp_path}", f"TT_KB={size}", f"{MADE}/core_sim-tt{size}")
     assert made.returncode == 0, made.stdout + made.stderr
     move = chess.Move.from_uci("e7e5")
     with Thinker(tmp_path / "core", program=f"core_sim-tt{size}", tt_kb=size) as ui:

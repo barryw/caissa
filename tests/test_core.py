@@ -10,9 +10,8 @@ import pytest
 
 import test_embed
 from exact import CALL, CLOCK_100, CROWDED, LATE, NODES, add_up, ask, compare, fens, game, report, try_fens
-from test_shadow import BUILD, ROOT, MOST_MOVES, POSITIONS, RARE_LINES, altered, bare_kings, make, symbols
+from test_shadow import BUILD, MADE, MODEL, ROOT, MOST_MOVES, POSITIONS, RARE_LINES, altered, bare_kings, make, symbols
 
-MODEL = ROOT / "build/curve/model"
 # Nf7 mates at 100 half-moves; with 330 moves of storage Black's queens have no room, and it is a draw.
 MATE_AT_100 = "fen 2qqQ1qk/q1R3nr/rqb5/1qn1N3/1q1qb1q1/8/8/2K5 w - - 99 1"
 NO_ROOM = "fen k5q1/8/8/3nn2B/4K3/b4R1b/1r6/5q2 b - - 91 101"
@@ -38,7 +37,7 @@ def agrees(result, lines):
 
 @pytest.fixture(scope="module")
 def image():
-    made = make("image", "build/6502/core_sim", MODEL.relative_to(ROOT))
+    made = make("image", f"{MADE}/core_sim", MODEL.relative_to(ROOT))
     assert made.returncode == 0, made.stdout + made.stderr
     return BUILD / "core"
 
@@ -213,7 +212,7 @@ def test_a_stop_before_a_legal_move_is_known(image, position):
 
 @pytest.mark.parametrize("name, variables", [("tt0", ("TT_KB=0",)), ("tt2", ("TT_KB=2",)), ("small", ("STORAGE_MOVES=330",))])
 def test_other_sizes(tmp_path, name, variables):
-    made = make("image", f"build/6502/core_sim-{name}", f"IMAGE={tmp_path}", *variables)
+    made = make("image", f"{MADE}/core_sim-{name}", f"IMAGE={tmp_path}", *variables)
     assert made.returncode == 0, made.stdout + made.stderr
     lines = [MATE_AT_100, *POSITIONS[1:200:20], *RARE_LINES[40:50]]
     agrees(compare(tmp_path / "core", lines, "100", name, 0xAA, f"core_sim-{name}"), len(lines))

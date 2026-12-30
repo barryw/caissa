@@ -910,7 +910,7 @@ static void settings(void)
 
     if (list_shown) toggle_list();
     clear_screen();
-    print_at(1, 4, WHITE, "Caissa  -  tournament test");
+    print_at(1, 4, WHITE, /* as long: there is no room */ CLASSIC ? "Caissa Classic, tournament" : "Caissa  -  tournament test");
     print_at(5, 4, GREY3, "C  Caissa plays");
     print_at(7, 4, GREY3, "T  Time");
     print_at(9, 4, GREY3, "P  Permanent brain");
