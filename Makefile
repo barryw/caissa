@@ -93,7 +93,7 @@ TT := $(shell printf '0x%04X' $$(($(WORK) + 0x1000)))
 TT_KB := 4
 ZP := 0x02
 ROMS := 1
-STORAGE_MOVES := 448
+STORAGE_MOVES := $(if $(filter 1,$(CLASSIC)),431,448)
 ASM := src
 IMAGE := $(SIMS)
 VERSION := $(shell cat VERSION)
@@ -345,7 +345,7 @@ ifeq ($(CLASSIC),1)
 MODEL_DEPS += model/classic_tables.h
 endif
 # search.c with other names for the static functions that shadow wraps, where they are defined.
-SHADOWED := is_quiet|take_best_capture|wins_too_little|find_best_quiet|add_history|halve_history|table_entry|table_store|evaluate|has_room|has_piece|fifty_out_of_reach
+SHADOWED := is_quiet|take_best_capture|wins_too_little|find_best_quiet|add_history|halve_history|table_entry|table_store|evaluate|has_room|has_piece|fifty_out_of_reach$(if $(filter 1,$(CLASSIC)),|evaluate_near)
 $(SIMS)/search_for_shadow.c: model/search.c Makefile
 	@mkdir -p $(@D)
 	sed -E -e 's/^(static [a-zA-Z0-9_]+ \*?)($(SHADOWED))\(/\1model_\2(/' \

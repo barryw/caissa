@@ -19,6 +19,7 @@ typedef struct {
     uint8_t flip[2];        /* 7 for a side that sees the files exchanged, else 0 */
 } EvalState;
 static inline void eval_clear(void) {}
+#define eval_keep(p) eval(p)
 #endif
 
 /* Builds the state from the piece lists. */
@@ -35,7 +36,14 @@ void eval_piece(struct Position *p, uint8_t piece, uint8_t sq, int8_t sign);
 /* Make and unmake call this when a king has moved and the lists are right again. */
 #ifdef EVAL_CLASSIC
 void eval_king_moved(struct Position *p, uint8_t from, uint8_t to);
+/* Make and a pass call this at the new ply. captured is the piece that is gone, or EMPTY. */
+void eval_next(struct Position *p, uint8_t captured);
+/* As eval, and notes in p->rest what eval_estimate needs, for this ply and those after it. */
+int16_t eval_keep(struct Position *p);
+/* What eval would nearly say, for a tenth of the work, once eval_keep was called at an earlier ply or this one. */
+int16_t eval_estimate(const struct Position *p);
 #else
+static inline void eval_next(struct Position *p, uint8_t captured) { (void)p; (void)captured; }
 static inline void eval_king_moved(struct Position *p, uint8_t from, uint8_t to) { (void)p; (void)from; (void)to; }
 #endif
 

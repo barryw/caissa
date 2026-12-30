@@ -1033,7 +1033,7 @@ Each makes `core.bin` and `core.sym` in `build/mine`. The second leaves `$0801` 
 | `ZP` | `0x02` | first of the 89 bytes of zero page |
 | `BOOK` | 0 | 1 adds the opening book, 2,047 bytes |
 | `ROMS` | 1 | 0 if your program has BASIC and KERNAL switched out during calls: then the linker refuses only what `place.py` does |
-| `STORAGE_MOVES` | 448 | leave it |
+| `STORAGE_MOVES` | 448, with Classic 431 | leave it |
 
 The linker refuses whatever overlaps or lies under ROM or I/O. With the defaults of WORK and TT all three lie one after the other below `$A000`, so only a low BASE fits:
 

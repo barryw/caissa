@@ -135,7 +135,7 @@ void pos_make(Position *p, Move m)
     uint8_t from = move_from(m), to = move_to(m);
     uint8_t us = p->side, them = us ^ 1, ply = p->ply;
     uint8_t piece = p->board[from], type = PIECE_TYPE(piece);
-    uint8_t cap_sq = NONE, lost;
+    uint8_t cap_sq = NONE, captured = EMPTY, lost;
 
     if (p->board[to] != EMPTY) cap_sq = to;
     else if (type == PAWN && to == p->ep) cap_sq = to ^ 0x10;
@@ -150,7 +150,8 @@ void pos_make(Position *p, Move m)
         uint8_t slot = p->slot[cap_sq];
         p->undo_cap_slot[ply] = slot;
         p->hash ^= piece_key(p->board[cap_sq], cap_sq);
-        eval_piece(p, p->board[cap_sq], cap_sq, -1);
+        captured = p->board[cap_sq];
+        eval_piece(p, captured, cap_sq, -1);
         p->list_sq[them][slot] = NONE;
         p->others[them]--;
         p->board[cap_sq] = EMPTY;
@@ -177,6 +178,7 @@ void pos_make(Position *p, Move m)
         relocate(p, us, rook_from, rook_to);
     }
     if (type == KING) eval_king_moved(p, from, to);
+    eval_next(p, captured);
 
     lost = p->castle & (CASTLE_LOST[from] | CASTLE_LOST[to]);
     if (lost) {
@@ -239,6 +241,7 @@ void pos_unmake(Position *p)
 void pos_make_null(Position *p)
 {
     begin_ply(p);
+    eval_next(p, EMPTY);
     p->reversible = 0;
 }
 

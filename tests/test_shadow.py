@@ -300,14 +300,15 @@ def test_bare_kings(image, tmp_path):
 
 
 def test_room_and_the_fifty_moves(image):
-    """has_room from every start, 0 to 448. The first position has nine queens, two each of the others
+    """has_room from every start, 0 to 448, or 431 with Classic. The first position has nine queens, two each of the others
     and a king, the second 8 pawns that can promote."""
     positions = [MOST_MOVES[4:], "8/PPPPPPPP/8/8/8/k7/8/7K w - - 0 1", "7k/8/K7/8/8/8/pppppppp/8 b - - 0 1",
                  "k7/pppppppp/8/8/8/8/PPPPPPPP/K7 w - - 0 1"]
     result = shadow(image, "limits", *positions)
     assert result.returncode == 0, result.stderr
-    assert re.findall(r"room from (\d+) starts of 449", result.stdout) == [
-        str(448 + 1 - most) for most in (321, 8 + 8 * 12, 8 + 8 * 12, 8 + 8 * 4)]
+    room = 431 if CLASSIC else 448
+    assert re.findall(rf"room from (\d+) starts of {room + 1}", result.stdout) == [
+        str(room + 1 - most) for most in (321, 8 + 8 * 12, 8 + 8 * 12, 8 + 8 * 4)]
 
 
 @of_the_network
@@ -498,12 +499,16 @@ STATE_FAULTS += [
     ("position.s", "2:      and #7\n        cmp #PAWN\n        beq 3f\n", "2:      and #7\n        cmp #PAWN\n        bne 3f\n",
      "unmake is wrong"),
     ("position.s", "        jsr pawn_back\n        jmp 4f\n", "        jmp 4f\n", "unmake is wrong .*pawns+"),
-    ("eval_classic.s", "        quiet 6, 1\n", "        quiet 6, 0\n", "make is wrong .*sum of the endgame"),
-    ("eval_classic.s", "        and #4\n        bne other_wing\n", "", "update_late is wrong .*turn"),
-    ("eval_classic.s", "        pla\n        pla\n1:      jsr", "1:      jsr",
-     "make is wrong .*over its limit|make is wrong .*sum of the"),
-    ("eval_classic.s", "        eor turn,y\n        tay\nchange_jump:\n", "        eor turn\n        tay\nchange_jump:\n",
-     "make is wrong .*sum of the"),
+    ("eval_classic.s", "        quiet 6, 1\n", "        quiet 6, 0\n",
+     "make is wrong .*sum of the endgame|update_late is wrong .*sum of the endgame"),
+    ("eval_classic.s", "        and #4\n        bne other_wing\n", "", "make is wrong .*turn|update_late is wrong .*turn"),
+    ("eval_classic.s", "        lda undo_to-1,x\n        eor turn,y\n", "        lda undo_to-1,x\n        eor turn\n",
+     " is wrong .*sum of the"),
+    ("eval_classic.s", "        adc TAKEN_REST,y\n", "", "make is wrong .*rest+|update_late is wrong .*rest+"),
+    ("eval_classic.s", "        lda rest,x\n        sta rest+1,x\n        .irp", "        .irp", "make_null is wrong .*rest+"),
+    ("eval_classic.s", "        bne in_full\n        ldy ply\n", "        ldy ply\n", "evaluate_near is wrong .*score"),
+    ("eval_classic.s", "        adc BELOW_HIGH,y\n", "        adc #0\n", "evaluate_near is wrong .*score"),
+    ("eval_classic.s", "        bne 3f\n        tya\n        ror a\n", "        tya\n        ror a\n", "is wrong .*rest+"),
     ("eval_classic.s", "        sta_next \\i\n        .endr\n        next_ply\n\n; ----", "        .endr\n        next_ply\n\n; ----",
      "make_null is wrong .*sum of the"),
     ("eval_classic.s", "1:      ora turn_left\n        ora #0x70\n", "1:      ora #0x70\n", "turn_black+0"),
