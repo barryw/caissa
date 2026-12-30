@@ -353,7 +353,7 @@ KERNEL := build/classic
 KERNELS := $(KERNEL)/timing-32 $(KERNEL)/timing-64 $(KERNEL)/kernel-32.bin $(KERNEL)/kernel-64.bin
 .PHONY: kernels
 kernels: $(KERNELS)     ## the evaluation of Classic for the 6502, and the program that times it
-CLASSIC_DEPS := model/eval_classic.c model/eval_classic.h model/classic_weights.h
+CLASSIC_DEPS := model/eval_classic.c model/eval_classic.h model/classic_tables.h model/classic_weights.h
 $(KERNEL)/timing-%: tools/sim/classic_timing.c model/main.c tools/sim/cpu6502.c tools/sim/cpu6502.h $(MODEL_DEPS) $(CLASSIC_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -DEVAL_CLASSIC -DCACHE_ENTRIES=$* -Itools/sim $< tools/sim/cpu6502.c $(filter-out model/eval_%.c,$(MODEL)) -o $@

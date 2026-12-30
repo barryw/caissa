@@ -34,6 +34,7 @@
 #undef eval_root
 #undef eval_king_moved
 
+#include "classic_tables.h"
 #include "cpu6502.h"
 
 #define CODE 0x0800             /* where the Makefile links the kernel */
@@ -96,44 +97,7 @@ static uint32_t call(uint16_t address, uint8_t a, uint8_t x, uint8_t y)
     return cpu.cycles;
 }
 
-/* ---- state, tables and position, by evaluation ---- */
-
-
-#define SUM_BIAS 0x4000         /* on both sums, so that they are never negative */
-
-/* Entries of the kernel's tables of small terms, one table per side and phase. */
-enum { KNIGHTS = 0, BISHOPS = 9, ROOKS = 37, SHELTERS = 82, HITS = 97, ENTRIES = 99 };
-static const int GROUP[] = { KNIGHTS, BISHOPS, ROOKS, SHELTERS, HITS, ENTRIES };
-
-/* What White gets for an entry; for HITS, what it loses. */
-static int entry_value(int i, int phase)
-{
-    if (i < BISHOPS) return WEIGHT[F_KNIGHT_MOBILITY + i][phase];
-    if (i < ROOKS)      /* then once more with the pair, for the second bishop */
-        return WEIGHT[F_BISHOP_MOBILITY + (i - BISHOPS) % 14][phase]
-               + (i - BISHOPS >= 14 ? WEIGHT[F_BISHOP_PAIR][phase] : 0);
-    if (i < SHELTERS) {
-        int files = (i - ROOKS) / 15;
-        return WEIGHT[F_ROOK_MOBILITY + (i - ROOKS) % 15][phase]
-               + (files ? WEIGHT[files == 2 ? F_ROOK_OPEN : F_ROOK_HALF_OPEN][phase] : 0);
-    }
-    if (i >= HITS) return -WEIGHT[F_PAWN_HITS + i - HITS][phase];
-    i -= SHELTERS;
-    return i / 5 * WEIGHT[F_SHELTER][phase] + i % 5 * WEIGHT[F_SHELTER + 1][phase];
-}
-
-/* The least number that keeps the entries of a group from being negative. HITS has none: the state
- * does not count them. */
-static int entry_bias(int group, int phase)
-{
-    int least = INT16_MAX;
-    for (int i = GROUP[group]; i < GROUP[group + 1]; i++) {
-        int value = entry_value(i, phase);
-        if (value < least) least = value;
-    }
-    if (GROUP[group] == HITS && least < 0) fail("a pawn's attack is worth something");
-    return GROUP[group] == HITS ? 0 : -least;
-}
+/* ---- state, tables and position ---- */
 
 static uint8_t pawn_ranks[20];  /* as the kernel keeps them */
 static int count[2][7];         /* pieces by side and type */
@@ -156,25 +120,6 @@ static void note_reset(const Position *p)
             if (p->list_sq[s][i] != NONE) note_update(p->list_piece[s][i], p->list_sq[s][i], 1);
 }
 
-/* What the evaluation adds with White, with Black to move; the start of the sums is lower by the mean. */
-static int move_mean(int phase) { return abs(WEIGHT[F_TEMPO][phase]); }
-static int move_value(int s, int phase)
-{
-    return move_mean(phase) + (s == WHITE ? 1 : -1) * WEIGHT[F_TEMPO][phase];
-}
-
-/* What the state has beyond the model's sum: White's knights, bishops and rooks go without the
- * biases of their entries, and Black's have them twice, so to say: theirs are subtracted. Both
- * shelters cancel out. */
-static int state_bias(int phase)
-{
-    int bias = SUM_BIAS - move_mean(phase);
-
-    for (int type = KNIGHT; type <= ROOK; type++)
-        bias -= (count[WHITE][type] - count[BLACK][type]) * entry_bias(type - KNIGHT, phase);
-    return bias;
-}
-
 static uint16_t mg, eg, key, pieces, pawns, board, squares, codes, pawn_cache, flip;
 
 static void find_state(void)
@@ -195,7 +140,7 @@ static void find_state(void)
 /* The state as the kernel keeps it, but for the pawns: sums, key, pieces. */
 static void expected_state(const Position *p, uint8_t state[9])
 {
-    uint16_t sum[2] = { p->eval.mg + state_bias(0), p->eval.eg + state_bias(1) };
+    uint16_t sum[2] = { p->eval.mg + state_bias(count, 0), p->eval.eg + state_bias(count, 1) };
 
     state[8] = 0;
     for (int i = 0; i < 4; i++) {
@@ -259,66 +204,6 @@ static void stress_state(Position *p, uint64_t *random)
 {
     p->eval.mg = (int)random_below(random, 30001) - 15000;
     p->eval.eg = (int)random_below(random, 30001) - 15000;
-}
-
-/* Byte part of the weights, low and high of the middlegame, then of the endgame,
- * for a turned square; 8 columns further right with the kings on two wings. */
-static int square_byte(int type, int part, int i)
-{
-    int phase = part / 2, feature = square_feature(type, i & 0x77, 0);
-    int value = WEIGHT[feature][phase] + (i & 8 ? WEIGHT[F_WINGS + feature][phase] : 0);
-
-    if (type >= KNIGHT && type <= ROOK)
-        value -= entry_bias(type - KNIGHT, phase);
-    /* The kernel skips setting the carry between the two sums. */
-    if (value < 0 && type != PAWN && type != KING) fail("a weight is negative");
-    return value >> (part % 2 * 8) & 0xFF;
-}
-
-/* Value of a file whose pawns, as ranks 2 to 7, are bits 0 to 5 of i; bit 6 is
- * set when they are isolated and bit 7 when the foremost is passed. */
-static int file_value(int i, int phase)
-{
-    int pawns_on_file = 0, front = 0;
-
-    for (int rank = 0; rank < 6; rank++)
-        if (i >> rank & 1) { pawns_on_file++; front = rank; }
-    if (!pawns_on_file) return 0;
-    return (pawns_on_file - 1) * WEIGHT[F_DOUBLED][phase]
-           + (i & 64 ? pawns_on_file * WEIGHT[F_ISOLATED][phase] : 0)
-           + (i & 128 ? WEIGHT[F_PASSED + front][phase] : 0);
-}
-
-/* The enemy ranks, as bits, from which a pawn stops the foremost of these. */
-static int stops(int i)
-{
-    int front = 0;
-    while (i >> 1 >> front) front++;
-    return i ? (1 << (5 - front)) - 1 : 0;
-}
-
-/* The two distances of a runner, the own king's times 8. */
-static int runner_value(int i, int phase)
-{
-    return (i >> 3) * WEIGHT[F_PASSED_KINGS][phase] + (i & 7) * WEIGHT[F_PASSED_KINGS + 1][phase];
-}
-
-/* For a runner's file by its ranks: 16 times the rank ahead of the foremost, less 2, for its file counts from 1
- * and the carry is set. */
-static int row(int i, int side)
-{
-    int ahead = 2;
-    while (i >> 1 >> (ahead - 2)) ahead++;
-    return 16 * (side == WHITE ? ahead : 7 - ahead) - 2;
-}
-
-/* From one square to another by their difference. */
-static int by_difference(int i)
-{
-    for (int a = 0; a < 128; a++)
-        for (int b = 0; b < 128; b++)
-            if (!OFF_BOARD(a) && !OFF_BOARD(b) && ((a - b) & 0xFF) == i) return distance(a, b);
-    return 0;
 }
 
 #define PRINT(label, n, value) do { \
