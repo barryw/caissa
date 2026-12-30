@@ -904,7 +904,7 @@ acme -I build/6502 -f cbm -o placed.prg examples/placed.a
 x64sc -autostartprgmode 1 -autostart placed.prg
 ```
 
-1. Bring `caissa.rel` into memory, at BASE if it fits there, by `!binary` as here or by a `LOAD` of its own. **While `place` runs, the file must be RAM that the processor sees.** It has 28,357 bytes, with the book 30,434. So it begins no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out. For a higher BASE put it lower, and the routine moves it: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9EE1`.
+1. Bring `caissa.rel` into memory, at BASE if it fits there, by `!binary` as here or by a `LOAD` of its own. **While `place` runs, the file must be RAM that the processor sees.** It has 28,355 bytes, with the book 30,432. So it begins no higher than `$3100`, with the book `$2900`, while BASIC is switched in, and no higher than `$6100`, with the book `$5900`, while only BASIC is out. For a higher BASE put it lower, and the routine moves it: with the book for BASE `$3800`, for example, at `$2800`, where it takes `$2800` to `$9EDF`.
 2. Switch BASIC out, if the map says so. That may come after loading: `LOAD` writes to the RAM under BASIC in any case. Here the file reaches to `$AE55`, and is loaded and started from BASIC like any other.
 3. Fill in 16 bytes of zero page, anywhere from `$02` to `$FF`: where the file lies, BASE, WORK, TT, 2 bytes each, and ZP, the first of the engine's 89 bytes, 1 byte. The other 7 are the routine's.
 4. `JSR` to it with the address of these bytes in X. A is 0 if the addresses are possible, and then the image is there.
