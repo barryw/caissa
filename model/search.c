@@ -217,7 +217,7 @@ static struct {
     bool checked[MAX_PLY];
     bool raised[MAX_PLY];            /* alpha was raised here */
     bool narrow[MAX_PLY];            /* the move being searched has a window of 1 */
-    bool reduced[MAX_PLY];           /* the move being searched has a ply less */
+    uint8_t reduced[MAX_PLY];        /* by how many plies less the move being searched is */
     uint8_t tried[MAX_PLY];          /* moves searched */
     bool futile[MAX_PLY];            /* quiet moves are left out */
 } node;
@@ -551,6 +551,18 @@ static bool may_reduce(uint8_t ply)
         && node.tried[ply] > LMR_MOVES && !node.checked[ply] && fifty_out_of_reach();
 }
 
+/* By how many plies, leaving one at least. Classic takes more in deep nodes, and more again for the last
+ * moves there, by matches against itself. */
+static uint8_t reduction(uint8_t ply)
+{
+#ifdef EVAL_CLASSIC
+    return 1 + (node.depth[ply] >= 4) + (node.depth[ply] >= 6 && node.tried[ply] > 12);
+#else
+    (void)ply;
+    return 1;
+#endif
+}
+
 /* Begins the node for the current position. True when its score is known
  * without trying a move; it is then in *score. */
 static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, int16_t *score)
@@ -698,9 +710,9 @@ static bool open_child(uint8_t ply, int16_t *score)
     uint8_t depth = node.depth[ply];
     bool checked = in_check(pos);
 
-    if (checked) node.reduced[ply] = false;
+    if (checked) node.reduced[ply] = 0;
     if (depth && !(check_ext && checked)) depth--;
-    if (node.reduced[ply]) depth--;
+    depth -= node.reduced[ply];
     return open_node(depth, checked, -beta, -node.alpha[ply], score);
 }
 
@@ -723,7 +735,8 @@ static bool iterate(uint8_t depth, int16_t alpha, int16_t beta)
             node.stage[ply] = HASH_MOVE;
             if (!may_search()) return false;
             node.move[ply] = 0;
-            node.narrow[ply] = node.reduced[ply] = false;
+            node.narrow[ply] = false;
+            node.reduced[ply] = 0;
             pos_make_null(pos);
             scored = open_node(node.depth[ply] > 3 ? node.depth[ply] - 3 : 0, false,
                                -node.beta[ply], 1 - node.beta[ply], &score);
@@ -742,7 +755,7 @@ static bool iterate(uint8_t depth, int16_t alpha, int16_t beta)
                 if (!may_search()) return false;
                 node.move[ply] = m;
                 node.tried[ply]++;
-                node.reduced[ply] = may_reduce(ply);
+                node.reduced[ply] = may_reduce(ply) ? reduction(ply) : 0;
                 /* The first move has nothing to compare with yet. */
                 node.narrow[ply] = pvs && node.depth[ply] && node.best[ply] != -INFINITE;
                 pos_make(pos, m);
@@ -759,7 +772,7 @@ static bool iterate(uint8_t depth, int16_t alpha, int16_t beta)
         score = -score;
         if (node.reduced[ply] && score > node.alpha[ply]) {
             if (!may_search()) return false;
-            node.reduced[ply] = false;
+            node.reduced[ply] = 0;
             scored = open_child(ply, &score);
             continue;
         }

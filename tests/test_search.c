@@ -1195,6 +1195,7 @@ static void test_futility(void)
 /* Looks at the late quiet moves being searched. All that give no check are reduced at
  * first; one that is not beat alpha when it was, and is being searched again. */
 static long reduced, again;
+static uint8_t most_reduced;
 static bool see_late_moves(void *unused)
 {
     (void)unused;
@@ -1203,10 +1204,17 @@ static bool see_late_moves(void *unused)
             && node.tried[ply] > LMR_MOVES && !node.checked[ply];
         uint8_t child = ply + 1;
         if (node.reduced[ply]) CHECK(late);
+#ifdef EVAL_CLASSIC
+        uint8_t less = 1 + (node.depth[ply] >= 4) + (node.depth[ply] >= 6 && node.tried[ply] > 12);
+#else
+        uint8_t less = 1;
+#endif
+        CHECK(!node.reduced[ply] || node.reduced[ply] == less);
+        most_reduced = node.reduced[ply] > most_reduced ? node.reduced[ply] : most_reduced;
         if (child == pos->ply || node.checked[child]) continue;
         CHECK(node.depth[child] == (node.depth[ply] ? node.depth[ply] - 1 - node.reduced[ply] : 0)
               || !node.move[ply]);
-        reduced += node.reduced[ply];
+        reduced += node.reduced[ply] > 0;
         again += late && !node.reduced[ply];
     }
     return false;
@@ -1219,6 +1227,13 @@ static void test_lmr(void)
         Position p = from_fen(PERFT[i].fen);
         run_fresh(&p, (Limits){ .depth = 5, .nodes = 20000, .stop = see_late_moves });
     }
+    Position p = from_fen(PERFT[1].fen);        /* deep enough for the most there is */
+    run_fresh(&p, (Limits){ .depth = 7, .nodes = 200000, .stop = see_late_moves });
+#ifdef EVAL_CLASSIC
+    if (lmr) CHECK(most_reduced == 3);
+#else
+    if (lmr) CHECK(most_reduced == 1);
+#endif
     if (lmr) CHECK(reduced > 0 && again > 0);
     else CHECK(reduced == 0);
 }
