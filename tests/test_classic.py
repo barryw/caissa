@@ -1,6 +1,7 @@
 """Caïssa Classic, the evaluation without a network: that the build keeps the two evaluations apart, and its
 features, from `model features` to fitted weights. Its engine for the 6502 has the tests of the network's: see
 CORE_CLASSIC in the Makefile."""
+import os
 import re
 import subprocess
 import sys
@@ -38,7 +39,7 @@ def test_another_evaluation_is_an_error(name):
     assert made.returncode and "EVAL is curve or classic" in made.stderr
 
 
-@pytest.mark.parametrize("target", ["release", "tournament", "game-plus4", "smoke-plus4", "sim6502-suites"])
+@pytest.mark.parametrize("target", ["release", "game-plus4", "smoke-plus4", "sim6502-suites"])
 def test_what_is_not_made_of_classic_says_so(target):
     made = make("EVAL=classic", target)
     assert made.returncode and "there is none with EVAL=classic yet" in made.stderr
@@ -68,6 +69,19 @@ def test_nothing_of_the_network_is_in_the_image():
         for at in range(0, len(evaluation) - 32, 32):
             piece = evaluation[at:at + 32]
             assert len(set(piece)) < 8 or piece not in image, (source, at)
+
+
+def test_the_tournament_program_has_the_book_of_classic():
+    """And that is what Classic's model makes: nothing of the network, whose own book is another."""
+    made = make("EVAL=classic", "tournament", "TOURNAMENT_FILE=caissa.prg", "build/classic/model")
+    assert made.returncode == 0, made.stderr
+    program = (ROOT / "build/classic/tournament/caissa.prg").read_bytes()
+    book, network = ((ROOT / "src" / name).read_bytes() for name in ("book_classic.bin", "book.bin"))
+    assert book in program and network not in program and b"CLASSIC" in program.upper()
+    script = "import make_book, sys; sys.stdout.buffer.write(make_book.pack(make_book.build()))"
+    again = subprocess.run([sys.executable, "-c", script], cwd=ROOT / "tools/train", capture_output=True, check=True,
+                           env={**os.environ, "EVAL": "classic"})
+    assert again.stdout == book
 
 
 def test_one_evaluation_is_never_taken_for_the_other(classic):

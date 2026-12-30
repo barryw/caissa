@@ -2,6 +2,8 @@
 """Makes the opening book of the 6502 core from the engine playing itself from the start position. No other source.
 
     python3 tools/train/make_book.py OUT             write the book, src/book.bin
+    EVAL=classic python3 tools/train/make_book.py OUT
+                                                    that of Classic, src/book_classic.bin
     python3 tools/train/make_book.py OUT --lines     and print its positions: likelihood, move, line
     python3 tools/train/make_book.py OUT --grade     and what Stockfish says of each move; minutes; it changes nothing
 
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import heapq
+import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -34,7 +37,7 @@ import chess.engine
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "match"))
 from make_openings import STOCKFISH  # noqa: E402
 
-MODEL = Path(__file__).resolve().parents[2] / "build/curve/model"
+MODEL = Path(__file__).resolve().parents[2] / "build" / os.environ.get("EVAL", "curve") / "model"
 ENTRIES = 409
 OWN_NODES, REPLY_NODES, WITHIN = 200_000, 2_000, 60
 WORKERS = 8

@@ -79,6 +79,11 @@ no_book:
 
         .section .book,"a"
         .globl book
-book:   .incbin "book.bin"
+book:
+        .if CLASSIC                     ; which has nothing of the network, so a book of its own
+        .incbin "book_classic.bin"
+        .else
+        .incbin "book.bin"
+        .endif
 
         .endif

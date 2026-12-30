@@ -12,7 +12,8 @@ import pytest
 from test_chess import DELETE, Sim
 from test_shadow import ROOT, make
 
-MADE = ROOT / "build/tournament"
+EVAL = os.environ.get("EVAL", "curve")
+MADE = ROOT / ("build/tournament" if EVAL == "curve" else f"build/{EVAL}/tournament")
 BLOCK, LOG = 0x4440, 0xCC00
 SCREEN, LIST = 0xE000, 0xE400
 F1, F3, F5, F7 = map(chr, range(0x85, 0x89))
@@ -102,7 +103,8 @@ class Game:
     def answer(self, seconds=60):
         """Its move, after which it is the player's turn."""
         count = len(self.board.move_stack)
-        self.wait(lambda: self.number() > count and self.word(BLOCK + 32) > count and self.look()[PROMPT] == YOURS, "its move", seconds)
+        self.wait(lambda: self.number() > count and self.word(BLOCK + 32) > count
+                  and (self.look()[PROMPT] == YOURS or " wins" in self.look()[STATUS] or "Draw" in self.look()[STATUS]), "its move", seconds)
         code = self.word(LOG + 2 * count)
         promotes = {0x00: chess.QUEEN, 0x08: chess.ROOK, 0x80: chess.BISHOP, 0x88: chess.KNIGHT}[code >> 8 & 0x88]
         start, end = (chess.square(place & 7, place >> 4) for place in (code & 0x77, code >> 8 & 0x77))
@@ -112,12 +114,15 @@ class Game:
         assert f"{chess.square_name(start)}-{chess.square_name(end)}" in self.look()[SAYS]
         self.board.push(move)
         self.agree()
+        over = " wins" in self.look()[STATUS] or "Draw" in self.look()[STATUS]
+        assert over == self.board.is_game_over(claim_draw=True), self.look()[STATUS]
         assert not self.machine.memory[0xD404] and not self.machine.memory[0xD418], "the beep goes on"
         return move
 
     def expects(self):
         status = self.look()[STATUS][PANEL:]
-        return self.legal(self.board, status.split()[-1]) if status.startswith("I expect") else None
+        said = re.fullmatch(r"I expect (\S+)", status.strip())      # without the move it is being drawn
+        return self.legal(self.board, said[1]) if said else None
 
     def jiffies(self):
         return int.from_bytes(self.machine.read(0xA0, 3), "big")

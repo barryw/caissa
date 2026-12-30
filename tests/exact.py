@@ -212,8 +212,8 @@ def main():
     # Below ROOT, where make runs: a path with a space in it cannot be a target.
     made = make("image", f"IMAGE={with_book.relative_to(ROOT)}", "BOOK=1", "TT=0xC000")
     assert made.returncode == 0, made.stdout + made.stderr
-    if EVAL == "curve" and test_embed.make_book.pack(test_embed.make_book.build(workers=WORKERS)) != test_embed.BOOK.read_bytes():
-        sys.exit("src/book.bin is not what tools/train/make_book.py makes")
+    if test_embed.make_book.pack(test_embed.make_book.build(workers=WORKERS)) != test_embed.BOOK.read_bytes():
+        sys.exit(f"{test_embed.BOOK.name} is not what tools/train/make_book.py makes")
     jobs = [(part, fill) for fill in (0xAA, 0x55) for part in range(PARTS + 3)]
     # The other tables: every position once each, one of them with the callback.
     sizes = {}

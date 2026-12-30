@@ -2,6 +2,8 @@
 
 A disk for the C64 with the engine, two clocks, and what the engine thinks on the screen. This is a test version: it does not save a game, and the clocks cannot be set by hand. `make tournament` makes it, `build/tournament/caissa.d64`.
 
+`make tournament EVAL=classic` makes the same disk with Caïssa Classic, `build/classic/tournament/caissa.d64`: no neural network, neither in the engine nor in how its opening book was made. Its first screen says "Caissa Classic".
+
 ```
 LOAD"*",8,1
 RUN

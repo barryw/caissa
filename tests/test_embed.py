@@ -13,13 +13,13 @@ from random import Random
 import chess
 import pytest
 
-from test_shadow import BUILD, MADE, MODEL, ROOT, make, of_the_network, symbols
+from test_shadow import BUILD, EVAL, MADE, MODEL, ROOT, make, of_the_network, symbols
 
 sys.path[:0] = [str(ROOT / "tools/train"), str(ROOT / "tools/match")]
 import book_match  # noqa: E402
 import make_book  # noqa: E402
 
-BOOK = ROOT / "src/book.bin"
+BOOK = ROOT / ("src/book.bin" if EVAL == "curve" else f"src/book_{EVAL}.bin")
 
 # Openings, and endings that random moves soon bring to each of the states.
 STARTS = [chess.STARTING_FEN, "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",

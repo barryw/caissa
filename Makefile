@@ -123,7 +123,7 @@ $(IMAGE)/constants.inc: $(IMAGE)/gen_tables
 
 $(IMAGE)/%.o: $(ASM)/%.s $(ASM)/layout.inc $(IMAGE)/constants.inc $(IMAGE)/variables
 	$(ASSEMBLE)
-$(IMAGE)/book.o: $(ASM)/book.bin
+$(IMAGE)/book.o: $(ASM)/book.bin $(ASM)/book_classic.bin
 $(IMAGE)/tables.o: $(IMAGE)/tables.s $(IMAGE)/variables
 	$(ASSEMBLE)
 
@@ -289,7 +289,7 @@ $(IMAGE)/chess.prg: $(IMAGE)/chess-alone.prg $(IMAGE)/core.bin
 # The tournament program with its own image of the engine: with the book, BASIC switched out, and a zero page that leaves the
 # compiler's alone. examples/tournament/tournament.c has the map of the memory.
 .PHONY: tournament
-TOURNAMENT := build/tournament
+TOURNAMENT := $(if $(filter 1,$(CLASSIC)),build/classic/tournament,build/tournament)
 # The tests take caissa.prg, for which no VICE is needed.
 TOURNAMENT_FILE := caissa.d64
 tournament:     ## a game by hand with clocks and main lines to watch, build/tournament/caissa.d64; docs/TOURNAMENT.md
@@ -301,7 +301,7 @@ $(TOURNAMENT)/alone.prg: examples/tournament/tournament.c examples/tournament/li
 	echo 'ASSERT(__heap_start <= $(BASE), "tournament.c is too long: it reaches the engine")' '__stack = 0x0800;' > $(TOURNAMENT)/fits.ld
 # For size. No function of it runs twice at a time, though the hook runs in the middle of a command.
 	$(CC64) -Oz -Wall -Wextra -mlto-zp=0 -fnonreentrant -fno-inline-functions -Wl,-mllvm,-enable-machine-outliner=always \
-	    -DCAISSA_BASE=$(BASE) -I$(ASM)/include -I$(TOURNAMENT) $< $(TOURNAMENT)/fits.ld -o $@
+	    -DCAISSA_BASE=$(BASE) -DCLASSIC=$(CLASSIC) -I$(ASM)/include -I$(TOURNAMENT) $< $(TOURNAMENT)/fits.ld -o $@
 $(TOURNAMENT)/caissa.prg: $(TOURNAMENT)/alone.prg $(TOURNAMENT)/core.bin
 	{ cat $<; head -c $$(($(BASE) - 0x0801 + 2 - $$(wc -c < $<))) /dev/zero; cat $(TOURNAMENT)/core.bin; } > $@.tmp && mv $@.tmp $@
 $(TOURNAMENT)/caissa.d64: $(TOURNAMENT)/caissa.prg
@@ -374,7 +374,7 @@ $(KERNEL)/kernel-%.bin: $(KERNEL)/kernel-%.elf
 	$(MOS)/llvm-nm -g $< > $(KERNEL)/kernel-$*.sym
 	$(MOS)/llvm-objcopy -O binary $< $@
 
-release tournament build/plus4/chess.prg build/plus4/smoke.prg $(SUITES): | needs-curve
+release build/plus4/chess.prg build/plus4/smoke.prg $(SUITES): | needs-curve
 
 TOOLS := $(FC) build/keycolossus build/chesscard build/mm5        # what the tests in Python play with
 
@@ -445,7 +445,7 @@ has-python:
 	    { echo "$(PY) does not run, or lacks one of chess, numpy and pytest: PY= is a Python 3 that has them" >&2; exit 1; }
 
 # The engine with the evaluation of Classic has these tests of the network's, too.
-CORE_CLASSIC = EVAL=classic $(PYTEST) $(patsubst %,tests/test_%.py,shadow core embed game game_ponder place)
+CORE_CLASSIC = EVAL=classic $(PYTEST) $(patsubst %,tests/test_%.py,shadow core embed game game_ponder place tournament)
 test: has-python all c-test c-test-classic     ## every test; those of programs that are not here are skipped
 	$(PYTEST) tests
 	$(CORE_CLASSIC)

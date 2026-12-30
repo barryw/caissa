@@ -910,7 +910,7 @@ static void settings(void)
 
     if (list_shown) toggle_list();
     clear_screen();
-    print_at(1, 4, WHITE, "Caissa  -  tournament test");
+    print_at(1, 4, WHITE, CLASSIC ? "Caissa Classic  -  tournament test" : "Caissa  -  tournament test");
     print_at(5, 4, GREY3, "C  Caissa plays");
     print_at(7, 4, GREY3, "T  Time");
     print_at(9, 4, GREY3, "P  Permanent brain");
@@ -930,8 +930,8 @@ static void settings(void)
     } while (key != RETURN);
 
     clear_screen();
-    print_at(0, 0, WHITE, "Caissa");
-    at(0, 7);
+    print_at(0, 0, WHITE, CLASSIC ? "Classic" : "Caissa");
+    at(0, CLASSIC ? 8 : 7);
     for (uint8_t i = 0; i < 3; i++) { print_number(((const volatile uint8_t *)(CAISSA_BASE + 0U + CAISSA_VERSION))[i], 1, ' '); if (i < 2) put('.'); }
     print_at(0, PANEL, GREY2, LEVELS[level].name);
     for (uint8_t i = 0; i < 8; i++) {
