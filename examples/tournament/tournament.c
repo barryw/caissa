@@ -716,7 +716,7 @@ static __attribute__((noinline)) uint8_t tick(void)
     note();
     if (enough()) end = 1;
     if (mode == HINTS && stage == 1 && shown_depth >= 5) end = 1;       /* now it knows what to expect: back to ponder */
-    if (!(++beat & 7)) show_now();
+    if (!(++beat & 3)) show_now();
     if ((second += passed) >= SECOND) {
         second = 0;
         nodes = *(volatile uint32_t *)PLACE_nodes + 1;
@@ -754,7 +754,7 @@ __attribute__((used)) uint8_t hook(uint8_t event)
 
     if (event == CAISSA_EVENT_TICK) {
         uint8_t now = BYTE(0xA2);
-        if (now == last) return 0;      /* there are many ticks in a jiffy, and all this is for once */
+        if ((uint8_t)(now - last) < 4) return 0;        /* 15 times a second is enough, and the rest is for the engine */
         last = now;
         return tick();
     }
