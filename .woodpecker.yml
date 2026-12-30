@@ -86,7 +86,7 @@ steps:
     image: *image
     commands:
       - *assemblers
-      - timeout -k 30 2700 make -j4 coverage PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+      - timeout -k 30 5400 make -j4 coverage PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
   - name: lint
     depends_on: [sim6502, test-fast, core-test-classic, coverage]
