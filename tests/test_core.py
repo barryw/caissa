@@ -10,7 +10,7 @@ import pytest
 
 import test_embed
 from exact import CALL, CLOCK_100, CROWDED, LATE, NODES, add_up, ask, compare, fens, game, report, try_fens
-from test_shadow import BUILD, MADE, MODEL, ROOT, MOST_MOVES, POSITIONS, RARE_LINES, altered, bare_kings, make, symbols
+from test_shadow import BUILD, CLASSIC, MADE, MODEL, ROOT, MOST_MOVES, POSITIONS, RARE_LINES, altered, bare_kings, make, symbols
 
 # Nf7 mates at 100 half-moves; with 330 moves of storage Black's queens have no room, and it is a draw.
 MATE_AT_100 = "fen 2qqQ1qk/q1R3nr/rqb5/1qn1N3/1q1qb1q1/8/8/2K5 w - - 99 1"
@@ -210,7 +210,8 @@ def test_a_stop_before_a_legal_move_is_known(image, position):
     assert 100000 < int(answers[0][11]) <= 314000
 
 
-@pytest.mark.parametrize("name, variables", [("tt0", ("TT_KB=0",)), ("tt2", ("TT_KB=2",)), ("small", ("STORAGE_MOVES=330",))])
+@pytest.mark.parametrize("name, variables", [("tt0", ("TT_KB=0",)), ("tt2", ("TT_KB=2",)), ("small", ("STORAGE_MOVES=330",)),
+                                             *[("tt12", ("TT_KB=12", "ROMS=0", "TT=0xC000"))] * CLASSIC])
 def test_other_sizes(tmp_path, name, variables):
     made = make("image", f"{MADE}/core_sim-{name}", f"IMAGE={tmp_path}", *variables)
     assert made.returncode == 0, made.stdout + made.stderr

@@ -154,8 +154,9 @@ static uint64_t all_nodes, all_cycles;
 static uint8_t highest;             /* ply of a node */
 static uint64_t longest_replay;     /* the same in take_back, with a callback */
 /* The calls that never ask the callback, by entry / 3: the most cycles of one, and a bound a little over the most
- * that was ever measured, which api.s gives. With Classic the first two may take PAWN_CACHE more, to clear that. */
-enum { PAWN_CACHE = 2000 };
+ * that was ever measured, which api.s gives. With Classic the first two may take PAWN_CACHE more, to clear that,
+ * and with a table of 12 KB LARGE_TABLE. */
+enum { PAWN_CACHE = 2000, LARGE_TABLE = BANKED ? 5200 : 0 };
 static uint64_t longest_call[8];
 static const struct { const char *name; uint64_t bound; } CALLS_WITHOUT[8] = {
     { "init", 31000 }, { "set_fen", 91000 }, { "set_board", 28000 }, { "make", 34000 }, { NULL, 0 },
@@ -163,7 +164,7 @@ static const struct { const char *name; uint64_t bound; } CALLS_WITHOUT[8] = {
 static uint16_t log_at = 0x0A33;
 static uint16_t log_start, log_end, log_written;    /* what the host's log is, and how far it is filled */
 static int entry_now;               /* of the call under way */
-static uint8_t host_zp[256], host_flags = FLAG_I | FLAG_C | FLAG_V;
+static uint8_t host_zp[256], host_flags = (BANKED ? 0 : FLAG_I) | FLAG_C | FLAG_V;
 
 /* What happens during a call. */
 static struct {
@@ -220,12 +221,16 @@ static bool is_answer(int place)
 
 static void write_byte(cpu6502_t *c, uint16_t address, uint8_t value)
 {
-    if (address >= at.zp && address < at.zp_end) {
+    if (closed(address)) fail("a write to %04x from %s: %s", address, place(c->pc), closed(address));
+    if (BANKED && address == 1) {
+        if ((value != ROMS_OUT && value != ROMS_IN) || !(c->status & FLAG_I)) fail("%02x in $01 from %s", value, place(c->pc));
+    }
+    else if (address >= at.zp && address < at.zp_end) {
         if ((address == the.best_from || address == the.best_from + 1) && value && !during.known
             && at_pc >= the.run && at_pc < the.end) during.known = c->cycles;
     }
     else if (address >= at.work && address < at.work_end) ;
-    else if (TT_ENTRIES && address >= at.table_first && address < at.table_first + 8 * TT_ENTRIES) ;
+    else if (is_table(address)) ;
     else if (address >= parameters && address < image_start + PARAMETERS_END) {
         if (!is_answer(address - image_start)) fail("a write to %04x from %s", address, place(c->pc));
     }
@@ -254,12 +259,13 @@ static bool excused(void) { return at_pc == the.open_moves - 4 || at_pc == the.o
 static bool is_core(uint16_t address)
 {
     return (address >= image_start && address < load_end) || (address >= at.work && address < at.work_end)
-           || (address >= at.table_first && address < at.table_first + 8 * TT_ENTRIES);
+           || is_table(address);
 }
 
 /* Not even a BIT that only skips the next instruction may touch the I/O or the KERNAL ROM. */
 static uint8_t read_byte(cpu6502_t *c, uint16_t address)
 {
+    if (closed(address)) fail("a read of %04x from %s: %s", address, place(c->pc), closed(address));
     if ((address >= 0xD000 && !is_core(address)) || (address >= TEXT_END && address < TEXT_END + 256))
         fail("a read of %04x from %s", address, place(c->pc));
     if (address >> 13 == 5 && !is_core(address) && !excused()) fail("a read of %04x from %s", address, place(c->pc));
@@ -313,6 +319,7 @@ static void install_host(void)
                                         0xAA, 0xA8, 0x68, 0xA8, 0x68, 0xAA, 0x68, 0x40 };
 
     for (int i = 0; i < 256; i++) host_zp[i] = 7 * i + 3;
+    if (BANKED) host_zp[1] = ROMS_IN;
     memcpy(cpu.mem, host_zp, sizeof host_zp);
     memcpy(&cpu.mem[HANDLER], PRESS, sizeof PRESS);
     cpu.mem[HANDLER + 3] = image_start + STOP;
@@ -320,7 +327,7 @@ static void install_host(void)
     memcpy(&cpu.mem[TICKER], COUNT_UP, sizeof COUNT_UP);
     uint16_t skipped = symbol("STAGE_KNOWN_QUIETS") << 8 | 0xA9;
     while (overlap(skipped, skipped + 1) || overlap(image_start, load_end) || overlap(at.work, at.work_end)
-           || overlap(at.table_first, at.table_first + 8 * TT_ENTRIES)) log_at += 0x100;
+           || overlap(at.table_first, at.table_first + TABLE_SPAN)) log_at += 0x100;
     if (log_at + LOG_SPAN > 0xA000) fail("no room for the host's log");
 }
 
@@ -598,7 +605,7 @@ static int call(int entry, Answer *answer)
         nmos6502_step(&cpu);
         if (cpu.sp == before) before = 0xFF;
         if (before == 0xFF && cpu.sp < lowest) lowest = cpu.sp;
-        if (before == 0xFF && (cpu.status ^ host_flags) & FLAG_I) fail("I changes at %s", place(at_pc));
+        if (before == 0xFF && !BANKED && (cpu.status ^ host_flags) & FLAG_I) fail("I changes at %s", place(at_pc));
         if (cpu.cycles > 20000000000u + patience) fail("the core does not come back: %s", place(cpu.pc));
     }
     if (entry == SEARCH && cpu.cycles - looked > longest) longest = cpu.cycles - looked;
@@ -606,7 +613,7 @@ static int call(int entry, Answer *answer)
     if (entry < SEARCH && CALLS_WITHOUT[entry / 3].name) {
         int i = entry / 3;
         if (cpu.cycles > longest_call[i]) longest_call[i] = cpu.cycles;
-        uint64_t bound = CALLS_WITHOUT[i].bound + (IS_CLASSIC && i < 2 ? PAWN_CACHE : 0);
+        uint64_t bound = CALLS_WITHOUT[i].bound + (i < 2 ? PAWN_CACHE * IS_CLASSIC + LARGE_TABLE : 0);
         if (cpu.cycles > bound)
             fail("%s takes %llu cycles, over %llu", CALLS_WITHOUT[i].name,
                  (unsigned long long)cpu.cycles, (unsigned long long)bound);
@@ -909,7 +916,7 @@ static void core_guess(Position *p)
 {
     char text[6] = "0000";
 #if TT_ENTRIES
-    for (int i = p->hash & (TT_ENTRIES - 1), n = 0; n < 2; i ^= 1, n++) {
+    for (int i = first_place(p->hash), n = 0; n < PLACES; i++, n++) {
         uint8_t e[8];
         for (int page = 0; page < 8; page++) e[page] = cpu.mem[table_place(i, page)];
         Move m = e[4] | e[5] << 8;
@@ -940,7 +947,7 @@ static void core_ponder(const Position *p, char *args)
     core_go(&there, go);
     memcpy(&mem[at.history], &cpu.mem[at.history], 768);
     mem[at.other_search] = cpu.mem[at.other_search];
-    if (TT_ENTRIES) memcpy(&mem[at.table_first], &cpu.mem[at.table_first], 8 * TT_ENTRIES);
+    if (TT_ENTRIES) memcpy(&mem[at.table_first], &cpu.mem[at.table_first], TABLE_SPAN);
     memcpy(cpu.mem, mem, sizeof mem);
     match.making = UNPLAY;
 }
@@ -966,7 +973,7 @@ static void run_core_protocol(void)
         if (!strcmp(line, "new")) {
             new_game();
             /* As loaded: init leaves old bytes in the table, and what a look at them takes depends on them. */
-            if (TT_ENTRIES) memset(&cpu.mem[at.table_first], fill, 8 * TT_ENTRIES);
+            if (TT_ENTRIES) memset(&cpu.mem[at.table_first], fill, TABLE_SPAN);
             set_position(&p, start);
             *last_line = '\0';      /* the next position begins the game, whatever it is */
         }
@@ -1055,7 +1062,7 @@ static void at_step(void)
  * core's answer and leave the same table, history and killers. */
 static void check_beside(const Position *p, int depth, const Result *got)
 {
-    static struct { uint8_t table[8 * TT_ENTRIES + 1], refuted[sizeof refuted], bit; } kept;
+    static struct { uint8_t table[TABLE_SPAN + 1], refuted[sizeof refuted], bit; } kept;
     static Position copy;
     static Result right;
     static int step;
@@ -1992,13 +1999,13 @@ static void check_late_stop(const Position *p, const Result *plain)
 
 /* All that a host could save, put away, overwritten and put back. */
 static struct {
-    uint8_t work[4096], table[8 * TT_ENTRIES + 1], parameters[PARAMETERS_END - STATUS], log[2 * LOG_ROOM];
+    uint8_t work[4096], table[TABLE_SPAN + 1], parameters[PARAMETERS_END - STATUS], log[2 * LOG_ROOM];
 } saved;
 
 static void save(void)
 {
     memcpy(saved.work, &cpu.mem[at.work], sizeof saved.work);
-    memcpy(saved.table, &cpu.mem[at.table_first], 8 * TT_ENTRIES);
+    memcpy(saved.table, &cpu.mem[at.table_first], TABLE_SPAN);
     memcpy(saved.parameters, &cpu.mem[parameters], sizeof saved.parameters);
     memcpy(saved.log, &cpu.mem[log_at], sizeof saved.log);
 }
@@ -2007,7 +2014,7 @@ static void overwrite_and_put_back(void)
 {
     for (int i = 0; i < 65536; i++) if (patched[i]) cpu.mem[i] = chance(256);
     for (size_t i = 0; i < sizeof saved.work; i++) cpu.mem[at.work + i] = chance(256);
-    for (int i = 0; i < 8 * TT_ENTRIES; i++) cpu.mem[at.table_first + i] = chance(256);
+    for (int i = 0; i < TABLE_SPAN; i++) cpu.mem[at.table_first + i] = chance(256);
     for (size_t i = 0; i < sizeof saved.parameters; i++) cpu.mem[parameters + i] = chance(256);
     for (size_t i = 0; i < sizeof saved.log; i++) cpu.mem[log_at + i] = chance(256);
     set_log(log_at, LOG_ROOM);
@@ -2015,7 +2022,7 @@ static void overwrite_and_put_back(void)
     CHECK(!make_in_core(0x2414));
     must(STATE, DONE);
     memcpy(&cpu.mem[at.work], saved.work, sizeof saved.work);
-    memcpy(&cpu.mem[at.table_first], saved.table, 8 * TT_ENTRIES);
+    memcpy(&cpu.mem[at.table_first], saved.table, TABLE_SPAN);
     memcpy(&cpu.mem[parameters], saved.parameters, sizeof saved.parameters);
     memcpy(&cpu.mem[log_at], saved.log, sizeof saved.log);
 }
@@ -2043,7 +2050,7 @@ static void check_saving(void)
     memcpy(&cpu.mem[at.work], kept, sizeof kept);
     memcpy(&cpu.mem[image_start + STATUS + 32], flags, 4);
     memcpy(&cpu.mem[log_at], log, 2);
-    if (TT_ENTRIES) memset(&cpu.mem[at.table_first], 0, 8 * TT_ENTRIES);
+    if (TT_ENTRIES) memset(&cpu.mem[at.table_first], 0, TABLE_SPAN);
     wrong_name = NULL;
     check_position(&p);
     CHECK(!wrong_name);
@@ -2062,7 +2069,7 @@ static void check_saving(void)
     CHECK(!search_with(300, 0, 0, &a) && same(&a.result, &next.result) && a.cycles == next.cycles);
     if (TT_ENTRIES) {                           /* which does depend on the table */
         overwrite_and_put_back();
-        memset(&cpu.mem[at.table_first], 0, 8 * TT_ENTRIES);
+        memset(&cpu.mem[at.table_first], 0, TABLE_SPAN);
         CHECK(!search_with(300, 0, 0, &a) && a.cycles != next.cycles);
     }
 }
@@ -2247,7 +2254,7 @@ static void must_answer(const Position *p, Move m)
     CHECK(during.calls == (how ? 1 : 0) && !cpu.mem[image_start + STOPPED]);
     for (int i = at.work; i < at.work_end; i++)
         if (cpu.mem[i] != before[i] && (i < zp || i >= zp_end)) fail("an answer of the book changes %s", place(i));
-    if (TT_ENTRIES) CHECK(!memcmp(&cpu.mem[at.table_first], &before[at.table_first], 8 * TT_ENTRIES));
+    if (TT_ENTRIES) CHECK(!memcmp(&cpu.mem[at.table_first], &before[at.table_first], TABLE_SPAN));
     must_be(p, "after an answer of the book");
     during.call_cycles = during.cancel = 0;
     book.answers++;
@@ -2558,7 +2565,7 @@ static void ui_hook(void)
         else if (event == THINKING_EVENT) ui.counts = true;
         else if (event == MOVED_EVENT) ui.counts = false;      /* of ponder: the search has ended, and it is as play */
         if (memcmp(cpu.mem, host_zp, sizeof host_zp)) fail("event %d does not find the host's zero page", event);
-        for (int i = 0; i < 256; i++) cpu.mem[i] = host_zp[i] = chance(256);
+        for (int i = 0; i < 256; i++) cpu.mem[i] = host_zp[i] = BANKED && i == 1 ? ROMS_IN : chance(256);
         printf("event %d %llu ", event, (unsigned long long)cpu.cycles);
         print_bytes(parameters, 64);
     }
@@ -2600,7 +2607,7 @@ static void ui_call(int entry)
     steps = during.known = during.told = 0;
     while (cpu.pc != CALLER + 3) {
         if (ui.quits) {
-            for (int i = 0; i < 256; i++) mem[i] = host_zp[i] = chance(256);
+            for (int i = 0; i < 256; i++) mem[i] = host_zp[i] = BANKED && i == 1 ? ROMS_IN : chance(256);
             printf("broken\n");
             return;
         }
@@ -2640,7 +2647,7 @@ static void ui_call(int entry)
         nmos6502_step(&cpu);
         if (cpu.sp == before) before = 0xFF;
         if (before == 0xFF && !ui.in_command && cpu.sp < lowest) lowest = cpu.sp;
-        if (before == 0xFF && (cpu.status ^ host_flags) & FLAG_I) fail("I changes at %s", place(at_pc));
+        if (before == 0xFF && !BANKED && (cpu.status ^ host_flags) & FLAG_I) fail("I changes at %s", place(at_pc));
         if (cpu.cycles > 20000000000u) fail("the core does not come back: %s", place(cpu.pc));
     }
     tick.cycles += cpu.cycles;

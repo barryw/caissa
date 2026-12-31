@@ -321,14 +321,46 @@ static void load_state(const Position *p) { visit_state(true, p); }
 
 /* ---- transposition table ---- */
 
+/* From table_first on. The one of 12 KB has a hole, $E000 to $EFFF, and is under the I/O and the KERNAL from $D000 on: the
+ * core gets there only with $01 = $34 and interrupts off, and must put back $36 before they are on again. */
+enum { BANKED = TT_ENTRIES == 1536, TABLE_SPAN = BANKED ? 0x4000 : 8 * TT_ENTRIES, ROMS_OUT = 0x34, ROMS_IN = 0x36 };
+
+static bool is_table(uint16_t address)
+{
+    return TT_ENTRIES && address >= at.table_first && address < at.table_first + TABLE_SPAN
+           && !(BANKED && address >> 12 == 0xE);
+}
+
+/* What it may not do with this address now, or NULL. */
+static const char *closed(uint16_t address)
+{
+    if (!BANKED || !is_table(address) || address < 0xD000) return NULL;
+    if (cpu.mem[1] != ROMS_OUT) return "the I/O or the KERNAL is there";
+    return cpu.status & FLAG_I ? NULL : "interrupts are on";
+}
+
 #if TT_ENTRIES
 /* Where the core has a byte of the model's entry i: see table.s. */
 enum { HASH_16, HASH_24, HASH_8, BOUND_DEPTH_AT, MOVE_FROM, MOVE_TO, SCORE_LOW, SCORE_HIGH };
 
 static uint16_t table_place(int i, int page)
 {
+#if TT_ENTRIES == 1536
+    static const uint8_t PLANE[8] = { 0, 2, 3, 1, 4, 5, 6, 7 };
+    int set = i / 3, up = 6 * PLANE[page] + 3 * (set & 1) + i % 3;
+    return at.table_first + 256 * (up < 0x20 ? up : up + 0x10) + (set >> 1);
+#endif
     return (i & 1 ? at.table_second : at.table_first) + 256 * page + (i >> 1);
 }
+
+/* The first of the entries where a position can be, and how many they are. */
+#if TT_ENTRIES == 1536
+enum { PLACES = 3 };
+static int first_place(uint32_t hash) { return 3 * (hash & 511); }
+#else
+enum { PLACES = 2 };
+static int first_place(uint32_t hash) { return hash & (TT_ENTRIES - 2); }
+#endif
 
 static void check_entry(int i)
 {

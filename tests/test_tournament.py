@@ -14,7 +14,7 @@ from test_shadow import ROOT, make
 
 EVAL = os.environ.get("EVAL", "curve")
 MADE = ROOT / ("build/tournament" if EVAL == "curve" else f"build/{EVAL}/tournament")
-BLOCK, LOG = 0x4440, 0xCC00
+BLOCK, LOG = 0x4440, 0xCC00 if EVAL == "curve" else 0xBC00
 SCREEN, LIST = 0xE000, 0xE400
 F1, F3, F5, F7 = map(chr, range(0x85, 0x89))
 STATUS, NOW, LINES, SAYS, MESSAGE, PROMPT = 6, 11, 13, 21, 22, 23

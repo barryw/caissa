@@ -2,11 +2,14 @@
  * tries at this moment, both clocks, and whether it had expected the move. docs/TOURNAMENT.md is for who sits before it.
  * `make tournament` makes the disk.
  *
- * Memory: 500 bytes for colours at $0400, the stack of the compiler from $07FF down, this program and its variables from $0801 to $43FF, the engine with its
+ * Memory: a board and the graph from $0334, 500 bytes for colours at $0400 and the main lines behind them, the stack of the compiler from $07FF down, this program and its variables from $0801 to $43FF, the engine with its
  * book to $ABFF, its memory and table to $CBFF, the moves of the game to $CFFF. BASIC is switched out. The screen, the list
  * of the moves and the characters are in the RAM under the KERNAL, where the processor only writes and the VIC reads. The
  * engine's zero page begins at $22, so that $02 to $21 stay the compiler's: therefore the hook is in C here, the tick too.
- * It has to be built with -mlto-zp=0. */
+ * It has to be built with -mlto-zp=0.
+ *
+ * With a table of 12 KB, which only the engine without a network has room for, the moves are before it, from $BC00, and it is
+ * from $C000 to $DFFF and from $F000 to $FFFF, under the I/O and the KERNAL. */
 #include <c64.h>
 #include <cbm.h>
 #include <stdint.h>
@@ -21,7 +24,7 @@
 #define COLOURS ((uint8_t *)0xD800)
 #define LIST    ((uint8_t *)0xE400)
 #define CHARS   ((uint8_t *)0xE800)
-#define LOG     ((uint16_t *)0xCC00)
+#define LOG     ((uint16_t *)(TT_KB == 12 ? 0xBC00 : 0xCC00))
 #define LOG_MAX 512
 #define KEPT    ((uint8_t *)0x0400)      /* the colours of the screen while the list is shown, two in a byte */
 #define SECOND  60                      /* jiffies: the KERNAL's clock goes by a timer, also in a faster C64 */
@@ -331,8 +334,9 @@ static uint8_t shown_depth, rows, beat;
 static uint16_t shown_best;
 static int16_t shown_score;
 
-static struct row { uint8_t depth, fresh, count; int16_t score; uint32_t time; uint16_t line[6]; } row[LINE_ROWS];
-static struct board before;             /* the position that the rows begin from */
+struct entry { uint8_t depth, fresh, count; int16_t score; uint32_t time; uint16_t line[6]; };
+#define row ((struct entry *)(KEPT + 500))         /* LINE_ROWS of them */
+#define before (*(struct board *)0x0334)        /* the position that the rows begin from, in the buffer for tapes */
 
 static void clear_search(void)
 {
@@ -346,7 +350,7 @@ static void clear_search(void)
 
 static void draw_row(uint8_t i)
 {
-    struct row *r = &row[i];
+    struct entry *r = &row[i];
 
     at(LINES + i, 0);
     tint = r->fresh ? YELLOW : i ? GREY2 : WHITE;
@@ -454,7 +458,7 @@ static void show_now(void)
 }
 
 /* The score after each of its moves, a column for each. Eight steps up and eight down. */
-static int8_t graph[36];
+#define graph ((int8_t *)(0x0334 + sizeof(struct board)))       /* 36 bytes, in the buffer for tapes, too */
 static uint8_t graphs;
 
 static void draw_graph(void)
@@ -961,6 +965,13 @@ static void settings(void)
 int main(void)
 {
     BYTE(0x0318) = 0xC1;                /* RESTORE does nothing, as in chess.c */
+#if TT_KB == 12
+    /* And it may not come at all, for the table is also where its vector would be. The line of the NMI goes by its edge, so one
+     * from a timer that is never acknowledged is the last. */
+    CIA2.icr = 0x81;
+    CIA2.cra = 0x19;
+    BYTE(0x01) = 0x36;                  /* as the engine puts it back */
+#endif
     BYTE(0x0291) = 0x80;                /* nor do SHIFT and C= together */
     VIC.bordercolor = VIC.bgcolor0 = BLACK;
     copy_letters();

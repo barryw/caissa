@@ -1029,7 +1029,7 @@ Each makes `core.bin` and `core.sym` in `build/mine`. The second leaves `$0801` 
 | `BASE` | `0x2000` | the image |
 | `WORK` | BASE + `0x6000`, with the book BASE + `0x6800` | working memory |
 | `TT` | WORK + `0x1000` | the table |
-| `TT_KB` | 4 | 4, 2 or 0. At equal nodes a node takes 1.8% longer with 2 and 3.9% longer with 0; what it costs in strength was not measured |
+| `TT_KB` | 4 | 4, 2 or 0. At equal nodes a node takes 1.8% longer with 2 and 3.9% longer with 0; what it costs in strength was not measured. 12 is for a host like `examples/tournament`, with `EVAL=classic`, `ROMS=0` and `TT=0xC000`: that table is also under the I/O and to the end of the memory, and `src/table_12k.inc` says what the host has to see to |
 | `ZP` | `0x02` | first of the 89 bytes of zero page |
 | `BOOK` | 0 | 1 adds the opening book, 2,047 bytes |
 | `ROMS` | 1 | 0 if your program has BASIC and KERNAL switched out during calls: then the linker refuses only what `place.py` does |

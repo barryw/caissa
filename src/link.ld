@@ -33,7 +33,10 @@ SECTIONS
 }
 
 ASSERT(BASE % 256 == 0 && WORK % 256 == 0 && TT % 256 == 0, "BASE, WORK and TT must begin a page")
-ASSERT(TT_KB == 0 || TT_KB == 2 || TT_KB == 4, "TT_KB must be 0, 2 or 4")
+ASSERT(TT_KB == 0 || TT_KB == 2 || TT_KB == 4 || TT_KB == 12, "TT_KB must be 0, 2, 4 or 12")
+ASSERT(TT_KB != 12 || (TT == 0xC000 && ROMS == 0 && CLASSIC == 1), "a table of 12 KB needs TT=0xC000, ROMS=0 and EVAL=classic")
+/* It goes on under the I/O to $DFFF, and then from $F000 to the end of the memory: src/table.s switches both out. */
+TT_END = TT + (TT_KB == 12 ? 0x4000 : TT_KB * 1024);
 ASSERT(BOOK == 0 || BOOK == 1, "BOOK must be 0 or 1")
 ASSERT(text_end <= tables_start && code_end - BASE <= CODE_LIMIT, "code and fixed tables exceed 14336 bytes")
 ASSERT(eval_end - (BASE + CODE_LIMIT) <= EVAL_LIMIT, "evaluation data exceeds 8192 bytes")
@@ -54,7 +57,7 @@ ASSERT(BOOK == 0 || BASE + CODE_LIMIT + EVAL_LIMIT + GAME_LIMIT + BOOK_LIMIT <= 
        "book touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
 ASSERT(WORK + WORK_LIMIT <= RAM_END || (WORK >= HIGH_START && WORK + WORK_LIMIT <= HIGH_END),
        "working memory touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
-ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= RAM_END || (TT >= HIGH_START && TT + TT_KB * 1024 <= HIGH_END),
+ASSERT(TT_KB == 0 || TT_KB == 12 || TT_END <= RAM_END || (TT >= HIGH_START && TT_END <= HIGH_END),
        "transposition table touches $A000-$BFFF or $D000-$FFFF; with ROMS=0, $D000-$DFFF or $FF00-$FFFF")
 
 /* The zero page and the stack; and nothing twice. */
@@ -62,9 +65,9 @@ ASSERT(BASE >= 0x200, "the image touches the zero page or the stack")
 ASSERT(WORK >= 0x200, "working memory touches the zero page or the stack")
 ASSERT(TT_KB == 0 || TT >= 0x200, "transposition table touches the zero page or the stack")
 ASSERT(WORK + WORK_LIMIT <= BASE || WORK >= IMAGE_END, "working memory and the image overlap")
-ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= BASE || TT >= IMAGE_END,
+ASSERT(TT_KB == 0 || TT_END <= BASE || TT >= IMAGE_END,
        "transposition table and the image overlap")
-ASSERT(TT_KB == 0 || TT + TT_KB * 1024 <= WORK || TT >= WORK + WORK_LIMIT,
+ASSERT(TT_KB == 0 || TT_END <= WORK || TT >= WORK + WORK_LIMIT,
        "transposition table and working memory overlap")
 
 ASSERT(header_end == BASE + 0x80, "the header is not at BASE")

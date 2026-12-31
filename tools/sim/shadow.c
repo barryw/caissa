@@ -144,9 +144,9 @@ static struct {
     [FIND_BEST_QUIET] = { .name = "find_best_quiet", .limit = 10000 },
     [ADD_HISTORY] = { .name = "add_history", .limit = 8000 },
     [HALVE_HISTORY] = { .name = "halve_history", .limit = 8000 },
-    [TABLE_FIND] = { .name = "table_find", .limit = 200 },
-    [TABLE_READ] = { .name = "table_read", .limit = 200 },
-    [TABLE_STORE] = { .name = "table_store", .limit = 600 },
+    [TABLE_FIND] = { .name = "table_find", .limit = BANKED ? 600 : 200 },
+    [TABLE_READ] = { .name = "table_read", .limit = BANKED ? 250 : 200 },
+    [TABLE_STORE] = { .name = "table_store", .limit = BANKED ? 1200 : 600 },
     [EVALUATE] = { .name = "evaluate", .limit = 26000 },
     [HAS_ROOM] = { .name = "has_room", .limit = 1000 },
     [HAS_PIECE] = { .name = "has_piece", .limit = 500 },
@@ -308,13 +308,14 @@ static void find_routines(void)
             if (!(may_change[i].routines >> routine & 1) || !present(routine)) continue;
             if (size == STORAGE) size = 2 * storage_size;
             if (size == PATCHES) size = 16;
-            if (size == TABLE) size = 8 * TT_ENTRIES;
+            if (size == TABLE) size = TABLE_SPAN;
             for (int k = 0; k < size; k++) {
                 int offset = k;
 #ifndef EVAL_CLASSIC
                 if (may_change[i].size == PATCHES) offset = cpu.mem[at.PATCH + k];
 #endif
                 uint16_t address = symbol(may_change[i].name) + may_change[i].offset + offset;
+                if (may_change[i].size == TABLE && !is_table(address)) continue;
                 allowed[address] |= 1u << routine;
                 if (may_change[i].kind != JUNK) continue;
                 if (junk_count[routine] == 64) fail("too much junk");
@@ -334,8 +335,15 @@ static bool counting;
 static int nesting;                 /* wrapped routines under way, or a call of our own */
 static uint64_t checks;
 
+static uint8_t open_read(cpu6502_t *c, uint16_t address)
+{
+    if (closed(address)) fail("a read of %04x: %s", address, closed(address));
+    return c->mem[address];
+}
+
 static void log_write(cpu6502_t *c, uint16_t address, uint8_t value)
 {
+    if (closed(address)) fail("a write to %04x: %s", address, closed(address));
     if (written_in[address] != checks) {
         written_in[address] = checks;
         written[written_count].address = address;
@@ -419,12 +427,13 @@ static void run(int routine, const Position *p, int a, int x, int y)
     cpu.y = y == ANY ? bits >> 16 : y;
     cpu.status |= bits >> 24 & (FLAG_N | FLAG_V | FLAG_Z | FLAG_C);
     if (routine == ATTACK_SCAN) cpu.status &= ~FLAG_V;
+    if (BANKED) cpu.status &= ~FLAG_I;      /* so that it shows where the table is open to an interrupt */
     do {
         nmos6502_step(&cpu);
         if (cpu.cycles > limit) wrong(routine, p, "over its limit of cycles");
     } while (cpu.pc != CALLER + 3);
     if (cpu.sp != 0xFD) wrong(routine, p, "stack");
-    if ((cpu.status & (FLAG_I | FLAG_D)) != FLAG_I) wrong(routine, p, "I or D changed");
+    if ((cpu.status & (FLAG_I | FLAG_D)) != (BANKED ? 0 : FLAG_I)) wrong(routine, p, "I or D changed");
     for (int i = 0; i < written_count; i++) {
         uint16_t address = written[i].address;
         if (cpu.mem[address] == written[i].before || allowed[address] & 1u << routine) continue;
@@ -594,7 +603,7 @@ static bool make_seen(const Position *p, Move m)
     bool right;
 
     model_pos_make(&after, m);
-    place = &cpu.mem[table_place((after.hash & (TT_ENTRIES - 1)) ^ (bits & 1), HASH_16)];
+    place = &cpu.mem[table_place(first_place(after.hash) + (bits >> 8) % PLACES, HASH_16)];
     before = *place;
     if (bits & 2) *place = after.hash >> 16;
     run_make(MAKE, p, m);
@@ -1034,7 +1043,7 @@ static TableEntry *table_entry(uint32_t hash, uint8_t *lock, bool *found)
     check_carry(TABLE_FIND, pos, *found, *found ? "not found" : "found, but it is not there");
 #if TT_ENTRIES
     if (cpu.x != ply) wrong(TABLE_FIND, pos, "X is not the ply");
-    if (cpu.y != (hash & (TT_ENTRIES - 1)) >> 1) wrong(TABLE_FIND, pos, "Y is not the place");
+    if (cpu.y != (hash & (BANKED ? 511 : TT_ENTRIES - 1)) >> 1) wrong(TABLE_FIND, pos, "Y is not the place");
     if (*found) {
         int16_t score = e->score;
         uint16_t got;
@@ -1057,7 +1066,7 @@ static TableEntry *table_entry(uint32_t hash, uint8_t *lock, bool *found)
     return e;
 }
 
-/* The entry that changes is one of two; that the core writes nothing else of the table shows here,
+/* The entry that changes is one of two or three; that the core writes nothing else of the table shows here,
  * so that the whole of it stays the model's. */
 static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound, Move move,
                         int16_t score)
@@ -1078,14 +1087,12 @@ static void table_store(uint32_t hash, uint8_t ply, uint8_t depth, uint8_t bound
     snprintf(asked, sizeof asked, "hash %08x: ", (unsigned)hash);
     run(TABLE_STORE, pos, bound | THIS_SEARCH, ANY, ANY);
 #if TT_ENTRIES
-    int i = hash & (TT_ENTRIES - 1);
     wrong_name = NULL;
-    check_entry(i);
-    check_entry(i ^ 1);
+    for (int i = 0; i < PLACES; i++) check_entry(first_place(hash) + i);
     wrong_byte(TABLE_STORE, pos);
     for (int k = 0; k < written_count; k++)
-        if ((uint16_t)(written[k].address - at.table_first) < 8 * TT_ENTRIES
-            && (written[k].address ^ table_place(i, 0)) & (TT_ENTRIES / 2 - 1))
+        if (is_table(written[k].address)
+            && (written[k].address ^ table_place(first_place(hash), 0)) & (BANKED ? 255 : TT_ENTRIES / 2 - 1))
             wrong(TABLE_STORE, pos, "it wrote to another entry");
 #endif
 }
@@ -1100,7 +1107,7 @@ static void check_stores(int count)
     read_position(&p, "startpos");
     pos = &p;
     new_game();
-    memset(&cpu.mem[at.table_first], 0, 8 * TT_ENTRIES);    /* an empty entry can look like a hash */
+    memset(&cpu.mem[at.table_first], 0, TABLE_SPAN);    /* an empty entry can look like a hash */
     for (int i = 0; i < count; i++) {
         uint32_t bits = random_bits(), hash = (random_bits() & 0x03010380) | (bits & 7);
         uint8_t ply = random_bits() % MAX_PLY, depth = bits >> 8 & 1 ? 0 : random_bits() % (MAX_PLY + 1);
@@ -1512,9 +1519,11 @@ int main(int argc, char **argv)
     read_symbols(argv[1]);
     find_layout();
     cpu.write_hook = log_write;
+    if (BANKED) cpu.read_hook = open_read;
     for (int pass = 0; pass < (alone ? 1 : 2); pass++) {
         fill = pass ? 0x55 : 0xAA;
         load_image(argv[1]);
+        if (BANKED) cpu.mem[1] = ROMS_IN;
         if (!pass) find_routines();
         if (games) play_games(argv[1], number(argv[3]));
         else if (counts) count_positions(number(argv[3]), argv + 4, argc - 4);

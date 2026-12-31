@@ -1,5 +1,6 @@
 /* As much of a C64 as the programs of examples/ need, as a shared library for test_chess.py and test_docs.py: the processor
- * in 64 KB of RAM, the KERNAL's clock and queue of keys, its GETIN and CHROUT and, if they are asked for, its interrupts. */
+ * in 64 KB of RAM, some of it under the I/O and the KERNAL, the KERNAL's clock and queue of keys, its GETIN and CHROUT and, if they are asked for, its interrupts. */
+#include <stdbool.h>
 #include "../tools/sim/nmos6502.h"
 
 enum { CLOCK = 0xA0, WAITING = 0xC6, QUEUE = 0x0277, GETIN = 0xFFE4, CHROUT = 0xFFD2, RTS = 0x60, JIFFY = 16421,
@@ -13,9 +14,22 @@ static int interrupts, waits;           /* waits: an interrupt, until I is clear
 static char printed[256];
 static uint8_t characters;
 
+/* The RAM under the I/O and, for what no screen shows, the last 4 KB of the KERNAL. Seen with $34 in $01; what is written
+ * to the KERNAL goes there always. */
+static uint8_t under[65536];
+static bool hidden(uint16_t address) { return address >> 12 == 0xD || address >> 12 == 0xF; }
+
+uint8_t *memory_under(void) { return under; }
+
+static uint8_t load(cpu6502_t *c, uint16_t address)
+{
+    return hidden(address) && c->mem[1] == 0x34 ? under[address] : c->mem[address];
+}
+
 static void store(cpu6502_t *c, uint16_t address, uint8_t value)
 {
-    c->mem[address] = value;
+    if (hidden(address) && (c->mem[1] == 0x34 || address >= 0xF000)) under[address] = value;
+    else c->mem[address] = value;
     stored |= address == watched;
 }
 
@@ -58,6 +72,8 @@ void start(uint16_t pc)
     cpu6502_reset(&cpu);
     cpu.pc = pc;
     cpu.write_hook = store;
+    cpu.read_hook = load;
+    cpu.mem[1] = 0x37;
     cpu.mem[GETIN] = cpu.mem[CHROUT] = RTS;
     next_jiffy = JIFFY;
     interrupts = waits = characters = 0;

@@ -58,7 +58,7 @@ bool search_set_option(const char *name, int value)
 
 /* TT_ENTRIES entries of 8 bytes: 512 by default, 4 KB; 256; or 0, no table. The
  * low bits of the hash choose the entry; its neighbour, with the lowest bit changed, may
- * hold the position as well.
+ * hold the position as well. With 1,536 entries, 12 KB, the lowest 9 bits choose a set of three.
  *
  *   0-2  hash bits 8 to 31
  *   3    bound in bits 6-7 (0 = empty), in bit 5 whether the search that stored it was an
@@ -67,7 +67,7 @@ bool search_set_option(const char *name, int value)
  *        (an upper bound keeps the old one), 0 when there was neither
  *   6-7  score; a mate counts from this node, not from the root
  *
- * Replacement: the entry of the pair that is worth less, always, but for entries of this
+ * Replacement: the entry of the pair, or of the three, that is worth least, always, but for entries of this
  * search that are deeper: they give way neither to quiescence, which stores most, nor to
  * the same position. An entry counts as this search's again two searches later, if nothing
  * has replaced it.
@@ -80,8 +80,8 @@ bool search_set_option(const char *name, int value)
 #ifndef TT_ENTRIES
 #define TT_ENTRIES 512
 #endif
-#if TT_ENTRIES != 0 && TT_ENTRIES != 256 && TT_ENTRIES != 512
-#error "TT_ENTRIES must be 0, 256 or 512"
+#if TT_ENTRIES != 0 && TT_ENTRIES != 256 && TT_ENTRIES != 512 && TT_ENTRIES != 1536
+#error "TT_ENTRIES must be 0, 256, 512 or 1536"
 #endif
 
 enum { BOUND_UPPER = 0x40, BOUND_LOWER = 0x80, BOUND_EXACT = 0xC0, BOUND_DEPTH = 0x1F };
@@ -122,7 +122,19 @@ static bool holds(const TableEntry *e, const uint8_t lock[3])
  * tells which. NULL when there is no table. */
 static TableEntry *table_entry(uint32_t hash, uint8_t lock[3], bool *found)
 {
-#if TT_ENTRIES
+#if TT_ENTRIES == 1536
+    TableEntry *set = &table[3 * (hash & 511)], *e = &set[hash >> 9 & 1];
+
+    lock[0] = hash >> 8;
+    lock[1] = hash >> 16;
+    lock[2] = hash >> 24;
+    for (int i = 0; i < 3; i++) {
+        *found = holds(&set[i], lock);
+        if (*found) return &set[i];
+    }
+    for (int i = 0; i < 3; i++) if (worth(&set[i]) < worth(e)) e = &set[i];
+    return e;
+#elif TT_ENTRIES
     TableEntry *e = &table[hash & (TT_ENTRIES - 1)], *other = &table[(hash & (TT_ENTRIES - 1)) ^ 1];
 
     lock[0] = hash >> 8;

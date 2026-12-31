@@ -20,6 +20,8 @@
 ; table_store takes the one that does. Of a place that is empty only page 3 means anything, so
 ; to clear the table is to write 0 there.
 ;
+; With 12 KB every position has three places, and most of the table is under the ROMs: see table_12k.inc.
+;
 ; No routine changes I or D, and D must be clear. Registers and flags hold anything on entry
 ; unless named under In, and on return unless named under Out.
 
@@ -39,6 +41,62 @@ table_read:
 table_store:
         rts
 
+        .else
+
+        .set found_score, value
+        .set flip, scratch+4
+        .set new, seen                  ; with bit 5 set: the position is not one that waits
+        .set least, scratch+1
+
+; No score lies between the evaluations, within 11,000, and the mates, from 29,900 on, where the
+; model draws the line at 20,000: so a mate is one whose two highest bits are equal, as 0 is
+; 0x8000. In: A = high byte of found_score. Branches if it is no mate. Changes A, C, V.
+        .macro branch_if_no_mate target
+        clc
+        adc #0x40
+        bmi \target
+        .endm
+
+; Moves a mate in found_score ply away from 0; table_read, which comes from above, toward 0.
+; In: A = high byte.
+        .macro away
+        asl
+        lda #0xFF
+        adc #0
+        sta flip                        ; 0 to add, 0xFF to subtract
+        lda found_score
+        eor flip
+        clc
+        adc ply
+        eor flip
+        sta found_score
+        lda found_score+1
+        eor flip
+        adc #0
+        eor flip
+        sta found_score+1
+1:      rts
+        .endm
+
+; What an entry is worth keeping for: 0 if empty, else more if it is of this search, then more the
+; deeper it is. In: A = its byte in page 3, and Z for it. Out: A.
+        .macro worth
+        beq worth_\@
+        eor other_search
+        ora #0xC0
+worth_\@:
+        .endm
+
+; Is the entry with the worth least worth more than the new one? Then leaves it.
+        .macro leave_if_worth_more
+        lda new
+        ora #0xC0
+        cmp least
+        bcc 9f
+        .endm
+
+        .if TT_KB == 12
+        .include "table_12k.inc"
         .else
 
 ; Points table_ptr at a page of the place that A stands for: A = which(place, page).
@@ -113,20 +171,6 @@ find_rest:
 ; What the table has of the position just found.
 ; In:  Y, table_ptr as table_find left them; ply. Out: mv_from, mv_code, mv_to; found_score, a mate
 ;      counted from the root. Changes A, C, V, table_ptr, 1 byte of scratch.
-        .set found_score, value
-        .set flip, scratch+4
-        .set new, seen                  ; with bit 5 set: the position is not one that waits
-        .set least, scratch+1
-
-; No score lies between the evaluations, within 11,000, and the mates, from 29,900 on, where the
-; model draws the line at 20,000: so a mate is one whose two highest bits are equal, as 0 is
-; 0x8000. In: A = high byte of found_score. Branches if it is no mate. Changes A, C, V.
-        .macro branch_if_no_mate target
-        clc
-        adc #0x40
-        bmi \target
-        .endm
-
 table_read:
         inc table_ptr+1
         lda (table_ptr),y
@@ -146,42 +190,8 @@ table_read:
         lda found_score+1
         eor #0x80
 
-; Moves a mate in found_score ply away from 0; table_read, which comes from above, toward 0.
-; In: A = high byte.
 mate_away:
-        asl
-        lda #0xFF
-        adc #0
-        sta flip                        ; 0 to add, 0xFF to subtract
-        lda found_score
-        eor flip
-        clc
-        adc ply
-        eor flip
-        sta found_score
-        lda found_score+1
-        eor flip
-        adc #0
-        eor flip
-        sta found_score+1
-1:      rts
-
-; What an entry is worth keeping for: 0 if empty, else more if it is of this search, then more the
-; deeper it is. In: A = its byte in page 3, and Z for it. Out: A.
-        .macro worth
-        beq worth_\@
-        eor other_search
-        ora #0xC0
-worth_\@:
-        .endm
-
-; Is the entry with the worth least worth more than the new one? Then leaves it.
-        .macro leave_if_worth_more
-        lda new
-        ora #0xC0
-        cmp least
-        bcc 9f
-        .endm
+        away
 
 ; Writes the new entry and returns.
         .macro write place
@@ -263,4 +273,5 @@ store_first:
         bne 5f
         leave_if_worth_more
 5:      write table_first
+        .endif
         .endif

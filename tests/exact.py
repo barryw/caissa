@@ -4,7 +4,7 @@
                                     callback, texts for set_fen, 200 games of up to 300
                                     half-moves with every move taken back, and the whole opening
                                     book, made again and asked; the positions
-                                    again with tables of 0 and 2 KB; and what a search reports after
+                                    again with tables of 0 and 2 KB, with Classic of 12 KB; and what a search reports after
                                     each iteration, with uneven time by nodes; make test-exact
     python3 tests/exact.py measure   nodes in the time of a move in the 1,000 positions of games
 
@@ -26,7 +26,7 @@ from random import Random
 import chess
 
 import test_embed
-from test_shadow import BUILD, EVAL, MADE, MODEL, ROOT, EQUALS, MOST_MOVES, PERFT, POSITIONS, RARE_LINES, bare_kings, make
+from test_shadow import BUILD, CLASSIC, EVAL, MADE, MODEL, ROOT, EQUALS, MOST_MOVES, PERFT, POSITIONS, RARE_LINES, bare_kings, make
 
 NODES = 4100            # about what 13,900,000 cycles allow in core-speed; in a match, with interrupts
                         # and the cycles of make, it was 3,979
@@ -217,9 +217,9 @@ def main():
     jobs = [(part, fill) for fill in (0xAA, 0x55) for part in range(PARTS + 3)]
     # The other tables: every position once each, one of them with the callback.
     sizes = {}
-    for size, fill in ((0, 0xAA), (2, 0x55)):
+    for size, fill in ((0, 0xAA), (2, 0x55), *[(12, 0xAA)] * CLASSIC):
         made = make("image", f"{MADE}/core_sim-tt{size}", f"IMAGE={(FILES / f'image-tt{size}').relative_to(ROOT)}",
-                    f"TT_KB={size}")
+                    f"TT_KB={size}", *(("TT=0xC000", "ROMS=0") if size == 12 else ()))
         assert made.returncode == 0, made.stdout + made.stderr
         sizes[size] = [(part, fill, size) for part in range(PARTS + 3)]
     texts = FILES / "texts"
