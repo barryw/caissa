@@ -619,10 +619,17 @@ wins_too_little:
 3:      clc
         rts
 
+.if CLASSIC
+DELTA_LOW:
+        .byte 72, 172, 452&0xFF, 502&0xFF, 702&0xFF
+DELTA_HIGH:
+        .byte 0, 0, 452>>8, 502>>8, 702>>8
+.else
 DELTA_LOW:
         .byte 100, 200, 480&0xFF, 530&0xFF, 730&0xFF
 DELTA_HIGH:
         .byte 0, 0, 480>>8, 530>>8, 730>>8
+.endif
 
 ; ---- quiet moves ----
 

@@ -506,8 +506,7 @@ STATE_FAULTS += [
      " is wrong .*sum of the"),
     ("eval_classic.s", "        adc TAKEN_REST,y\n", "", "make is wrong .*rest+|update_late is wrong .*rest+"),
     ("eval_classic.s", "        lda rest,x\n        sta rest+1,x\n        .irp", "        .irp", "make_null is wrong .*rest+"),
-    ("eval_classic.s", "        bne in_full\n        ldy ply\n", "        ldy ply\n", "evaluate_near is wrong .*score"),
-    ("eval_classic.s", "        adc BELOW_HIGH,y\n", "        adc #0\n", "evaluate_near is wrong .*score"),
+    ("eval_classic.s", "        adc BELOW,y\n", "        adc #60\n", "evaluate_near is wrong .*score"),
     ("eval_classic.s", "        bne 3f\n        tya\n        ror a\n", "        tya\n        ror a\n", "is wrong .*rest+"),
     ("eval_classic.s", "        sta_next \\i\n        .endr\n        next_ply\n\n; ----", "        .endr\n        next_ply\n\n; ----",
      "make_null is wrong .*sum of the"),
@@ -547,7 +546,11 @@ GAME_FAULTS = [                             # noticed in random games
     ("position.s", "\nunmake:\n", "\nunmake:\n9:      dex\n        bne 9b\n8:      dex\n        bne 8b\n",
      "over its limit of cycles"),
 ]
-GAME_FAULTS += [] if CLASSIC else [
+GAME_FAULTS += [
+    # Few searches have what these need: a window 257 wide, and a score far off with 2 or 3 plies left.
+    ("eval_classic.s", "        sbc SPAN_HIGH,y\n", "        sbc #0\n", "evaluate_near is wrong .*score"),
+    ("eval_classic.s", "        bne in_full\n        ldy ply\n", "        ldy ply\n", "evaluate_near is wrong .*score"),
+] if CLASSIC else [
     ("eval.s", "2:      patch_unit\n        txa\n", "2:      txa\n", "evaluate_white+"),
     ("eval.s", "2:      patch_unit\n        ldx ply\n", "2:      ldx ply\n", "evaluate_white+"),
     ("eval.s", "#0x0F\n        tax\n        dec acc_high,x\n",

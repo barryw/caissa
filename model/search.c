@@ -336,7 +336,11 @@ static Move take_best_capture(uint8_t ply)
 /* The most that taking a piece raises the evaluation, by its type: nine times in ten
  * its removal changed the evaluation by at most 50 less. 0 is a promotion to less than a
  * queen that takes nothing. */
+#ifdef EVAL_CLASSIC
+static const int16_t DELTA[QUEEN] = { 72, 172, 452, 502, 702 };        /* tuned by games, docs/CLASSIC-DESIGN.md, stage 4 */
+#else
 static const int16_t DELTA[QUEEN] = { 100, 200, 480, 530, 730 };
+#endif
 
 /* Can this capture in quiescence, the best one left, not reach alpha? The others win no
  * more, so the node can end; its score is the most they could have reached. It counts from
@@ -536,7 +540,7 @@ static int16_t evaluate(void)
 static int16_t evaluate_near(uint8_t depth, int16_t alpha, int16_t beta)
 {
 #ifdef EVAL_CLASSIC
-    static const uint16_t BELOW[4] = { 60, 160, 260, 60 }, SPAN[4] = { 120, 320, 520, 420 };
+    static const uint16_t BELOW[4] = { 60, 125, 253, 60 }, SPAN[4] = { 120, 250, 506, 455 };
 
     if (lazy && alpha + 1 == beta && pos->others[WHITE] && pos->others[BLACK]) {
         int16_t score = eval_estimate(pos);
@@ -578,7 +582,11 @@ static bool may_pass(uint8_t depth, int16_t beta, int16_t static_eval)
 /* How far the evaluation must be above beta to end a node, and below alpha to leave
  * out its quiet moves, by depth: about a pawn (76 with many pieces, 146 with few)
  * for every ply that is not searched. */
+#ifdef EVAL_CLASSIC
+static const int16_t MARGIN[4] = { 0, 65, 193, 335 };                   /* tuned by games, as DELTA */
+#else
 static const int16_t MARGIN[4] = { 0, 100, 200, 300 };
+#endif
 
 /* A side this far ahead needs its quiet moves even when they cannot reach alpha: they
  * may be what mates, and no evaluation says so. */
@@ -848,7 +856,11 @@ static bool iterate(uint8_t depth, int16_t alpha, int16_t beta)
 }
 
 /* How far from the last score the root looks for the next. */
+#ifdef EVAL_CLASSIC
+#define ASPIRATION 46
+#else
 #define ASPIRATION 50
+#endif
 
 /* Searches the root to this depth, first in a window about the score of the depth before.
  * A score outside it is only a bound: that side is opened and the depth searched again.

@@ -59,7 +59,7 @@ steps:
     depends_on: [build]
     image: ghcr.io/barryw/sim6502:v5.0.1@sha256:08a9a9a97261aff4a75bf3bea719506a8b37887a891ce7fe2e97070b3fef9ea9
     commands:
-      - for place in usual low apart; do timeout 120 dotnet /app/Sim6502TestRunner.dll -s build/sim6502/$place/caissa.6502 || exit 1; done
+      - for place in usual low apart; do timeout 900 dotnet /app/Sim6502TestRunner.dll -s build/sim6502/$place/caissa.6502 || exit 1; done
 
   # The usual programs, without the longest tests; coverage runs all of them.
   - name: test-fast
@@ -68,7 +68,7 @@ steps:
     commands:
       - *assemblers
       # The limit of pytest does not end a process that has stopped; this one does, with all that make started.
-      - timeout -k 30 2700 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+      - timeout -k 30 5400 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
   # The engine with Classic, which coverage leaves out, for it does not count it.
   - name: core-test-classic

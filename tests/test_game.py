@@ -1066,7 +1066,7 @@ def test_info_is_what_an_iteration_and_a_better_move_make_of_it(image):
     move than the one before. trouble is as the search has it, also when the event has written the rest."""
     troubles = others = same_piece = 0
     with Table(image) as ui:
-        for start in map(fen, POSITIONS[:200:9]):
+        for start in map(fen, POSITIONS[:200:9] + POSITIONS[11:200:12]):     # trouble is rare: 6 of 200 with Classic
             ui.set_up(start)
             if ui.over:
                 continue
