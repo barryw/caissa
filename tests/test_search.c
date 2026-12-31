@@ -8,6 +8,10 @@
 static int16_t forced_eval;
 static int16_t eval_or_forced(const struct Position *p) { return forced_eval ? forced_eval : eval(p); }
 #define eval(p) eval_or_forced(p)
+#ifdef EVAL_CLASSIC
+static int16_t keep_or_forced(struct Position *p) { return forced_eval ? forced_eval : eval_keep(p); }
+#define eval_keep(p) keep_or_forced(p)
+#endif
 
 #include "../model/search.c"
 #include "oracle.h"
@@ -897,6 +901,9 @@ static const struct {
     { "pvs", true, true }, { "aspiration", true, true }, { "nullmove", true, false },
     { "killers", true, true }, { "history", true, true }, { "check_ext", true, true },
     { "rfp", true, false }, { "futility", true, false }, { "lmr", true, false },
+#ifdef EVAL_CLASSIC
+    { "lazy", true, false },
+#endif
 };
 #define N_FEATURES (sizeof FEATURES / sizeof *FEATURES)
 
@@ -968,6 +975,10 @@ static void test_delta(void)
     int16_t best;
     int now;
 
+#ifdef EVAL_CLASSIC
+    uint8_t as_it_was = lazy;
+    lazy = 0;               /* the scores here are exact */
+#endif
     pos = &p;
     now = evaluate();
     CHECK(quiescence_moves(TWO, false, now + 50, &best) == 2 && best == now);
@@ -979,7 +990,52 @@ static void test_delta(void)
     CHECK(quiescence_moves("k7/6P1/8/8/8/8/8/K7 w - - 0 1", false, 9000, &best) >= 1);
     CHECK(quiescence_moves("k7/8/8/3q4/4P3/8/8/K7 w - - 0 1", false, 9000, &best) == 1);
     CHECK(quiescence_moves("k7/8/8/8/8/1n6/P7/K7 w - - 0 1", true, 9000, &best) > 1);
+#ifdef EVAL_CLASSIC
+    lazy = as_it_was;
+#endif
 }
+
+#ifdef EVAL_CLASSIC
+/* evaluate_near: the evaluation itself in a window that is open, and where the estimate says too little; else an
+ * estimate that is nearly always on the same side of beta, and of the scores that open_node compares. */
+static void test_near(void)
+{
+    int skipped = 0, wrong = 0, asked = 0;
+
+    for (int game = 0; game < 300; game++) {
+        Position p = from_fen(PERFT[game % N_PERFT].fen);
+
+        pos = &p;
+        for (int ply = 0; ply < 12; ply++) {
+            Move moves[MAX_MOVES];
+            uint8_t depth = rnd(6);
+            int n, full, near;
+            int16_t beta;
+
+            full = evaluate();
+            beta = full + (int)rnd(1200) - 600;
+            CHECK(evaluate_near(depth, beta - 2, beta) == full);
+            if (ply) p.rest[ply] = p.rest[ply - 1];
+            near = evaluate_near(depth, beta - 1, beta);
+            asked++;
+            if (near != full) {
+                static const int MARGINS[2][6] = { { 0, 100, 0, 0, 0, 0 }, { 0, -100, 200, 300, 0, 0 } };
+                skipped++;
+                CHECK(lazy && abs(near - beta) >= 60 - 1);
+                for (int i = 0; i < 2; i++)
+                    if ((near >= beta + MARGINS[i][depth]) != (full >= beta + MARGINS[i][depth])) {
+                        wrong++;
+                        break;
+                    }
+            }
+            if (!(n = all_legal(&p, moves))) break;
+            pos_make(&p, moves[rnd(n)]);
+        }
+    }
+    printf("evaluations: %d, estimated %d, on the wrong side %d\n", asked, skipped, wrong);
+    CHECK(lazy ? skipped > asked / 4 && wrong * 10 < skipped : !skipped);
+}
+#endif
 
 /* A move that is any pattern of bits, or one of these moves. */
 static Move any_move(const Move *moves, int n)
@@ -1434,6 +1490,9 @@ static void test_rules(void)
     test_history();
     test_see_prune();
     test_delta();
+#ifdef EVAL_CLASSIC
+    test_near();
+#endif
     test_delta_and_the_last_piece();
     test_qtable();
     test_nullmove();
@@ -1504,7 +1563,7 @@ static void test_uneven(void)
 int main(void)
 {
     /* Built with other sizes, only what depends on them, with the features as they are. */
-    if (TT_ENTRIES != 512 || STORAGE_MOVES != 448) {
+    if (TT_ENTRIES != 512 || STORAGE_MOVES != USUAL_MOVES) {
         exact = false;
         test_sizes();
         printf("test_search with %d entries and %d moves: ok\n", TT_ENTRIES, STORAGE_MOVES);

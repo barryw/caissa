@@ -53,6 +53,13 @@ enum {
  * bishop or rook, 2 for a queen, and never more than 16. */
 #define PHASE_MAX 16
 
+/* What the 6502 leaves out of its sums for each knight, bishop and rook, in the middlegame and the endgame, for its
+ * tables of mobility give it back, so that none of their entries is negative. gen_tables.c checks it against the weights. */
+static const uint8_t LEFT_OUT[3][2] = { { 16, 31 }, { 25, 81 }, { 22, 88 } };
+
+/* By type, the mean of what a piece brings beyond its square and beyond that, in units of 2, over searches. */
+static const uint8_t TAKEN[8] = { 0, 5, 5, 26, 38, 3, 0, 0 };
+
 #ifndef CACHE_ENTRIES
 #define CACHE_ENTRIES 32    /* pawn structures that are kept, a power of 2 */
 #endif

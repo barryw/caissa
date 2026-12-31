@@ -374,6 +374,61 @@ static void test_wings(void)
     }
 }
 
+/* What eval_keep noted at a ply is there after the moves that follow it, and the plies after it have it too, changed
+ * by what was captured. */
+static void test_rest(void)
+{
+    int captures = 0, kept = 0;
+
+    for (int game = 0; game < 200; game++) {
+        Position p = from_fen(PERFT[game % N_PERFT].fen);
+        int8_t rest[MAX_PLY + 1];
+
+        for (int ply = 0; ply < MAX_PLY; ply++) {
+            Move moves[MAX_MOVES], m;
+            int n = legal_moves(&p, moves), full = eval(&p), near;
+            uint8_t captured;
+
+            CHECK(eval_keep(&p) == full);
+            rest[ply] = p.rest[ply];
+            near = eval_estimate(&p);
+            if (abs(p.rest[ply]) < 127) {
+                CHECK(abs(near - full) <= 1);
+                kept++;
+            }
+            if (!n) break;
+            m = moves[rnd(n)];
+            captured = p.board[move_to(m)] ? p.board[move_to(m)] : move_to(m) == p.ep && PIECE_TYPE(p.board[move_from(m)]) == PAWN ? PAWN | (p.side ^ 1) << 3 : EMPTY;
+            pos_make(&p, m);
+            captures += captured != EMPTY;
+            if (captured == EMPTY || abs(rest[ply]) > 80) CHECK(captured || p.rest[ply + 1] == rest[ply]);
+            else CHECK((p.rest[ply + 1] > rest[ply]) == (PIECE_SIDE(captured) == BLACK));
+        }
+        while (p.ply) {
+            CHECK(p.rest[p.ply - 1] == rest[p.ply - 1]);
+            pos_unmake(&p);
+        }
+        pos_make_null(&p);
+        CHECK(p.rest[1] == rest[0]);
+    }
+    CHECK(captures > 200 && kept > 2000);
+}
+
+/* A rest that is out of range is the nearest that a byte holds. */
+static void test_rest_limits(void)
+{
+    Position p = from_fen("r3k3/8/8/8/8/8/8/R3K3 w - - 0 1");
+
+    p.rest[0] = 120;
+    pos_make(&p, move_new(0x00, 0x70, 0));
+    CHECK(p.rest[1] == 127);
+    pos_unmake(&p);
+    p.side = BLACK;
+    p.rest[0] = -120;
+    pos_make(&p, move_new(0x70, 0x00, 0));
+    CHECK(p.rest[1] == -128);
+}
+
 /* Emptying the cache changes nothing, search_clear empties it, and it saves work. */
 static void check_cache(const Position *p)
 {
@@ -613,6 +668,8 @@ int main(void)
     test_taper();
     test_bounds();
     test_wings();
+    test_rest();
+    test_rest_limits();
     test_cache();
     test_false_hit();
     test_crowds();

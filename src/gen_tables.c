@@ -131,22 +131,19 @@ static int small_entry(int i, int phase)
 
     while (i >= GROUP[group + 1]) group++;
     value = entry_value(i, phase) + entry_bias(group, phase);
+    if (group < 3 && entry_bias(group, phase) != LEFT_OUT[group][phase]) fail("LEFT_OUT is not that of the weights");
     if (value < 0 || value > 255) fail("an entry does not fit a byte");
     return value;
 }
 
-/* By twice the code of a piece, at the start of a page: what does its quiet move, and from CHANGE_LOW on what adds
- * it. Adding a piece of Black subtracts. */
-enum { CHANGE_LOW = 32 };
-
+/* By twice the code of a piece, at the start of a page: what does its quiet move. */
 static void print_vectors(void)
 {
     puts("        .globl QUIET\nQUIET:");
-    for (int i = 0; i < CHANGE_LOW; i++) {
+    for (int i = 0; i < 16; i++) {
         int type = i & 7;
         if (type < PAWN || type > KING) puts("        .word 0");
-        else if (i < 16) printf("        .word quiet_%d\n", type);
-        else printf("        .word %s_%d\n", i & BLACK ? "minus" : "plus", type);
+        else printf("        .word quiet_%d\n", type);
     }
 }
 
@@ -181,6 +178,7 @@ static void print_evaluation(void)
     PRINT("SHELTER_BESIDE_BLACK", 16, i == (PAWN | BLACK));
     PRINT("NOTHING", 7 * 16 + MOST_SLOT + 1 - 8 * 16, 0);
     PRINT("MG", ENTRIES, small_entry(i, 0));
+    PRINT("TAKEN_REST", BLACK + 6, i & BLACK ? TAKEN[i & 7] : -TAKEN[i & 7]);
     PRINT("FILE_BIT", 9, i ? 1 << (i - 1) : 0);
     PRINT("BISHOP_TABLE", 10, i == 1 ? BISHOPS + 14 : BISHOPS);
     /* By side, 0 or BLACK, one in the gap of another: what an officer counts, and what the move is worth. */
@@ -432,7 +430,6 @@ static void print_constants(void)
     puts("; Written by gen_tables.c.");
     for (int k = 0; k < 4; k++) printf("        .set HASH_BLACK_%d, %u\n", k, HASH_BLACK >> 8 * k & 0xFF);
 #ifdef EVAL_CLASSIC
-    printf("        .set CHANGE_LOW, %d\n", CHANGE_LOW);
     printf("        .set KNIGHT_MOBILITY, %d\n        .set ROOK_MOBILITY, %d\n        .set SHELTER, %d\n        .set HITS, %d\n",
            KNIGHTS, ROOKS, SHELTERS, HITS);
     printf("        .set START_MG, %d\n        .set START_EG, %d\n", SUM_BIAS - move_mean(0), SUM_BIAS - move_mean(1));

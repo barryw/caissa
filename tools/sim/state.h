@@ -108,7 +108,7 @@ static struct {
     uint16_t table_ptr, table_first, table_second;
     uint16_t seen;
 #ifdef EVAL_CLASSIC
-    uint16_t mg_low, mg_high, eg_low, eg_high, turn, turn_black, pawn_key, officers, pawns, cache, cache_black;
+    uint16_t mg_low, mg_high, eg_low, eg_high, turn, turn_black, pawn_key, officers, pawns, cache, cache_black, rest;
 #else
     uint16_t acc_own, acc_other, acc_high;
     uint16_t PATCH, centre[8], evaluate_ply, evaluate_white, evaluate_black, log_top, deep_from, ROW_LOW, other_half;
@@ -139,7 +139,7 @@ static void find_layout(void)
     at.found_score = symbol("value");
 #ifdef EVAL_CLASSIC
     FIND(mg_low); FIND(mg_high); FIND(eg_low); FIND(eg_high); FIND(turn); FIND(turn_black); FIND(pawn_key);
-    FIND(officers); FIND(pawns); FIND(cache); FIND(cache_black);
+    FIND(officers); FIND(pawns); FIND(cache); FIND(cache_black); FIND(rest);
 #else
     FIND(acc_own); FIND(acc_other); FIND(acc_high); FIND(PATCH); FIND(evaluate_ply);
     FIND(evaluate_white); FIND(evaluate_black); FIND(log_top); FIND(deep_from); FIND(ROW_LOW); FIND(other_half);
@@ -226,6 +226,7 @@ static void check_sums(const Position *p, bool late)
     if (late) return;
     note("turn", 0, cpu.mem[at.turn], p->eval.turn[WHITE]);
     note("turn_black", 0, cpu.mem[at.turn_black], p->eval.turn[BLACK]);
+    note("rest", p->ply, cpu.mem[at.rest + p->ply], (uint8_t)p->rest[p->ply]);
     mg = cpu.mem[at.mg_low + p->ply] | cpu.mem[at.mg_high + p->ply] << 8;
     eg = cpu.mem[at.eg_low + p->ply] | cpu.mem[at.eg_high + p->ply] << 8;
     note("sum of the middlegame", p->ply, mg, p->eval.mg + state_bias(count, 0));

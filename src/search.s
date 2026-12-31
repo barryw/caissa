@@ -51,6 +51,10 @@
         .set MAX_PLY, 32
         .set MOST_MOVES_EVER, 321
 
+        .if CLASSIC == 0
+        .set evaluate_near, evaluate    ; the network has no estimate
+        .endif
+
         .set trial, scratch             ; 2 bytes: evaluation and margin
         .set entry, scratch+5           ; table_read leaves it alone
 
@@ -621,7 +625,7 @@ open_static:
         bne open_deep
         lda checker
         bpl to_plain
-        jsr evaluate
+        jsr evaluate_near
         sta value
         stx value+1
         cmp beta
@@ -660,7 +664,7 @@ to_plain:
         adc #99-MAX_PLY
         cmp halfmoves,x
         bcc to_plain
-        jsr evaluate
+        jsr evaluate_near
         sta value
         stx value+1
         ldy depth

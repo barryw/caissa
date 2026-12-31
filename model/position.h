@@ -69,6 +69,9 @@ typedef struct Position {
     /* Hashes of earlier positions, oldest first: game_history committed ones,
      * then one per ply. Entries past those are leftovers. */
     uint32_t history[MAX_HISTORY];
+#ifdef EVAL_CLASSIC
+    int8_t rest[MAX_PLY + 1];    /* by ply: see eval_estimate */
+#endif
 } Position;
 
 static inline uint8_t move_from(Move m) { return m & 0x77; }

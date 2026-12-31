@@ -247,7 +247,7 @@
 
         .set history, WORK              ; 6 types x 128, as the model's refuted
 
-; Between calls; 47 bytes are free after these and what ponder keeps.
+; Between calls; 47 bytes are free after these and what ponder keeps, 15 with CLASSIC.
         .set fullmove, WORK+0x300       ; 2 bytes
 ; Lasts from one search to the next: 0x20 or 0, in turn, what the entries of the search before
 ; have in bit 5 of their bound. It is the model's search_bit with that bit changed, so a new
@@ -307,6 +307,13 @@
         .set work_next, WORK+0x400
         work storage_from, STORAGE_MOVES
         work storage_to, STORAGE_MOVES
+        .if CLASSIC
+; By ply, 33 bytes: see evaluate_near in eval_classic.s. Only for a search: api.s writes the list of legal moves over it.
+        .set rest, WORK+0x75F
+        .if work_next > rest
+        .error "working memory exceeds 4096 bytes: STORAGE_MOVES is over 431"
+        .endif
+        .endif
         .if work_next > WORK+0x780      ; moves_end
         .error "working memory exceeds 4096 bytes: STORAGE_MOVES is over 448"
         .endif

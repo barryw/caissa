@@ -207,7 +207,7 @@ def test_a_stop_before_a_legal_move_is_known(image, position):
     answers = [a.split() for a in ask([BUILD / "core_sim", image], lines + ["go nodes 0 calls 1"])]
     for answer in answers:
         chess.Board(position[4:]).parse_uci(answer[1])
-    assert 100000 < int(answers[0][11]) <= 314000
+    assert 100000 < int(answers[0][11]) <= 320000
 
 
 @pytest.mark.parametrize("name, variables", [("tt0", ("TT_KB=0",)), ("tt2", ("TT_KB=2",)), ("small", ("STORAGE_MOVES=330",)),

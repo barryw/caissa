@@ -313,21 +313,78 @@ void eval_king_moved(Position *p, uint8_t from, uint8_t to)
 }
 
 /* Nothing here depends on where a search begins. */
-void eval_root(Position *p) { eval_reset(p); }
+void eval_root(Position *p)
+{
+    eval_reset(p);
+    p->rest[0] = 0;
+}
 
-int16_t eval(const Position *p)
+static int16_t side_view(const Position *p, int16_t score)
+{
+    if (p->side == BLACK) score = -score;
+    return score > LIMIT ? LIMIT : score < -LIMIT ? -LIMIT : score;
+}
+
+/* White's score, without a limit. */
+static int16_t white_score(const Position *p)
 {
     Sum sum = { p->eval.mg, p->eval.eg };
     uint8_t runners[2], phase;
-    int16_t score;
 
     add_cached_pawns(p, &sum, runners);
     add_runners(p, &sum, runners);
     add(&sum, p->side, F_TEMPO);
     phase = add_pieces(p, &sum);
-    score = taper(&sum, phase);
-    if (p->side == BLACK) score = -score;
-    return score > LIMIT ? LIMIT : score < -LIMIT ? -LIMIT : score;
+    return taper(&sum, phase);
+}
+
+int16_t eval(const Position *p) { return side_view(p, white_score(p)); }
+
+/* ---- the estimate ----
+ *
+ * The sums and the tempo alone, tapered, are quick to have. What the evaluation says beyond them, the rest, changes
+ * little from one move to the next: so the estimate is the quick score of this position and the rest of an earlier
+ * one. A captured piece takes its part of the rest with it. The rest is White's and counts in units of 2, to fit a byte. */
+
+static int8_t to_byte(int value) { return value > 127 ? 127 : value < -128 ? -128 : value; }
+
+/* As the 6502 has it at hand: from its sums, see LEFT_OUT, and by the number of pieces, where the phase counts a queen
+ * twice. The rest makes up for both. */
+static int16_t quick_score(const Position *p)
+{
+    Sum sum = { p->eval.mg, p->eval.eg };
+    uint8_t phase = 0;
+
+    add(&sum, p->side, F_TEMPO);
+    for (uint8_t side = 0; side < 2; side++)
+        for (uint8_t i = 1; i < 16; i++) {
+            uint8_t type = PIECE_TYPE(p->list_piece[side][i]);
+            if (p->list_sq[side][i] == NONE || type == PAWN) continue;
+            phase++;
+            if (type == QUEEN) continue;
+            sum.mg += side == WHITE ? -LEFT_OUT[type - KNIGHT][0] : LEFT_OUT[type - KNIGHT][0];
+            sum.eg += side == WHITE ? -LEFT_OUT[type - KNIGHT][1] : LEFT_OUT[type - KNIGHT][1];
+        }
+    return taper(&sum, phase > PHASE_MAX ? PHASE_MAX : phase);
+}
+
+/* >> rounds down for a negative number too, with every compiler that this is for. */
+int16_t eval_keep(Position *p)
+{
+    int16_t score = white_score(p);
+
+    p->rest[p->ply] = to_byte((score - quick_score(p)) >> 1);
+    return side_view(p, score);
+}
+
+int16_t eval_estimate(const Position *p) { return side_view(p, quick_score(p) + 2 * p->rest[p->ply]); }
+
+void eval_next(Position *p, uint8_t captured)
+{
+    int rest = p->rest[p->ply - 1];
+
+    p->rest[p->ply] = to_byte(PIECE_SIDE(captured) == WHITE ? rest - TAKEN[PIECE_TYPE(captured)]
+                                                            : rest + TAKEN[PIECE_TYPE(captured)]);
 }
 
 /* ---- host only ---- */

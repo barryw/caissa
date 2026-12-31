@@ -21,6 +21,7 @@
 
 /* The model's evaluation under other names; its own are the wrappers below. */
 #define eval(...)       model_eval(__VA_ARGS__)
+#define eval_keep(...)  model_eval_keep(__VA_ARGS__)
 #define eval_piece(...) model_eval_piece(__VA_ARGS__)
 #define eval_reset(...) model_eval_reset(__VA_ARGS__)
 #define eval_clear(...) model_eval_clear(__VA_ARGS__)
@@ -28,6 +29,7 @@
 #define eval_king_moved(...) model_eval_king_moved(__VA_ARGS__)
 #include "eval_classic.c"
 #undef eval
+#undef eval_keep
 #undef eval_piece
 #undef eval_reset
 #undef eval_clear
@@ -336,6 +338,13 @@ int16_t eval(const Position *p)
         evaluation_cycles += cycles;
     }
     return score;
+}
+
+/* What the search calls: the kernel knows nothing of the rest that it notes. */
+int16_t eval_keep(Position *p)
+{
+    eval(p);
+    return model_eval_keep(p);
 }
 
 /* Two pawn structures with the same key, as in test_eval: on the second, with the first one's passed pawn, the kernel

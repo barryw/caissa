@@ -35,12 +35,18 @@ static uint8_t check_ext = 1;   /* a move that gives check costs no depth */
 static uint8_t rfp = 1;         /* near the leaves, being far above beta is enough */
 static uint8_t futility = 1;    /* and far below alpha, quiet moves are not worth trying */
 static uint8_t lmr = 1;         /* late quiet moves must beat alpha with a ply less first */
+#ifdef EVAL_CLASSIC
+static uint8_t lazy = 1;        /* an estimate that is far from all that the node compares it with is enough */
+#endif
 
 static const struct { const char *name; uint8_t *value; } OPTIONS[] = {
     { "see_prune", &see_prune }, { "delta", &delta }, { "qtable", &qtable }, { "pvs", &pvs },
     { "aspiration", &aspiration }, { "nullmove", &nullmove }, { "killers", &killers },
     { "history", &history }, { "check_ext", &check_ext }, { "rfp", &rfp },
     { "futility", &futility }, { "lmr", &lmr },
+#ifdef EVAL_CLASSIC
+    { "lazy", &lazy },
+#endif
 };
 
 bool search_set_option(const char *name, int value)
@@ -239,8 +245,13 @@ static struct {
 /* Move storage, shared by all plies. A node's moves follow its parent's. Moves
  * are taken from the end where possible, which frees room for the children. It
  * must at least hold the root's. */
+#ifdef EVAL_CLASSIC
+#define USUAL_MOVES 431     /* the evaluation needs the room of the others */
+#else
+#define USUAL_MOVES 448
+#endif
 #ifndef STORAGE_MOVES
-#define STORAGE_MOVES 448
+#define STORAGE_MOVES USUAL_MOVES
 #endif
 #if STORAGE_MOVES < MOST_MOVES_EVER
 #error "STORAGE_MOVES must be at least 321"
@@ -506,17 +517,38 @@ static int16_t evaluate(void)
     uint8_t strong;
     int16_t score, driven;
 
-    if (pos->others[WHITE] && pos->others[BLACK]) return eval(pos);
+    if (pos->others[WHITE] && pos->others[BLACK]) return eval_keep(pos);
     strong = pos->others[WHITE] ? WHITE : BLACK;
+    score = eval_keep(pos);
     if (!can_mate(strong)) return 0;
     driven = drive(pos->list_sq[strong][0], pos->list_sq[strong ^ 1][0]);
-    score = eval(pos);
     if (pos->side == strong) {
         if (score > 10000 - DRIVE_MOST) score = 10000 - DRIVE_MOST;
         return score + driven;
     }
     if (score < DRIVE_MOST - 10000) score = DRIVE_MOST - 10000;
     return score - driven;
+}
+
+/* evaluate() for a node with this depth and window, or an estimate that is as good there. The node only asks on which side
+ * of beta the score is, and near the leaves of beta and a MARGIN more or less. An estimate 60 away from all of these
+ * is enough. Between two of them it is not used, for simplicity. */
+static int16_t evaluate_near(uint8_t depth, int16_t alpha, int16_t beta)
+{
+#ifdef EVAL_CLASSIC
+    static const uint16_t BELOW[4] = { 60, 160, 260, 60 }, SPAN[4] = { 120, 320, 520, 420 };
+
+    if (lazy && alpha + 1 == beta && pos->others[WHITE] && pos->others[BLACK]) {
+        int16_t score = eval_estimate(pos);
+        int above;
+        if (depth > 3) depth = 0;
+        above = score - beta + BELOW[depth];
+        if (above < 0 || above >= SPAN[depth]) return score;
+    }
+#else
+    (void)depth, (void)alpha, (void)beta;
+#endif
+    return evaluate();
 }
 
 /* ---- nodes ---- */
@@ -623,7 +655,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
     if (depth) {
         if (!ply && result.best) hash_move = result.best;    /* whatever the table kept */
         if (ply && !checked && fifty_out_of_reach()) {
-            int16_t static_eval = evaluate();
+            int16_t static_eval = evaluate_near(depth, alpha, beta);
             if (rfp && depth <= 3 && static_eval - MARGIN[depth] >= beta) {
                 *score = static_eval - MARGIN[depth];
                 return true;
@@ -633,7 +665,7 @@ static bool open_node(uint8_t depth, bool checked, int16_t alpha, int16_t beta, 
                 && static_eval + MARGIN[depth] <= alpha;
         }
     } else if (!checked) {
-        best = evaluate();
+        best = evaluate_near(0, alpha, beta);
         if (best >= beta) {
             *score = best;
             return true;

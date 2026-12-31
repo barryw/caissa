@@ -37,6 +37,7 @@
         .set sign, scratch+11
         .set entry, scratch+12
         .set bishops, scratch+13
+        .set quick, scratch+14          ; the score by quick_score, White's plus 16384
 
         .set MOST, 0x8000+10000         ; no score is beyond these
         .set LEAST, 0x8000-10000
@@ -46,11 +47,8 @@
 
         .text
         .globl update_quiet, update_capture, pass_views, eval_reset, evaluate, evaluate_terms
-        .globl castled_rook, taken_ep, promoted_pawn, set_turn
-        .globl quiet_1, quiet_2, quiet_3, quiet_4, quiet_5, quiet_6, quiet_jump, change_jump
-        .irp type, 1,2,3,4,5,6
-        .globl plus_\type, minus_\type
-        .endr
+        .globl castled_rook, taken_ep, promoted_pawn, set_turn, evaluate_near
+        .globl quiet_1, quiet_2, quiet_3, quiet_4, quiet_5, quiet_6, quiet_jump
 
 ; ---- update ----
 
@@ -58,8 +56,7 @@
 ; In:  X = ply; undo_from, undo_to and undo_cap_slot of the move; the board and the lists after it.
 ; Out: ply and side; carry clear. Changes A, X, Y, V, scratch, change_from, and turn if a king changes his wing.
 ;
-; Patched operands, written on every pass before they are used: the low bytes of the vectors at quiet_jump and
-; change_jump.
+; Patched operand, written on every pass before it is used: the low byte of the vector at quiet_jump.
 
 ; A sum of four bytes, op the weights of a type of piece on square Y. every: a weight can be negative, so
 ; that the carry says nothing after the first two bytes.
@@ -89,6 +86,26 @@
         .macro sta_part i
         sta summg+\i
         .endm
+; The same with the weights by a pointer to their first page, which is slower and shorter.
+        .macro change op, carry
+        lda #0
+        sta pointer
+        \carry
+        .irp i, 0,1,2,3
+        .if \i == 2
+        inc pointer+1
+        \carry
+        .endif
+        lda_sum \i
+        \op (pointer),y
+        sta_sum \i
+        .if \i < 3
+        tya
+        eor #128
+        tay
+        .endif
+        .endr
+        .endm
         .if mg_high != mg_low+PLIES || eg_low != mg_low+2*PLIES || eg_high != mg_low+3*PLIES
         .error "the sums must lie one behind the other"
         .endif
@@ -96,6 +113,9 @@
 ; What is added comes first, so that no sum on the way is below 0: for White that is the square reached, for
 ; Black, whose weights are subtracted, the one that he leaves.
 update_quiet:
+        lda rest,x
+update_rest:                            ; with another rest for the ply after it
+        sta rest+1,x
         ldy undo_to,x
         lda board,y
         asl
@@ -153,35 +173,45 @@ other_wing:
         next_ply
 
 update_capture:
-        jsr update_quiet
         lda undo_cap_slot,x
         ora #0x80
         tay
         lda list_piece-0xA0,y
+        sta entry
+        tay
+        lda rest,x
+        clc
+        adc TAKEN_REST,y
+        bvc 1f
+        lda #0x7F                       ; the nearest that a byte holds: 127, or with the carry -128
+        adc #0
+1:      jsr update_rest
         inx
-        eor #BLACK                      ; to take it off
-        asl
-        ora #CHANGE_LOW
-        sta change_jump+1
         ldy side                        ; whose it is, by now
         lda undo_to-1,x
         eor turn,y
         tay
-change_jump:
-        jmp (QUIET+CHANGE_LOW)
+        lda entry
+        eor #BLACK                      ; to take it off
 
-; Adds the weights of a piece to the sums of ply X, or takes them off. In: X, Y = its square, turned. Out: carry clear.
-; Keeps X, Y; changes A, V.
-        .irp type, 1,2,3,4,5,6
-plus_\type:
-        weights adc, clc, \type, 1, lda_sum, sta_sum
+; Adds the weights of the piece A to the sums of ply X, or takes them off if it is Black's. In: X, Y = its square,
+; turned. Out: carry clear. Keeps X; changes A, Y, V, pointer.
+change_turned:
+        asl
+        cmp #2*BLACK
+        and #2*7
+        bcs 1f
+        adc #>(SQUARE-0x200)
+        sta pointer+1
+        change adc, clc
         clc
         rts
-minus_\type:
-        weights sbc, sec, \type, 1, lda_sum, sta_sum
+1:      clc
+        adc #>(SQUARE-0x200)
+        sta pointer+1
+        change sbc, sec
         clc
         rts
-        .endr
 
 ; Puts the piece A, by its code, on the square change_from, for the sums of ply X alone, or takes it off. Out:
 ; carry clear. Keeps X; changes A, Y, V.
@@ -198,13 +228,12 @@ put_on:
         tay
         pla
 change:
-        asl
-        ora #CHANGE_LOW
-        sta change_jump+1
+        sta part
         lda change_from
         eor turn,y
         tay
-        jmp change_jump
+        lda part
+        jmp change_turned
 
 ; What update_quiet and update_capture, which know of one piece that moves and one on the square it reaches, leave to
 ; be done in rare moves. After them: ply and side are those after the move. Out: carry clear. Change A, X, Y, V, scratch.
@@ -259,6 +288,8 @@ promoted_pawn:
 ; The end of make_null.
 pass_views:
         ldx ply
+        lda rest,x
+        sta rest+1,x
         .irp i, 0,1,2,3
         lda_sum \i
         sta_next \i
@@ -322,6 +353,7 @@ sum_all:
 ; In: ply = 0, lists. Out: all of its state. Changes A, X, Y, V, scratch.
 eval_reset:
         lda #0
+        sta rest
         ldx #4
 1:      sta pawn_key,x                  ; and officers
         dex
@@ -603,10 +635,71 @@ evaluate:
         lda others+1
         beq 1b
 
-; What the terms say of the position, for the side to move.
+; What the terms say of the position, for the side to move. The sums that updates keep and the tempo alone are a quick
+; score. What the terms add to it, the rest, is noted for evaluate_near.
 ; In:  ply, side, the state of the evaluation, the board, the lists. Out: A = score + 0x8000, low byte; X = high
-;      byte. Changes Y, V, scratch, the pawn cache.
+;      byte; rest of this ply. Changes Y, V, scratch, the pawn cache.
 evaluate_terms:
+        jsr quick_score
+        jmp in_full
+
+; As evaluate, for a node that is opened: where the score is so far from all that open_static and open_deep compare it
+; with that an estimate will do, that is the answer: the quick score and the rest of the last ply that had a full
+; evaluation. In: also alpha, beta, depth.
+evaluate_near:
+        lda others
+        beq 1b
+        lda others+1
+        beq 1b
+        jsr quick_score
+        clc                     ; a window that is open needs the score itself
+        lda alpha
+        adc #1
+        eor beta
+        bne in_full
+        lda alpha+1
+        adc #0
+        eor beta+1
+        bne in_full
+        ldy ply
+        ldx #0
+        lda rest,y              ; in units of 2
+        asl a
+        bcc 1f
+        dex
+        clc
+1:      adc quick
+        tay
+        txa
+        adc quick+1
+        jsr side_view
+        sta part
+        ldy depth
+        cpy #4
+        bcc 1f
+        ldy #0
+1:      sec
+        sbc beta
+        sta distance
+        txa
+        sbc beta+1
+        sta distance+1
+        clc
+        lda distance
+        adc BELOW_LOW,y
+        sta distance
+        lda distance+1
+        adc BELOW_HIGH,y
+        sta distance+1
+        lda distance
+        cmp SPAN_LOW,y
+        lda distance+1
+        sbc SPAN_HIGH,y
+        bcc in_full
+        lda part
+        rts
+
+in_full:
         lda pawn_key
         and #CACHE_ENTRIES-1
         tax
@@ -620,41 +713,21 @@ evaluate_terms:
         cmp cache+2*CACHE_ENTRIES,x
         beq cached
 1:      jmp miss
-cached: ldy ply
+cached: clc
+        .irp i, 0,1,2,3
+        .if \i == 2
         clc
-        lda mg_low,y
-        adc cache+3*CACHE_ENTRIES,x
-        sta summg
-        lda mg_high,y
-        adc cache+4*CACHE_ENTRIES,x
-        sta summg+1
-        clc
-        lda eg_low,y
-        adc cache+5*CACHE_ENTRIES,x
-        sta sumeg
-        lda eg_high,y
-        adc cache+6*CACHE_ENTRIES,x
-        sta sumeg+1
+        .endif
+        lda summg+\i
+        adc cache+(3+\i)*CACHE_ENTRIES,x
+        sta summg+\i
+        .endr
 
         lda cache+7*CACHE_ENTRIES,x
         ora cache_black,x
         beq no_runners
         jmp run
 no_runners:
-        ldx side                ; what the move is worth, with a constant in the start's sums
-        clc
-        lda summg
-        adc MOVE_MG,x
-        sta summg
-        bcc 1f
-        inc summg+1
-        clc
-1:      lda sumeg
-        adc MOVE_EG,x
-        sta sumeg
-        bcc 1f
-        inc sumeg+1
-1:
         shelter WHITE, squares, 16, plus
         lda officers
         and #15
@@ -680,10 +753,112 @@ white_done:
         sta phase
         side_pieces BLACK, 8, pawns+10, pawns, tay, iny, squares+BLACK_LIST, codes+BLACK_LIST, minus, plus, -16
 black_done:
+        jsr blend
+        sty part
+        sta part+1
+        sec
+        tya
+        sbc quick
+        tay
+        lda part+1
+        sbc quick+1
+        cmp #0x80               ; the carry is the sign, and still is after adding it to 0 or 0xFF
+        adc #0
+        bne 3f
+        tya
+        ror a
+note_rest:
+        ldy ply
+        sta rest,y
+        ldy part
+        lda part+1
+
+; From White's score plus 16384 in Y and A, the score for the side to move plus 0x8000, from -10000 to 10000: A = low
+; byte, X = high byte. Changes Y, V, part.
+side_view:
+        ldx side
+        bne 1f
+        clc
+        adc #64
+        tax
+        jmp 2f
+1:      sta part+1
+        sty part
+        sec
+        lda #0
+        sbc part
+        tay
+        lda #0xC0
+        sbc part+1
+        tax
+2:      cmp #>(LEAST+0x100)
+        bcc limit_below
+        cmp #>MOST
+        bcs limit_above
+4:      tya
+        rts
+
+3:      asl a                   ; the rest is more than a byte holds: 127 or -128
+        lda #0x7F
+        adc #0
+        bne note_rest           ; always
+
+limit_above:
+        bne 1f
+        cpy #<MOST
+        bcc 4b
+1:      lda #<MOST
+        ldx #>MOST
+        rts
+limit_below:
+        cmp #>LEAST
+        bne 1f
+        cpy #<LEAST
+        bcs 4b
+1:      lda #<LEAST
+        ldx #>LEAST
+        rts
+
+; The quick score: summg and sumeg = the sums of this ply with what the move is worth, for which the sums have a constant
+; at their start; blended by the number of officers, in which a queen counts as one. Out: quick; Y and A the same.
+; Changes X, V, phase, distance, part, sign.
+quick_score:
+        ldy ply
+        ldx side
+        clc
+        lda mg_low,y
+        adc MOVE_MG,x
+        sta summg
+        lda mg_high,y
+        adc #0
+        sta summg+1
+        lda eg_low,y
+        adc MOVE_EG,x
+        sta sumeg
+        lda eg_high,y
+        adc #0
+        sta sumeg+1
+        lda officers
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        sta phase
+        lda officers
+        and #15
+        clc
+        adc phase
+        sta phase
+        jsr blend
+        sty quick
+        sta quick+1
+        rts
 
 ; Endgame sum plus distance * phase / 16, rounded towards the endgame sum:
 ; distance * phase / 16 = 256 * e * phase + 16 * f * phase + g * phase + h * phase / 16
 ; for the four hexadecimal digits e, f, g, h of the distance.
+; In: summg, sumeg, phase, all kept. Out: Y and A, White's score plus 16384. Changes X, V, distance, part, sign.
+blend:
         ldx phase
         cpx #16
         bcs middlegame
@@ -758,60 +933,34 @@ small:  sta part+1
         tay
         lda sumeg+1
         adc part+1
-        bcc blended             ; always
+        rts
 middlegame:
         ldy summg
         lda summg+1
-        bne blended             ; always
+        rts
 1:      sec
         lda sumeg
         sbc part
         tay
         lda sumeg+1
         sbc part+1
-
-; Y and A hold White's score plus 16384.
-blended:
-        ldx side
-        bne 1f
-        clc
-        adc #64
-        tax
-        jmp 2f
-1:      sta part+1
-        sty part
-        sec
-        lda #0
-        sbc part
-        tay
-        lda #0xC0
-        sbc part+1
-        tax
-2:      cmp #>(LEAST+0x100)
-        bcc limit_below
-        cmp #>MOST
-        bcs limit_above
-3:      tya
-        rts
-
-; To -10000 to 10000.
-limit_above:
-        bne 1f
-        cpy #<MOST
-        bcc 3b
-1:      lda #<MOST
-        ldx #>MOST
-        rts
-limit_below:
-        cmp #>LEAST
-        bne 1f
-        cpy #<LEAST
-        bcs 3b
-1:      lda #<LEAST
-        ldx #>LEAST
         rts
 
 ; ---- pawn terms ----
+
+; Elsewhere, for the region of the evaluation is full.
+        .text
+
+; By depth, 0 also for more than 3: from how far below beta on, and over how many points, evaluate_near does not take an
+; estimate. That is 60 on each side of beta and of the scores a MARGIN of search.s from it, and what lies between these.
+BELOW_LOW:
+        .byte 60, 160, 260&0xFF, 60
+BELOW_HIGH:
+        .byte 0, 0, 260>>8, 0
+SPAN_LOW:
+        .byte 120, 320&0xFF, 520&0xFF, 420&0xFF
+SPAN_HIGH:
+        .byte 0, 320>>8, 520>>8, 420>>8
 
 ; One file of one side. Y is its pawns, plus 64 if they are isolated and 128 if the
 ; first is passed. STOPS has the enemy pawns, in ranks of their own side, that stop
