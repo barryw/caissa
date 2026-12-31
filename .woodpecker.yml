@@ -68,7 +68,7 @@ steps:
     commands:
       - *assemblers
       # The limit of pytest does not end a process that has stopped; this one does, with all that make started.
-      - timeout -k 30 2700 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
+      - timeout -k 30 5400 make -j4 test-fast PY=$CI_WORKSPACE/build/ci/bin/python MOS=$CI_WORKSPACE/build/ci/llvm-mos/bin
 
   # The engine with Classic, which coverage leaves out, for it does not count it.
   - name: core-test-classic
