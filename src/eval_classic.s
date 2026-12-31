@@ -686,10 +686,10 @@ evaluate_near:
         sta distance+1
         clc
         lda distance
-        adc BELOW_LOW,y
+        adc BELOW,y
         sta distance
         lda distance+1
-        adc BELOW_HIGH,y
+        adc #0
         sta distance+1
         lda distance
         cmp SPAN_LOW,y
@@ -953,14 +953,12 @@ middlegame:
 
 ; By depth, 0 also for more than 3: from how far below beta on, and over how many points, evaluate_near does not take an
 ; estimate. That is 60 on each side of beta and of the scores a MARGIN of search.s from it, and what lies between these.
-BELOW_LOW:
-        .byte 60, 160, 260&0xFF, 60
-BELOW_HIGH:
-        .byte 0, 0, 260>>8, 0
+BELOW:
+        .byte 60, 125, 253, 60
 SPAN_LOW:
-        .byte 120, 320&0xFF, 520&0xFF, 420&0xFF
+        .byte 120, 250, 506&0xFF, 455&0xFF
 SPAN_HIGH:
-        .byte 0, 320>>8, 520>>8, 420>>8
+        .byte 0, 0, 506>>8, 455>>8
 
 ; One file of one side. Y is its pawns, plus 64 if they are isolated and 128 if the
 ; first is passed. STOPS has the enemy pawns, in ranks of their own side, that stop

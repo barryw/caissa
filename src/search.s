@@ -45,7 +45,7 @@
         .set STAGE_QUIETS, stage_quiets-stage_from
         .set STAGE_LOSING, stage_losing-stage_from
 
-        .set ASPIRATION, 50
+        .set ASPIRATION, 50-4*CLASSIC
         .set WINNING, 1000+0x8000
         .set LMR_MOVES, 4
         .set MAX_PLY, 32
@@ -825,12 +825,19 @@ open_late:
         jsr update_late
         jmp open_static
 
-; A pawn for each ply that is not searched, by depth: how far the evaluation must be above beta to
+; About a pawn for each ply that is not searched, by depth: how far the evaluation must be above beta to
 ; end a node, or below alpha to leave out its quiet moves.
+.if CLASSIC
+MARGIN_LOW:
+        .byte 65, 193, 335&0xFF
+MARGIN_HIGH:
+        .byte 0, 0, 335>>8
+.else
 MARGIN_LOW:
         .byte 100, 200, 300&0xFF
 MARGIN_HIGH:
         .byte 0, 0, 300>>8
+.endif
 
 ; The list is empty but for the losing captures before it.
 to_losing:
